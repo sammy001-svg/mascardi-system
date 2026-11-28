@@ -263,12 +263,10 @@ $canVisit = !$inTransit && $locMap !== null;
 // now stands with the other buttons further down the page and both need it.
 $dirUrl   = $locMap ? locationDirectionsUrl($locMap) : '';
 
-// Leaflet only on this page, and only when there is something to draw.
-// OpenStreetMap tiles: no API key, no billing account, and the attribution
-// their licence asks for is set on the layer below.
-if ($canVisit && !empty($locMap['mappable'])) {
-    $pageHead = '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">';
-}
+/* The map that used to be drawn here went with the card it sat in. Leaflet and
+   its stylesheet are no longer fetched: a quarter of a megabyte for a panel
+   that is not on the page would be a cost with nothing to show for it. The pin
+   is still used -- GET DIRECTIONS opens the yard at its exact coordinates. */
 
 include __DIR__ . '/header.php';
 ?>
@@ -490,34 +488,12 @@ include __DIR__ . '/header.php';
                     <div class="dv-loc"><i class="fa fa-location-dot"></i>Available at <?= htmlspecialchars($car['location_name']) ?></div>
                     <?php endif; ?>
 
-                    <?php /* ── Where to come and see it ─────────────────────────────
-                             The address alone leaves somebody to work out where that
-                             is; the map answers the question they are actually asking,
-                             which is how far away it is and whether they can get there
-                             today. A yard with no pin still gets its address and a
-                             directions link rather than an empty grey square. */ ?>
-                    <?php if ($canVisit): ?>
-                    <div class="dv-where" style="border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-top:16px">
-                        <?php if (!empty($locMap['mappable'])): ?>
-                        <div id="dvMap" style="height:190px;background:#eef1f4"
-                             data-lat="<?= htmlspecialchars((string)$locMap['lat']) ?>"
-                             data-lng="<?= htmlspecialchars((string)$locMap['lng']) ?>"
-                             data-label="<?= htmlspecialchars($locMap['name']) ?>"></div>
-                        <?php endif; ?>
-                        <div style="padding:14px 16px">
-                            <div class="lx-label" style="color:var(--ink);margin-bottom:6px">
-                                <i class="fa fa-location-dot me-1"></i>Where this vehicle is
-                            </div>
-                            <div style="font-weight:600;font-size:14px"><?= htmlspecialchars($locMap['name']) ?></div>
-                            <?php if (!empty($locMap['address'])): ?>
-                            <div style="font-size:13px;color:var(--ink-2);margin-top:3px;white-space:pre-line"><?= htmlspecialchars($locMap['address']) ?></div>
-                            <?php endif; ?>
-                            <?php /* The map, the name and the address. GET DIRECTIONS used
-                                     to close this card; it now stands third among the
-                                     buttons below, where the order was asked for. */ ?>
-                        </div>
-                    </div>
-                    <?php endif; ?>
+                    <?php /* The card that stood here -- a map, "Where this vehicle is",
+                             the yard's own name and its street address -- said three
+                             times over what the line above says once. The line names
+                             the branch, and GET DIRECTIONS below opens it on a map for
+                             anybody who wants one, which is the same journey in one
+                             tap instead of a panel they have to read first. */ ?>
 
                     <div class="dv-ctas">
                         <?php if ($whatsappPhone): ?>
@@ -1301,9 +1277,6 @@ dvSyncSave();
     </div>
 </div>
 
-<?php if (!empty($locMap['mappable'])): ?>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
-<?php endif; ?>
 <script>
 /* ── The viewing dialog ──────────────────────────────────────────────────── */
 function dvOpenViewing() {
@@ -1357,36 +1330,7 @@ document.getElementById('dvViewingForm') && document.getElementById('dvViewingFo
             });
     });
 
-/* ── The map ─────────────────────────────────────────────────────────────────
-   Drawn only once Leaflet has actually arrived. If the library fails to load
-   the address and the directions link underneath still answer the question, so
-   there is nothing to fall back to and nothing to apologise for. Scroll-wheel
-   zoom is off: this sits in a long page and stealing the scroll to zoom a map
-   the visitor was only passing is the rudest thing a map can do. */
-(function () {
-    var el = document.getElementById('dvMap');
-    if (!el) return;
-
-    function draw() {
-        if (typeof L === 'undefined') return false;
-        var lat = parseFloat(el.dataset.lat), lng = parseFloat(el.dataset.lng);
-        if (!isFinite(lat) || !isFinite(lng)) return true;
-        var map = L.map(el, { scrollWheelZoom: false, zoomControl: true }).setView([lat, lng], 15);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-        }).addTo(map);
-        L.marker([lat, lng]).addTo(map).bindPopup(el.dataset.label || '');
-        return true;
-    }
-
-    if (draw()) return;
-    // The script is deferred, so it may not have run yet.
-    var tries = 0;
-    var t = setInterval(function () {
-        if (draw() || ++tries > 40) clearInterval(t);
-    }, 100);
-}());
+/* The map that was drawn here went with the panel it was drawn in. */
 </script>
 <?php endif; ?>
 

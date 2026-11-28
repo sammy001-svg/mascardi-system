@@ -32,6 +32,15 @@ try { $db->exec("ALTER TABLE cars ADD COLUMN features TEXT NULL DEFAULT NULL"); 
 try { $db->exec("ALTER TABLE cars ADD COLUMN meta_title VARCHAR(255) NULL DEFAULT NULL"); } catch (\Throwable $_) {}
 try { $db->exec("ALTER TABLE cars ADD COLUMN meta_description VARCHAR(500) NULL DEFAULT NULL"); } catch (\Throwable $_) {}
 try { $db->exec("ALTER TABLE cars ADD COLUMN meta_image VARCHAR(500) NULL DEFAULT NULL"); } catch (\Throwable $_) {}
+try { $db->exec("ALTER TABLE cars ADD COLUMN on_offer TINYINT(1) NOT NULL DEFAULT 0"); } catch (\Throwable $_) {}
+
+/* Who may put a car on the Sales Offers page.
+   Discounting stock is a commercial decision, not an editing one, so the
+   switch belongs to the two people who make it. Everybody else edits the same
+   car without seeing it -- and, below, without being able to clear it by
+   saving the form, which is what would happen if an unchecked box that was
+   never on their screen were read as "no". */
+$mayOffer = hasRole(['super_admin', 'general_manager']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data = [
@@ -64,14 +73,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'featured'            => isset($_POST['featured']) ? 1 : 0,
         'offer_price'         => ($_POST['offer_price']  ?? '') !== '' ? (float)$_POST['offer_price']  : null,
         'show_on_website'     => isset($_POST['show_on_website']) ? 1 : 0,
+        // Only read from the form for somebody who was shown it; for anybody
+        // else the stored value is carried through untouched.
+        'on_offer'            => $mayOffer
+            ? (isset($_POST['on_offer']) ? 1 : 0)
+            : (int)($db->query("SELECT on_offer FROM cars WHERE id = " . (int)$id)->fetchColumn() ?: 0),
     ];
+    // An offer with no price is just a car. The page needs a figure to put
+    // against the old one, so the flag does not survive an empty box.
+    if ($data['on_offer'] && ($data['offer_price'] === null || $data['offer_price'] <= 0)) {
+        $errors[] = 'A vehicle on the Sales Offers page needs an offer price.';
+    }
     if (!$data['chassis_number']) $errors[] = 'Chassis number is required.';
     if (!$data['make'])           $errors[] = 'Make is required.';
     if (!$data['model'])          $errors[] = 'Model is required.';
 
     if (empty($errors)) {
         try {
-            $db->prepare("UPDATE cars SET chassis_number=?,entry_number=?,registration_number=?,make=?,model=?,year=?,color=?,engine_number=?,transmission=?,fuel_type=?,car_type=?,owner_name=?,owner_phone=?,location_id=?,client_id=?,body_type=?,status=?,notes=?,description=?,features=?,meta_title=?,meta_description=?,meta_image=?,asking_price=?,mileage=?,engine_cc=?,featured=?,offer_price=?,show_on_website=? WHERE id=?")
+            // The columns are bound by position from array_values($data), so
+            // this list and the order of that array are one thing written in
+            // two places: a column added to one has to be added to the other,
+            // at the same point in the list.
+            $db->prepare("UPDATE cars SET chassis_number=?,entry_number=?,registration_number=?,make=?,model=?,year=?,color=?,engine_number=?,transmission=?,fuel_type=?,car_type=?,owner_name=?,owner_phone=?,location_id=?,client_id=?,body_type=?,status=?,notes=?,description=?,features=?,meta_title=?,meta_description=?,meta_image=?,asking_price=?,mileage=?,engine_cc=?,featured=?,offer_price=?,show_on_website=?,on_offer=? WHERE id=?")
                ->execute([...array_values($data), $id]);
             // The charge rows are only written when the form actually carried
             // them. Without that check a form rendered without the section —
@@ -359,6 +382,20 @@ include __DIR__ . '/../../includes/header.php';
                     </div>
                     <div class="form-text">Displays with strikethrough on asking price</div>
                 </div>
+                <?php if ($mayOffer): ?>
+                <div class="col-md-3 d-flex align-items-end pb-1">
+                    <div class="form-check">
+                        <input type="checkbox" name="on_offer" id="onOfferChk" class="form-check-input"
+                               value="1" <?= !empty($car['on_offer']) ? 'checked' : '' ?>>
+                        <label class="form-check-label fw-semibold" for="onOfferChk">
+                            <i class="fa fa-fire text-danger me-1"></i>Sales Offer
+                            <div class="text-muted fw-normal" style="font-size:11.5px">
+                                Lists it on the Sales&nbsp;Offers page. Needs an offer price.
+                            </div>
+                        </label>
+                    </div>
+                </div>
+                <?php endif; ?>
                 <div class="col-md-2">
                     <label class="form-label">Mileage <small class="text-muted">(km)</small></label>
                     <input type="number" name="mileage" class="form-control" min="0"

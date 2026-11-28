@@ -113,6 +113,13 @@ function lxFilm(string $id, string $title, bool $eager = true): string
         'iv_load_policy'  => 3,
         'disablekb'       => 1,
         'fs'              => 0,
+        // So the page can tell the player to play rather than only ask in the
+        // address. Everything YouTube draws over a film -- the title, the big
+        // play button, the scrubber -- belongs to a player that is not
+        // playing, and asking in the address is a request a browser is free
+        // to refuse. The script below takes the refusal and plays it anyway.
+        'enablejsapi'     => 1,
+        'origin'          => rtrim((string)BASE_URL, '/'),
     ]);
     $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     // maxresdefault exists only for films uploaded in HD; hqdefault exists for
@@ -126,7 +133,8 @@ function lxFilm(string $id, string $title, bool $eager = true): string
          . ' alt="" aria-hidden="true" decoding="async"'
          . ' onerror="this.onerror=null;this.src=' . $e("'" . $spare . "'") . '"'
          . ' ' . ($eager ? 'fetchpriority="high"' : 'loading="lazy"') . '>'
-         . '<iframe src="https://www.youtube-nocookie.com/embed/' . $e($id) . '?' . $e($params) . '"'
+         . '<iframe class="lx-film-frame" src="https://www.youtube-nocookie.com/embed/'
+         . $e($id) . '?' . $e($params) . '"'
          . ' title="' . $e($title) . '" frameborder="0" tabindex="-1"'
          . ' allow="autoplay; encrypted-media; picture-in-picture"'
          . ($eager ? '' : ' loading="lazy"') . '></iframe>'
@@ -624,59 +632,21 @@ include __DIR__ . '/header.php';
     .lx-feature-body { padding: 26px 24px 30px; }
     .lx-feature-specs > div { padding: 0 16px; }
 
-    /* ── The two films, given a shape that fits a phone ──────────────────
-       A 16:9 film cannot cover a 9:19.5 screen without being enlarged until
-       almost none of it is left. Covering the 844px-tall hero on a 390px
-       phone meant a frame 1,726px wide, of which the phone showed 398 --
-       23% of the picture, cropped so close that the car in it was not
-       recognisable, behind 1,400px of near-empty black.
+    /* The films are full-bleed on a phone as they are on a desktop: the same
+       cover crop, the same overscan, the words over the picture. They were
+       briefly given a 16:9 band of their own here; this is the way back.
 
-       So on a phone each film is given its own 16:9 band and the words sit
-       underneath it. The whole frame is on screen, the hero is as tall as
-       what is in it rather than a fixed 100vh that mobile browsers resize
-       under your feet, and the first screen now carries the headline and
-       both buttons instead of a black void. */
-    .lx-hero, .lx-film {
-        display: block; height: auto; min-height: 0; align-items: initial;
-    }
-    .lx-video-cover {
-        position: relative; inset: auto;
-        width: 100%; aspect-ratio: 16 / 9;
-    }
-    .lx-video-cover iframe {
-        top: 0; left: 0; width: 100%; height: 100%;
-        min-width: 0; min-height: 0;
-        /* Enough overscan to push YouTube's own furniture -- the watermark,
-           the share arrow, the title that appears if autoplay is refused --
-           past the edges, and no more: 89% of the frame is on screen against
-           the 23% the old full-bleed crop left. */
-        transform: scale(1.12);
-    }
-    .lx-video-poster { transform: scale(1.12); }
-    /* Softens the seam where the film meets the black beneath it. */
-    .lx-video-cover::after {
-        content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 64px;
-        background: linear-gradient(to top, var(--black), rgba(4,4,4,0));
-    }
-    /* And keeps the logo legible where the nav floats over the film. */
-    .lx-hero .lx-video-cover::before {
-        content: ''; position: absolute; left: 0; right: 0; top: 0; height: 76px;
-        background: linear-gradient(to bottom, rgba(4,4,4,.62), rgba(4,4,4,0));
-        z-index: 1;
-    }
-    /* The shades existed to hold white text legible over the film. The text
-       is no longer over the film, so they would only grey out the picture. */
-    .lx-hero-shade, .lx-film-shade { display: none; }
-    .lx-hero-scroll { display: none; }
-
-    .lx-hero-content { padding: 30px 16px 42px; }
+       The side gutters stay at 16px, because that is what keeps the page from
+       sliding sideways, and the two buttons stay stacked -- neither has
+       anything to do with how the film is framed. */
+    .lx-hero-content { padding: 0 16px 80px; }
     .lx-hero-content h1 { font-size: clamp(27px, 8vw, 40px); margin-bottom: 16px; }
     .lx-hero-content p  { font-size: 15px; margin-bottom: 26px; }
     /* Stacked and full width: two buttons of different lengths side by side
        on a narrow screen is the detail that reads as unfinished. */
     .lx-hero-ctas { gap: 10px; }
     .lx-hero-ctas > a { flex: 1 1 100%; }
-    .lx-film-caption { padding: 30px 16px 44px; }
+    .lx-film-caption { padding: 0 16px; }
 }
 </style>
 
@@ -803,6 +773,76 @@ include __DIR__ . '/header.php';
         }, { threshold: .4 });
         els.forEach(function (e) { io.observe(e); });
     }());
+}());
+</script>
+
+<?php /* ── Keeping the films playing ───────────────────────────────────────────
+         Everything YouTube draws over a film belongs to a player that is not
+         playing: the title card and the channel name before it starts, the big
+         play button, the scrubber along the bottom. controls=0 removes the
+         control bar and nothing else, because none of the rest is a control.
+
+         autoplay in the address is a request, and a browser is free to refuse
+         it -- iOS in Low Power Mode and Android with Data Saver both do. When
+         it is refused the player sits there showing all of that furniture, and
+         pointer-events are off, so a visitor cannot even start it.
+
+         So the page asks the player itself. It mutes it, plays it, and plays
+         it again whenever it finds itself paused or ended. Nothing here is
+         required for the film to work -- without this script the embed behaves
+         as it always did -- so it is loaded after everything else and failing
+         to load costs nothing. */ ?>
+<script>
+(function () {
+    'use strict';
+    var frames = [].slice.call(document.querySelectorAll('.lx-film-frame'));
+    if (!frames.length) return;
+
+    var players = [];
+    function wake(p) {
+        try {
+            p.mute();
+            var s = p.getPlayerState && p.getPlayerState();
+            // -1 unstarted, 2 paused, 5 cued, 0 ended. A film that has ended
+            // should have looped; if the loop was not honoured, start it over.
+            if (s !== 1 && s !== 3) p.playVideo();
+        } catch (e) {}
+    }
+
+    window.onYouTubeIframeAPIReady = function () {
+        frames.forEach(function (f) {
+            try {
+                players.push(new YT.Player(f, {
+                    events: {
+                        onReady: function (ev) { wake(ev.target); },
+                        onStateChange: function (ev) {
+                            if (ev.data === YT.PlayerState.PAUSED ||
+                                ev.data === YT.PlayerState.ENDED ||
+                                ev.data === YT.PlayerState.CUED) {
+                                wake(ev.target);
+                            }
+                        }
+                    }
+                }));
+            } catch (e) {}
+        });
+    };
+
+    // A tab in the background has its playback throttled; coming back to it
+    // can leave a film paused on the last frame it managed.
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) players.forEach(wake);
+    });
+
+    // Last of all, and only once the page itself has finished.
+    function load() {
+        var s = document.createElement('script');
+        s.src = 'https://www.youtube.com/iframe_api';
+        s.async = true;
+        document.head.appendChild(s);
+    }
+    if (document.readyState === 'complete') load();
+    else window.addEventListener('load', load);
 }());
 </script>
 

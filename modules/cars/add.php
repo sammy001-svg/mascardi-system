@@ -24,6 +24,10 @@ try {
 try { $db->exec("ALTER TABLE cars ADD COLUMN entry_number VARCHAR(100) NULL DEFAULT NULL"); } catch (\Throwable $_) {}
 try { $db->exec("ALTER TABLE cars ADD COLUMN offer_price DECIMAL(15,2) NULL DEFAULT NULL"); } catch (\Throwable $_) {}
 try { $db->exec("ALTER TABLE cars ADD COLUMN show_on_website TINYINT(1) NOT NULL DEFAULT 1"); } catch (\Throwable $_) {}
+try { $db->exec("ALTER TABLE cars ADD COLUMN on_offer TINYINT(1) NOT NULL DEFAULT 0"); } catch (\Throwable $_) {}
+// Discounting stock is a commercial decision, so the switch belongs to the
+// two people who make it. See modules/cars/edit.php for the same rule.
+$mayOffer = hasRole(['super_admin', 'general_manager']);
 try { $db->exec("ALTER TABLE cars ADD COLUMN description TEXT NULL DEFAULT NULL"); } catch (\Throwable $_) {}
 try { $db->exec("ALTER TABLE cars ADD COLUMN features TEXT NULL DEFAULT NULL"); } catch (\Throwable $_) {}
 try { $db->exec("ALTER TABLE cars ADD COLUMN meta_title VARCHAR(255) NULL DEFAULT NULL"); } catch (\Throwable $_) {}
@@ -57,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $featured     = isset($_POST['featured']) ? 1 : 0;
     $offerPrice   = ($_POST['offer_price']  ?? '') !== '' ? (float)$_POST['offer_price']  : null;
     $showOnWeb    = isset($_POST['show_on_website']) ? 1 : 0;
+    $onOffer      = $mayOffer && isset($_POST['on_offer']) ? 1 : 0;
 
     if (!$chassis) $errors[] = 'Chassis number is required.';
     if (!$make)    $errors[] = 'Make is required.';
@@ -73,8 +78,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $locId    = (int)($_POST['location_id'] ?? 1);
             $clientId = $_POST['client_id'] ? (int)$_POST['client_id'] : null;
-            $stmt = $db->prepare("INSERT INTO cars (chassis_number,entry_number,registration_number,make,model,year,color,engine_number,transmission,fuel_type,car_type,owner_name,owner_phone,client_id,location_id,body_type,notes,description,features,meta_title,meta_description,meta_image,asking_price,mileage,engine_cc,featured,offer_price,show_on_website) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-            $stmt->execute([$chassis,$entryNo ?: null,$reg,$make,$model,$year,$color,$engine,$trans,$fuel,$carType,$ownerName,$ownerPhone,$clientId,$locId,$body,$notes,$description,$features,$metaTitle,$metaDesc,$metaImage,$askingPrice,$mileage,$engineCc,$featured,$offerPrice,$showOnWeb]);
+            $stmt = $db->prepare("INSERT INTO cars (chassis_number,entry_number,registration_number,make,model,year,color,engine_number,transmission,fuel_type,car_type,owner_name,owner_phone,client_id,location_id,body_type,notes,description,features,meta_title,meta_description,meta_image,asking_price,mileage,engine_cc,featured,offer_price,show_on_website,on_offer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+            $stmt->execute([$chassis,$entryNo ?: null,$reg,$make,$model,$year,$color,$engine,$trans,$fuel,$carType,$ownerName,$ownerPhone,$clientId,$locId,$body,$notes,$description,$features,$metaTitle,$metaDesc,$metaImage,$askingPrice,$mileage,$engineCc,$featured,$offerPrice,$showOnWeb,$onOffer]);
             $carId = $db->lastInsertId(); require_once __DIR__ . '/_slug.php'; carEnsureProductId($db, (int)$carId); // issue the Product ID now
 
             // Ancillary charges, if any were listed. Saved here rather than
@@ -368,6 +373,20 @@ include __DIR__ . '/../../includes/header.php';
                     </div>
                     <div class="form-text">Displays with strikethrough on asking price</div>
                 </div>
+                <?php if ($mayOffer): ?>
+                <div class="col-md-3 d-flex align-items-end pb-1">
+                    <div class="form-check">
+                        <input type="checkbox" name="on_offer" id="onOfferChk" class="form-check-input" value="1"
+                               <?= isset($_POST['on_offer']) ? 'checked' : '' ?>>
+                        <label class="form-check-label fw-semibold" for="onOfferChk">
+                            <i class="fa fa-fire text-danger me-1"></i>Sales Offer
+                            <div class="text-muted fw-normal" style="font-size:11.5px">
+                                Lists it on the Sales&nbsp;Offers page. Needs an offer price.
+                            </div>
+                        </label>
+                    </div>
+                </div>
+                <?php endif; ?>
                 <div class="col-md-2">
                     <label class="form-label">Mileage <small class="text-muted">(km)</small></label>
                     <input type="number" name="mileage" class="form-control" min="0"
