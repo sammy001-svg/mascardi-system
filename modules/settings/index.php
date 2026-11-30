@@ -1139,37 +1139,6 @@ try { $connected = (int)$db->query("SELECT COUNT(*) FROM mail_accounts")->fetchC
         </div>
 
         <?php
-        $__otpOn   = ($settings['otp_enabled'] ?? '0') === '1';
-        $__otpBoot = ($settings['otp_bootstrap_enabled'] ?? '1') === '1'
-                     && ($settings['otp_bootstrap_hash'] ?? '') !== '';
-        ?>
-        <div class="card mb-4">
-            <div class="card-header"><i class="fa fa-shield-halved me-2"></i>Sign-in Codes</div>
-            <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
-                <div>
-                    <div class="mb-1">
-                        <?php if ($__otpOn): ?>
-                            <span class="badge bg-success">On</span>
-                            <?php if ($__otpBoot): ?>
-                                <span class="badge bg-danger ms-1">setup code still on</span>
-                            <?php endif; ?>
-                        <?php else: ?>
-                            <span class="badge bg-secondary">Off</span>
-                            <span class="ms-1 small text-muted">a password is all anybody needs</span>
-                        <?php endif; ?>
-                    </div>
-                    <div class="text-muted small mb-0">
-                        A one-time code by email, SMS or WhatsApp after the password, so a stolen
-                        password is not a stolen account.
-                    </div>
-                </div>
-                <a class="btn btn-outline-primary" href="<?= BASE_URL ?>/modules/settings/otp.php">
-                    <i class="fa fa-sliders me-1"></i>Manage codes
-                </a>
-            </div>
-        </div>
-
-        <?php
         /* The banner has its own page -- a page picker, five uploads and a
            link apiece is more than a card, and it saves on its own rather
            than riding on this form's Save. What is here is its state and the
@@ -1291,6 +1260,37 @@ try { $connected = (int)$db->query("SELECT COUNT(*) FROM mail_accounts")->fetchC
 
 <!-- ══ PERMISSIONS ════════════════════════════════════════════════════════════ -->
 <div class="tab-pane fade <?= $activeTab === 'permissions' ? 'show active' : '' ?>" id="pane-permissions" role="tabpanel">
+        <?php
+        $__otpOn   = ($settings['otp_enabled'] ?? '0') === '1';
+        $__otpBoot = ($settings['otp_bootstrap_enabled'] ?? '1') === '1'
+                     && ($settings['otp_bootstrap_hash'] ?? '') !== '';
+        ?>
+        <div class="card mb-4">
+            <div class="card-header"><i class="fa fa-shield-halved me-2"></i>Sign-in Codes</div>
+            <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div>
+                    <div class="mb-1">
+                        <?php if ($__otpOn): ?>
+                            <span class="badge bg-success">On</span>
+                            <?php if ($__otpBoot): ?>
+                                <span class="badge bg-danger ms-1">setup code still on</span>
+                            <?php endif; ?>
+                        <?php else: ?>
+                            <span class="badge bg-secondary">Off</span>
+                            <span class="ms-1 small text-muted">a password is all anybody needs</span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="text-muted small mb-0">
+                        A one-time code by email, SMS or WhatsApp after the password, so a stolen
+                        password is not a stolen account.
+                    </div>
+                </div>
+                <a class="btn btn-outline-primary" href="<?= BASE_URL ?>/modules/settings/otp.php">
+                    <i class="fa fa-sliders me-1"></i>Manage codes
+                </a>
+            </div>
+        </div>
+
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span><i class="fa fa-shield-halved me-2"></i>Default Role Permissions</span>

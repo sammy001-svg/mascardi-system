@@ -822,8 +822,15 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            data-label="Email Logs">
             <i class="fa fa-envelope-open-text"></i><span>Email Logs</span>
         </a>
+        <?php if (hasRole(['super_admin','admin','general_manager'])): ?>
+        <a href="<?= BASE_URL ?>/modules/settings/otp.php"
+           class="nav-item <?= isActive('/modules/settings/otp') ?>"
+           data-label="Sign-in Codes">
+            <i class="fa fa-shield-halved"></i><span>Sign-in Codes</span>
+        </a>
+        <?php endif; ?>
         <a href="<?= BASE_URL ?>/modules/settings/index.php"
-           class="nav-item <?= isActive('/modules/settings/') ?>"
+           class="nav-item <?= str_contains($__uri, '/modules/settings/otp') ? '' : isActive('/modules/settings/') ?>"
            data-label="Settings">
             <i class="fa fa-gear"></i><span>Settings</span>
         </a>

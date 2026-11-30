@@ -302,8 +302,15 @@ $__isSales    = str_contains($__uri, '/modules/admin/sales');
             <i class="fa fa-users-gear"></i><span>Users</span>
         </a>
 
+        <?php if (hasRole(['super_admin','admin','general_manager'])): ?>
+        <a href="<?= BASE_URL ?>/modules/settings/otp.php"
+           class="nav-item <?= isActive('/modules/settings/otp') ?>"
+           data-label="Sign-in Codes">
+            <i class="fa fa-shield-halved"></i><span>Sign-in Codes</span>
+        </a>
+        <?php endif; ?>
         <a href="<?= BASE_URL ?>/modules/settings/index.php"
-           class="nav-item <?= isActive('/modules/settings/') ?>"
+           class="nav-item <?= str_contains($__uri, '/modules/settings/otp') ? '' : isActive('/modules/settings/') ?>"
            data-label="Settings">
             <i class="fa fa-gear"></i><span>Settings</span>
         </a>
