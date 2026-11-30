@@ -23,12 +23,6 @@ $allCars = $db->query("
 $totalStock  = count($allCars);
 $featuredAll = array_values(array_filter($allCars, fn($c) => $c['featured']));
 
-$catCounts = [];
-foreach ($allCars as $c) {
-    $bt = $c['body_type'] ?: 'Other';
-    $catCounts[$bt] = ($catCounts[$bt] ?? 0) + 1;
-}
-
 $companyName   = getSetting('company_name', 'Mascardi Showroom');
 $companyPhone  = getSetting('company_phone', '');
 $companyEmail  = getSetting('company_email', '');
@@ -157,7 +151,7 @@ include __DIR__ . '/header.php';
          3:1 for half their length. */ ?>
         <div class="lx-label rv" style="color:rgba(255,255,255,.82);margin-bottom:18px"><?= $totalStock ?> Vehicles Available Now</div>
         <h1 class="rv rv-d1">Extraordinary cars.<br>Effortless ownership.</h1>
-        <p class="rv rv-d2">Quality imported vehicles, transparent pricing and flexible financing — hand-inspected and ready for the road.</p>
+        <p class="rv rv-d2">Premium imports with verified mileage and transparent pricing. Every Mascardi car undergoes a multi-point inspection before delivery and is backed by our dedicated service centre. The most hassle free car buying experience in Kenya.</p>
         <div class="lx-hero-ctas rv rv-d3">
             <?php // Points off to the separate Mascardi Lifestyle site, so it opens
                   // in a new tab and leaves the showroom where the visitor left it.
@@ -183,10 +177,10 @@ include __DIR__ . '/header.php';
     <div class="lx-wrap">
         <div class="lx-stats">
             <?php foreach ([
-                [$totalStock,       '+',       'Vehicles in Stock'],
-                [count($catCounts), '',        'Body Types'],
-                [100,               '%',       'Inspected & Verified'],
-                [null,              'Finance', 'Flexible Plans Available'],
+                [$totalStock, '+',              'Vehicles in Stock'],
+                [null,        'Service Centre.', 'Parts, Servicing & After-Sales Support'],
+                [100,         '%',               'Inspected & Verified'],
+                [null,        'Finance',         'Flexible Plans Available'],
             ] as [$num, $suffix, $lbl]): ?>
             <div class="lx-stat rv">
                 <?php if ($num !== null): ?>
@@ -194,7 +188,7 @@ include __DIR__ . '/header.php';
                 <?php else: ?>
                 <div class="v"><?= htmlspecialchars($suffix) ?></div>
                 <?php endif; ?>
-                <div class="l"><?= $lbl ?></div>
+                <div class="l"><?= htmlspecialchars($lbl) ?></div>
             </div>
             <?php endforeach; ?>
         </div>
@@ -525,6 +519,18 @@ include __DIR__ . '/header.php';
     .lx-stat:nth-child(2) { border-right: none; }
     .lx-stat { border-bottom: 1px solid var(--line); }
     .lx-stat:nth-child(n+3) { border-bottom: none; }
+}
+@media (max-width: 560px) {
+    /* Two columns on a phone leave each tile about 110px of text once the
+       padding is taken out, and these are phrases rather than numbers --
+       "Service Centre." over "Parts, Servicing & After-Sales Support" was
+       running to six lines and making its row twice the height of the one
+       beside it. Narrower gutters, a figure that scales with the screen and
+       less tracking on the caption buy back the width without touching the
+       design on anything larger. */
+    .lx-stat   { padding: 30px 12px; }
+    .lx-stat .v { font-size: clamp(21px, 6.6vw, 30px); line-height: 1.15; }
+    .lx-stat .l { letter-spacing: .09em; line-height: 1.45; }
 }
 
 /* ── Scroll-reveal (elements with .rv fade-rise when they enter view) ── */
