@@ -105,6 +105,7 @@ if (!empty($_SESSION['_client'])) {
  * a code to the address on file, and nothing changes until it comes back.
  * The engine is in includes/staff_auth.php. */
 require_once __DIR__ . '/includes/staff_auth.php';
+require_once __DIR__ . '/includes/otp.php';
 
 $staffPane   = 'signin';   // signin | forgot | reset
 $resetSignIn = '';         // username to prefill after a successful reset
@@ -203,9 +204,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$clientPost) {
                     INDEX idx_ip_time (ip_address, attempted_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-                $failCount = (int)$db->prepare("SELECT COUNT(*) FROM login_attempts WHERE (username=? OR ip_address=?) AND attempted_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)")
-                    ->execute([$uname, $ip]) ? $db->query("SELECT COUNT(*) FROM login_attempts WHERE (username=? OR ip_address=?) AND attempted_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)")->fetchColumn() : 0;
+                /* There used to be a line here that counted the failures with
+                   $db->query() against a statement full of ? placeholders.
+                   query() does not bind anything, so MySQL was handed the
+                   question marks literally and answered with
+                   "SQLSTATE[HY093]: Invalid parameter number" — every time,
+                   on every sign-in.
 
+                   The throw was caught at the bottom of this block, which
+                   quietly signed the person in through the fallback path. So
+                   it worked, and nobody noticed, and the cost was that none of
+                   this ever ran: no failure was ever recorded, the lock after
+                   five bad passwords never engaged, and the "(2 attempts
+                   remaining)" the form shows was written by code that could
+                   not be reached. The password field has been unthrottled
+                   since the day it was written.
+
+                   The correct count was already on the next three lines. */
                 $failStmt = $db->prepare("SELECT COUNT(*) FROM login_attempts WHERE (username=? OR ip_address=?) AND attempted_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
                 $failStmt->execute([$uname, $ip]);
                 $failCount = (int)$failStmt->fetchColumn();
@@ -220,6 +235,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$clientPost) {
                     if ($user && password_verify($pass, $user['password'])) {
                         // Clear failed attempts on success
                         $db->prepare("DELETE FROM login_attempts WHERE username=? OR ip_address=?")->execute([$uname, $ip]);
+
+                        /* The password was right, which proves one thing. If
+                           codes are switched on, nothing is granted here — the
+                           account waits on its own session key that no other
+                           page reads, and /verify.php is the only thing that
+                           can promote it. The remember-me cookie travels with
+                           it and is only written once the code is back, so a
+                           browser is never trusted on a password alone. */
+                        if (otpRequiredFor('user')) {
+                            $user['_remember'] = !empty($_POST['remember_me']);
+                            $next = $_GET['next'] ?? '';
+                            $user['_next'] = ($next && str_starts_with(urldecode($next), '/'))
+                                             ? urldecode($next) : '';
+                            otpPending('user', $user);
+                            header('Location: ' . BASE_URL . '/verify.php');
+                            exit;
+                        }
 
                         session_regenerate_id(true);
                         $_SESSION['auth_user'] = [
@@ -274,6 +306,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$clientPost) {
                 $stmt->execute([$uname]);
                 $user = $stmt->fetch();
                 if ($user && password_verify($pass, $user['password'])) {
+                    // The same gate as above. There are two ways into a session
+                    // on this page and a code that guards only one of them
+                    // guards neither.
+                    if (otpRequiredFor('user')) {
+                        $user['_remember'] = !empty($_POST['remember_me']);
+                        otpPending('user', $user);
+                        header('Location: ' . BASE_URL . '/verify.php');
+                        exit;
+                    }
                     session_regenerate_id(true);
                     $_SESSION['auth_user'] = ['id' => $user['id'], 'name' => $user['name'], 'username' => $user['username'], 'role' => $user['role'], 'linked_id' => $user['linked_id'], 'linked_type' => $user['linked_type'], 'location_id' => $user['location_id'] ?? null];
                     $_SESSION['last_activity'] = time();

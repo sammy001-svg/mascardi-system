@@ -35,9 +35,13 @@ try {
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
 $credKeys = [
-    'at_api_key'     => '',
-    'at_username'    => '',
-    'at_sender_id'   => '',
+    'at_api_key'          => '',
+    'at_username'         => '',
+    'at_sender_id'        => '',
+    'shanfix_base_url'    => 'https://sms.shanfixtechnology.com',
+    'shanfix_client_id'   => '',
+    'shanfix_api_key'     => '',
+    'shanfix_sender_id'   => '',
 ];
 $ruleEvents = [
     'sale'         => 'Vehicle Sale Confirmed',
@@ -81,10 +85,17 @@ if ($activeTab === 'health') redirect(BASE_URL . '/modules/settings/notify_check
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_credentials') {
     $uStmt = $db->prepare("INSERT INTO settings (setting_key,setting_value) VALUES (?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)");
     $updates = [
-        'at_username'    => trim($_POST['at_username']    ?? ''),
-        'at_sender_id'   => trim($_POST['at_sender_id']   ?? ''),
+        'at_username'       => trim($_POST['at_username']       ?? ''),
+        'at_sender_id'      => trim($_POST['at_sender_id']      ?? ''),
+        'shanfix_base_url'  => rtrim(trim($_POST['shanfix_base_url'] ?? ''), '/'),
+        'shanfix_client_id' => trim($_POST['shanfix_client_id'] ?? ''),
+        'shanfix_sender_id' => trim($_POST['shanfix_sender_id'] ?? ''),
     ];
-    if (!empty($_POST['at_api_key']))    $updates['at_api_key']    = trim($_POST['at_api_key']);
+    // A blank key box means "leave it alone", not "erase it" — otherwise
+    // saving the sender ID would wipe the credential every time.
+    if (!empty($_POST['at_api_key']))      $updates['at_api_key']      = trim($_POST['at_api_key']);
+    if (!empty($_POST['shanfix_api_key'])) $updates['shanfix_api_key'] = trim($_POST['shanfix_api_key']);
+    if ($updates['shanfix_base_url'] === '') $updates['shanfix_base_url'] = 'https://sms.shanfixtechnology.com';
     foreach ($updates as $k => $v) { $uStmt->execute([$k, $v]); $settings[$k] = $v; }
     setFlash('success', 'API credentials saved.');
     redirect(BASE_URL . '/modules/settings/messaging.php?tab=credentials');
@@ -211,6 +222,7 @@ usort($combined, fn($a, $b) => strtotime($b['created_at']) - strtotime($a['creat
 $logs = array_slice($combined, $logOffset, $logPer);
 
 $smsOk   = !empty($settings['at_api_key']) && !empty($settings['at_username']);
+$shanOk  = !empty($settings['shanfix_client_id']) && !empty($settings['shanfix_api_key']);
 $emailOk = !empty($settings['smtp_from_email']) && !empty($settings['smtp_host']);
 
 // $waOk was read in four places on this page and assigned in none of them, so
@@ -294,20 +306,85 @@ include __DIR__ . '/../../includes/header.php';
 
 <div class="row g-4">
 
+    <!-- Shanfix — the gateway that actually sends -->
+    <div class="col-12">
+        <div class="card border-primary">
+            <div class="card-header d-flex align-items-center gap-2 bg-primary-subtle">
+                <i class="fa fa-tower-broadcast text-primary"></i>
+                <span class="fw-semibold">Shanfix SMS &mdash; the gateway</span>
+                <span class="badge bg-<?= $shanOk ? 'success' : 'warning text-dark' ?> ms-auto" style="font-size:10px">
+                    <?= $shanOk ? 'Sending' : 'Not set up' ?>
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-<?= $shanOk ? 'success' : 'warning' ?> py-2 small mb-3">
+                    <i class="fa fa-info-circle me-1"></i>
+                    <?php if ($shanOk): ?>
+                        Every text the system sends &mdash; job updates, sale confirmations and
+                        sign-in codes &mdash; goes through Shanfix. Africa&rsquo;s Talking is no
+                        longer used for SMS (the call centre still uses it for voice).
+                    <?php else: ?>
+                        <strong>Shanfix is the SMS gateway now.</strong> Until these are filled in,
+                        texts fall back to Africa&rsquo;s Talking below so nothing stops working
+                        &mdash; but that fallback goes away the moment a client ID and key are saved.
+                        Get them from the Shanfix dashboard under <strong>API &amp; Developers</strong>.
+                    <?php endif; ?>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Client ID <span class="text-danger">*</span></label>
+                        <input type="text" name="shanfix_client_id" class="form-control font-monospace"
+                               placeholder="from the Shanfix dashboard"
+                               value="<?= e($settings['shanfix_client_id'] ?? '') ?>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">API Key <span class="text-danger">*</span></label>
+                        <input type="password" name="shanfix_api_key" class="form-control font-monospace"
+                               placeholder="<?= $shanOk ? '•••••••• (unchanged if blank)' : 'paste the key' ?>"
+                               autocomplete="new-password">
+                        <?php if ($shanOk): ?>
+                        <div class="form-text text-success"><i class="fa fa-check-circle me-1"></i>Key saved.</div>
+                        <?php endif; ?>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Sender ID <span class="text-muted">(optional)</span></label>
+                        <input type="text" name="shanfix_sender_id" class="form-control"
+                               placeholder="MASCARDI — blank uses your first approved one"
+                               value="<?= e($settings['shanfix_sender_id'] ?? '') ?>">
+                        <div class="form-text">Must already be approved on the Shanfix account.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Address <span class="text-muted">(only if it moves)</span></label>
+                        <input type="text" name="shanfix_base_url" class="form-control font-monospace"
+                               placeholder="https://sms.shanfixtechnology.com"
+                               value="<?= e($settings['shanfix_base_url'] ?? '') ?>">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Africa's Talking -->
     <div class="col-lg-6">
         <div class="card h-100">
             <div class="card-header d-flex align-items-center gap-2">
                 <i class="fa fa-comment-sms text-primary"></i>
-                <span class="fw-semibold">Africa's Talking — SMS</span>
+                <span class="fw-semibold">Africa&rsquo;s Talking <span class="text-muted fw-normal">&mdash; voice, and the SMS fallback</span></span>
                 <span class="badge bg-<?= $smsOk ? 'success' : 'secondary' ?> ms-auto" style="font-size:10px">
                     <?= $smsOk ? 'Configured' : 'Not Set' ?>
                 </span>
             </div>
             <div class="card-body">
-                <div class="alert alert-info py-2 small mb-3">
+                <div class="alert alert-secondary py-2 small mb-3">
                     <i class="fa fa-info-circle me-1"></i>
-                    Get credentials at <strong>africastalking.com</strong> → Account → API Keys.
+                    <?php if ($shanOk): ?>
+                        No longer sends texts &mdash; Shanfix does. Keep these filled in: the call
+                        centre uses the same account for voice.
+                    <?php else: ?>
+                        Still sending texts, because Shanfix is not set up yet. It will stop as soon
+                        as it is. The call centre uses this account for voice either way.
+                    <?php endif; ?>
+                    Credentials: <strong>africastalking.com</strong> &rarr; Account &rarr; API Keys.
                 </div>
                 <div class="mb-3">
                     <label class="form-label">API Key <span class="text-danger">*</span></label>

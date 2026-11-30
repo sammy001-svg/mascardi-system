@@ -19,6 +19,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/images.php';
 require_once __DIR__ . '/../includes/client_auth.php';
+require_once __DIR__ . '/../includes/otp.php';
 require_once __DIR__ . '/../modules/cars/_slug.php';
 
 $db = getDB();
@@ -54,6 +55,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'signin') {
         $r = clientPortalLogin($db, $email, (string)($_POST['password'] ?? ''));
         if ($r['ok']) {
+            /* The password was right. If codes are on, that buys them the
+               waiting room and nothing else — _client is not written here. */
+            if (otpRequiredFor('client')) {
+                otpPending('client', $r['client']);
+                header('Location: ' . BASE_URL . '/client/verify.php');
+                exit;
+            }
             clientPortalSignIn($r['client']);
             header('Location: ' . BASE_URL . '/client/index.php');
             exit;

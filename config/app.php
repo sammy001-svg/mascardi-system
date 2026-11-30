@@ -42,7 +42,33 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 // ── Remember-me auto-login ───────────────────────────────────
-if (!isset($_SESSION['auth_user']) && !empty($_COOKIE['rm_tok']) && function_exists('getDB')) {
+/* While sign-in codes are switched on this is skipped entirely.
+ *
+ * It has to be. This block turns a cookie into a full session with no password
+ * and no code — which is a sign-in, and "every sign-in is verified" cannot
+ * survive a door that opens on a cookie alone. There is no sensible way to ask
+ * for a code here either: this runs on every request in the system, including
+ * every public showroom page, and a page load is not a sign-in attempt.
+ *
+ * So with codes on, remember-me stops signing anybody in. The rm_user cookie
+ * still fills the username in on the form, which is most of what people
+ * actually notice about it. The settings page says so in as many words.
+ *
+ * getSetting() is declared further down this same file; PHP hoists top-level
+ * function declarations, so it is callable here.
+ */
+/* Asked only when there is a cookie to act on. getSetting() loads the whole
+   settings table on its first call, and a visitor reading the showroom should
+   not pay for that to answer a question about a cookie they do not have. */
+$__otpGuardsLogin = false;
+if (!empty($_COOKIE['rm_tok']) && function_exists('getDB')) {
+    try {
+        $__otpGuardsLogin = getSetting('otp_enabled', '0') === '1'
+                         && getSetting('otp_for_staff', '1') === '1';
+    } catch (\Throwable $__e) { $__otpGuardsLogin = false; }
+}
+
+if (!$__otpGuardsLogin && !isset($_SESSION['auth_user']) && !empty($_COOKIE['rm_tok']) && function_exists('getDB')) {
     try {
         $db   = getDB();
         $hash = hash('sha256', $_COOKIE['rm_tok']);

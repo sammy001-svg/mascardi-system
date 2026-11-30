@@ -270,9 +270,12 @@ function clientPortalLogin(PDO $db, string $email, string $password): array
         $db->prepare("UPDATE clients SET portal_last_login = NOW() WHERE id = ?")->execute([$client['id']]);
     } catch (\Throwable $e) { /* neither is worth failing a good sign-in over */ }
 
+    // The phone travels with them: a sign-in code goes to every channel that is
+    // switched on, and without this the SMS and WhatsApp ones have nowhere to go.
     return ['ok' => true, 'client' => ['id' => (int)$client['id'],
                                        'name' => (string)$client['name'],
-                                       'email' => (string)$client['email']]];
+                                       'email' => (string)$client['email'],
+                                       'phone' => (string)($client['phone'] ?? '')]];
 }
 
 /** Put the customer in session, on their own key so staff sessions never mix. */

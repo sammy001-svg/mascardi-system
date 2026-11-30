@@ -166,6 +166,14 @@ function _logEmail(string $to, string $toName, string $subject, string $status, 
     try {
         $db = getDB();
         ensureEmailLogsTable($db);
+        /* A one-time code is not kept in a table that half the office can
+           read. Whether the mail went, to whom and when is the part worth
+           having; the digits in it would let a colleague sign in as somebody
+           else, which is precisely what sending them was meant to prevent.
+           (This covers the password-reset code too, which had the same hole.) */
+        if (in_array($refType, ['otp', 'staff_reset', 'client_portal'], true)) {
+            $body = '[code removed — see the activity log for the send]';
+        }
         $auth = function_exists('authUser') ? authUser() : null;
         $by   = $auth ? $auth['name'] : 'system';
         $db->prepare("INSERT INTO email_logs (to_email, to_name, subject, body, status, error_message, reference_type, reference_id, sent_by) VALUES (?,?,?,?,?,?,?,?,?)")
