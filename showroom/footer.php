@@ -351,5 +351,11 @@ $__vehicles = rtrim(BASE_URL, '/') . '/showroom/vehicles.php';
 }());
 </script>
 
+<?php
+/* The pop-up banner. It writes nothing unless it is switched on, has an image
+   and this is one of the pages chosen for it, so every page can afford to ask. */
+include __DIR__ . '/_banner.php';
+?>
+
 </body>
 </html>

@@ -1138,6 +1138,51 @@ try { $connected = (int)$db->query("SELECT COUNT(*) FROM mail_accounts")->fetchC
             </div>
         </div>
 
+        <?php
+        /* The banner has its own page -- a page picker, five uploads and a
+           link apiece is more than a card, and it saves on its own rather
+           than riding on this form's Save. What is here is its state and the
+           way in. */
+        $__bnSlides = 0;
+        try { $__bnSlides = (int) $db->query("SELECT COUNT(*) FROM site_banner_slides")->fetchColumn(); }
+        catch (\Throwable $__e) { $__bnSlides = 0; }
+        $__bnOn    = ($settings['banner_enabled'] ?? '0') === '1';
+        $__bnPages = array_filter(array_map('trim', explode(',', (string)($settings['banner_pages'] ?? ''))));
+        $__bnLive  = $__bnOn && $__bnSlides > 0 && $__bnPages;
+        ?>
+        <div class="card mb-4">
+            <div class="card-header"><i class="fa fa-rectangle-ad me-2"></i>Pop-up Banner</div>
+            <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div>
+                    <div class="mb-1">
+                        <?php if ($__bnLive): ?>
+                            <span class="badge bg-success">Showing</span>
+                            <span class="ms-1 small text-muted">
+                                <?= (int)$__bnSlides ?> image<?= $__bnSlides === 1 ? '' : 's' ?>
+                                on <?= count($__bnPages) ?> page<?= count($__bnPages) === 1 ? '' : 's' ?>
+                            </span>
+                        <?php elseif ($__bnOn && !$__bnSlides): ?>
+                            <span class="badge bg-warning text-dark">On, but empty</span>
+                            <span class="ms-1 small text-muted">no images, so nothing is shown</span>
+                        <?php elseif ($__bnOn && !$__bnPages): ?>
+                            <span class="badge bg-warning text-dark">On, but nowhere</span>
+                            <span class="ms-1 small text-muted">no pages chosen</span>
+                        <?php else: ?>
+                            <span class="badge bg-secondary">Off</span>
+                            <span class="ms-1 small text-muted">nothing is shown on the website</span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="text-muted small mb-0">
+                        Up to five images in a carousel, each with its own link, shown once over
+                        the pages you choose.
+                    </div>
+                </div>
+                <a class="btn btn-outline-primary" href="<?= BASE_URL ?>/modules/settings/banner.php">
+                    <i class="fa fa-sliders me-1"></i>Manage banner
+                </a>
+            </div>
+        </div>
+
         <div class="card">
             <div class="card-header"><i class="fa fa-chart-line me-2"></i>Search Console &amp; Analytics</div>
             <div class="card-body">
