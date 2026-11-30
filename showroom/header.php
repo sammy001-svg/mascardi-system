@@ -495,6 +495,7 @@ select.lx-input { cursor: pointer; }
                             <?php endif; ?>
                             <div class="drop-cta">
                                 <a href="<?= BASE_URL ?>/showroom/vehicles.php">View All Vehicles <i class="fa fa-arrow-right" style="font-size:10px"></i></a>
+                                <a href="<?= BASE_URL ?>/showroom/offers.php" class="drop-offers"><i class="fa fa-fire" style="font-size:10px"></i> Sales Offers</a>
                                 <a href="<?= BASE_URL ?>/showroom/in-shipment.php"><i class="fa fa-ship" style="font-size:10px"></i> In Shipment</a>
                                 <a href="<?= BASE_URL ?>/showroom/vehicles.php?sort=newest">New Arrivals</a>
                                 <a href="<?= BASE_URL ?>/showroom/compare.php">Compare</a>
@@ -555,6 +556,7 @@ select.lx-input { cursor: pointer; }
         <a href="<?= BASE_URL ?>/showroom/vehicles.php?make=<?= urlencode($__mk) ?>"><?= htmlspecialchars($__mk) ?> <span style="color:var(--ink-3);font-size:12px">(<?= (int)$__n ?>)</span></a>
         <?php endforeach; ?>
         <a href="<?= BASE_URL ?>/showroom/vehicles.php">View All Vehicles</a>
+        <a href="<?= BASE_URL ?>/showroom/offers.php"><i class="fa fa-fire" style="font-size:12px;width:18px;color:#a51208"></i> Sales Offers</a>
         <a href="<?= BASE_URL ?>/showroom/in-shipment.php"><i class="fa fa-ship" style="font-size:12px;width:18px"></i> In Shipment</a>
         <a href="<?= BASE_URL ?>/showroom/compare.php">Compare</a>
     </div>
