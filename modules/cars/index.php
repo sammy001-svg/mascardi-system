@@ -581,20 +581,61 @@ ob_start(); ?>
         var btn = $('#stSaveBtn');
         btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin me-1"></i>Saving…');
 
+        /* The token travels in the body as well as the header footer.php adds.
+           Either alone is enough; both means a page that somehow loads without
+           that patch still saves rather than failing for a reason nobody can
+           see from here. */
+        var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+
         fetch(stApiUrl, {
             method: 'POST',
-            headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ location_id: parseInt(locId), date: date, time: time, confirmed_ids: ids, notes: $('#stNotes').val().trim() })
+            credentials: 'same-origin',
+            headers: {'Content-Type':'application/json', 'Accept':'application/json',
+                      'X-CSRF-Token': csrf},
+            body: JSON.stringify({ location_id: parseInt(locId), date: date, time: time,
+                                   confirmed_ids: ids, notes: $('#stNotes').val().trim(),
+                                   csrf_token: csrf })
         })
-        .then(function(r){ return r.json(); })
-        .then(function(data) {
-            if (data.error) { alert('Error: ' + data.error); btn.prop('disabled', false).html('<i class="fa fa-save me-1"></i>Save &amp; Print'); return; }
-            _savedId = data.id;
-            window.open(printUrl + '?id=' + data.id, '_blank');
+        /* Read it as text and parse it here, rather than calling .json() and
+           letting it throw. When the server answers with something that is not
+           JSON -- a session page, a PHP error, a refusal -- .json() throws
+           "unexpected token <", every branch below is skipped, and the catch
+           says "Failed to save. Please try again." The reason was on the wire
+           the whole time and was being thrown away. */
+        .then(function(r){
+            return r.text().then(function(txt){
+                var data = null;
+                try { data = JSON.parse(txt); } catch (e) {}
+                return { ok: r.ok, status: r.status, data: data, text: txt };
+            });
+        })
+        .then(function(res) {
+            function stop(msg) {
+                alert(msg);
+                btn.prop('disabled', false).html('<i class="fa fa-save me-1"></i>Save &amp; Print');
+            }
+            if (res.data && res.data.error) { stop('Could not save: ' + res.data.error); return; }
+            if (!res.ok || !res.data) {
+                // Say which answer came back, so the next person to see this
+                // has somewhere to start.
+                var hint = res.status === 403 ? 'The server refused the request.'
+                         : res.status === 0   ? 'The server could not be reached.'
+                         : 'The server answered ' + res.status + ' and not in the expected format.';
+                stop('Could not save the stock take. ' + hint
+                     + '
+
+Reload the page and sign in again if it keeps happening.');
+                return;
+            }
+            _savedId = res.data.id;
+            window.open(printUrl + '?id=' + res.data.id, '_blank');
             btn.prop('disabled', false).html('<i class="fa fa-print me-1"></i>Print Again');
         })
-        .catch(function() {
-            alert('Failed to save. Please try again.');
+        .catch(function(err) {
+            alert('Could not reach the server to save the stock take.
+
+'
+                  + (err && err.message ? err.message : 'Check the connection and try again.'));
             btn.prop('disabled', false).html('<i class="fa fa-save me-1"></i>Save &amp; Print');
         });
     }

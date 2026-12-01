@@ -13,10 +13,35 @@ function csrfField(): string {
 }
 
 /**
- * The page both refusals end on.
+ * Whether the thing that made this request wants JSON back.
+ *
+ * A page gets a page. A script that asked for JSON gets JSON — because it will
+ * call .json() on whatever comes back, and a refusal served as HTML throws
+ * inside the parser, where the caller sees only "unexpected token <" and tells
+ * the user something generic. That is how an explanation written to be helpful
+ * ends up as "Failed to save. Please try again."
+ */
+function _wantsJson(): bool {
+    $accept = (string)($_SERVER['HTTP_ACCEPT'] ?? '');
+    $ctype  = (string)($_SERVER['CONTENT_TYPE'] ?? '');
+    return str_contains(strtolower($ctype), 'application/json')
+        || str_contains(strtolower($accept), 'application/json')
+        || strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+}
+
+/**
+ * The page both refusals end on — or the JSON, for a caller that asked for it.
  */
 function _csrfStop(string $heading, string $message, string $hint = ''): void {
     http_response_code(403);
+
+    if (_wantsJson()) {
+        if (!headers_sent()) header('Content-Type: application/json; charset=utf-8');
+        die(json_encode(['error' => $heading . ' — ' . $message
+                                  . ($hint !== '' ? ' ' . $hint : ''),
+                         'reason' => $heading]));
+    }
+
     $h = htmlspecialchars($heading, ENT_QUOTES, 'UTF-8');
     $m = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
     $x = $hint === '' ? '' : '<p class="text-muted small">'
@@ -61,8 +86,23 @@ function verifyCsrf(): void {
      * case and no other: a genuine empty POST declares no length, and a
      * forged one still carries its fields.
      */
+    /*
+     * ...but only for a body PHP would have unpacked into $_POST in the first
+     * place. It fills $_POST from form-urlencoded and multipart bodies and
+     * from nothing else, so a JSON request arrives here with a content length
+     * and an empty $_POST every single time, by design — and was being told
+     * its 88 bytes were too large for a 25MB limit. That answer came back as
+     * HTML, the caller's .json() choked on it, and the stock take, and Karl,
+     * and anything else that posts JSON, failed with whatever generic message
+     * its catch block happened to carry.
+     */
+    $ctype = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+    $isFormBody = $ctype === '' 
+        || str_contains($ctype, 'application/x-www-form-urlencoded')
+        || str_contains($ctype, 'multipart/form-data');
+
     $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($len > 0 && empty($_POST) && empty($_FILES)) {
+    if ($len > 0 && $isFormBody && empty($_POST) && empty($_FILES)) {
         $max = (string)ini_get('post_max_size');
         _csrfStop(
             'That upload was too large',
@@ -74,6 +114,16 @@ function verifyCsrf(): void {
     }
 
     $token = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if ($token === '' && str_contains($ctype, 'application/json')) {
+        // A JSON caller that cannot set headers can send it in the body. The
+        // stream is re-readable for non-multipart requests, so the endpoint
+        // still gets its own copy afterwards.
+        $raw = file_get_contents('php://input');
+        $body = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        if (is_array($body) && isset($body['csrf_token']) && is_string($body['csrf_token'])) {
+            $token = $body['csrf_token'];
+        }
+    }
     if (!$token || !hash_equals(csrfToken(), $token)) {
         _csrfStop('Security Check Failed',
             'Your session may have expired. Please go back and try again.');
