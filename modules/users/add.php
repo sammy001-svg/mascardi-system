@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_roles.php';
 requireRole('admin');
 $pageTitle = 'Add User';
 $db = getDB();
@@ -83,7 +84,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username   = trim($_POST['username'] ?? '');
     $email      = trim($_POST['email']    ?? '');
     $phone      = trim($_POST['phone']    ?? '');
-    $role       = $_POST['role']   ?? 'mechanic';
+    $role       = trim($_POST['role']     ?? '');
+    /* A <select> is a suggestion, not a constraint — it can be edited in the
+       browser. Only a Super Admin may create another one. */
+    if (!isUserRole($role))                             $role = 'sales_person';
+    if ($role === ROLE_TOP && !mayGrantTopRole())       $role = 'admin';
     $pass       = $_POST['password']         ?? '';
     $pass2      = $_POST['password_confirm'] ?? '';
     $linkedType = $_POST['linked_type'] ?? '';
@@ -195,36 +200,13 @@ include __DIR__ . '/../../includes/header.php';
             <div class="col-md-6">
                 <label class="form-label">System Role <span class="text-danger">*</span></label>
                 <select name="role" id="roleSelect" class="form-select">
-                    <optgroup label="Administration">
-                        <option value="admin"              <?= ($_POST['role'] ?? '') === 'admin'              ? 'selected' : '' ?>>Admin — Full unrestricted access</option>
-                        <option value="general_manager"    <?= ($_POST['role'] ?? '') === 'general_manager'    ? 'selected' : '' ?>>General Manager</option>
-                        <option value="supervisor"         <?= ($_POST['role'] ?? '') === 'supervisor'         ? 'selected' : '' ?>>Supervisor (Location-scoped)</option>
-                    </optgroup>
-                    <optgroup label="Finance">
-                        <option value="finance_manager"    <?= ($_POST['role'] ?? '') === 'finance_manager'    ? 'selected' : '' ?>>Finance Manager</option>
-                        <option value="accountant"         <?= ($_POST['role'] ?? '') === 'accountant'         ? 'selected' : '' ?>>Accountant</option>
-                        <option value="cashier"            <?= ($_POST['role'] ?? '') === 'cashier'            ? 'selected' : '' ?>>Cashier</option>
-                    </optgroup>
-                    <optgroup label="Sales &amp; Client Relations">
-                        <option value="sales_manager"      <?= ($_POST['role'] ?? '') === 'sales_manager'      ? 'selected' : '' ?>>Sales Manager</option>
-                        <option value="sales_officer"      <?= ($_POST['role'] ?? '') === 'sales_officer'      ? 'selected' : '' ?>>Sales Officer</option>
-                        <option value="sales_person"       <?= ($_POST['role'] ?? '') === 'sales_person'       ? 'selected' : '' ?>>Sales Person</option>
-                        <option value="customer_relations" <?= ($_POST['role'] ?? '') === 'customer_relations' ? 'selected' : '' ?>>Customer Relations Officer</option>
-                        <option value="receptionist"       <?= ($_POST['role'] ?? '') === 'receptionist'       ? 'selected' : '' ?>>Receptionist / Front Desk</option>
-                    </optgroup>
-                    <optgroup label="Workshop &amp; Operations">
-                        <option value="workshop_manager"   <?= ($_POST['role'] ?? 'workshop_manager') === 'workshop_manager' ? 'selected' : '' ?>>Workshop Manager</option>
-                        <option value="mechanic"           <?= ($_POST['role'] ?? '') === 'mechanic'           ? 'selected' : '' ?>>Mechanic / Technician</option>
-                        <option value="driver"             <?= ($_POST['role'] ?? '') === 'driver'             ? 'selected' : '' ?>>Driver</option>
-                    </optgroup>
-                    <optgroup label="Inventory &amp; Procurement">
-                        <option value="inventory_manager"  <?= ($_POST['role'] ?? '') === 'inventory_manager'  ? 'selected' : '' ?>>Inventory Manager</option>
-                        <option value="procurement_officer"<?= ($_POST['role'] ?? '') === 'procurement_officer'? 'selected' : '' ?>>Procurement Officer</option>
-                    </optgroup>
-                    <optgroup label="HR">
-                        <option value="hr_manager"         <?= ($_POST['role'] ?? '') === 'hr_manager'         ? 'selected' : '' ?>>HR Manager</option>
-                    </optgroup>
+                    <?= userRoleOptions((string)($_POST['role'] ?? 'sales_person'), mayGrantTopRole()) ?>
                 </select>
+                <?php if (!mayGrantTopRole()): ?>
+                <div class="form-text">
+                    <i class="fa fa-lock me-1"></i>Only a Super Admin can create another Super Admin.
+                </div>
+                <?php endif; ?>
                 <div class="form-text" id="roleDesc"></div>
             </div>
             <div class="col-md-6">
@@ -403,25 +385,7 @@ function permDesc(string $key): string {
 
 <script>
 (function () {
-    var roleDesc = {
-        admin:               'Full unrestricted access to all modules and system settings. Permissions below do not apply.',
-        general_manager:     'Cross-departmental oversight — read access to all modules with limited write for approvals.',
-        finance_manager:     'Full financial control — payments, invoices, expenses, payroll, LPO and all reporting.',
-        accountant:          'Standard accounting access — invoices, payments, quotations, expenses and financial reports.',
-        cashier:             'Payment collection focus — records client payments and manages installment plans.',
-        sales_manager:       'Leads the sales team — full access to sales pipeline, quotations, invoices and reporting.',
-        sales_officer:       'Senior sales — manages invoices, quotations, payment collection and the CRM pipeline.',
-        sales_person:        'Front-line sales — client interactions, bookings, quick assessments and the pipeline.',
-        customer_relations:  'Client follow-up and retention — CRM pipeline, service bookings and installment tracking.',
-        receptionist:        'Front desk — client check-ins, service bookings and quick walk-in assessments.',
-        workshop_manager:    'Manages the full workshop — jobs, mechanics, assessments, inventory, attendance and payroll.',
-        mechanic:            'Technician access — assigned job cards, vehicle assessments and parts requests.',
-        driver:              'Field staff — limited access to car records and pre-departure assessments.',
-        inventory_manager:   'Manages parts stock levels, supplier relationships and purchase requisitions.',
-        procurement_officer: 'Purchasing specialist — LPO management, supplier orders and inventory replenishment.',
-        hr_manager:          'Full HR portal — employee records, attendance, leave, documents and monthly payroll.',
-        supervisor:          'Supervisor — Oversees a specific location: cars, staff, service bookings, quick assessments, quotations, and invoices.',
-    };
+    var roleDesc = <?= json_encode(userRoleDescriptions(), JSON_UNESCAPED_UNICODE) ?>;
 
     var roleDefaults = {
         supervisor: {

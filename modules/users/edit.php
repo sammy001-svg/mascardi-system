@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_roles.php';
 requireRole('admin');
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/users/index.php');
@@ -149,13 +150,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username   = trim($_POST['username'] ?? '');
     $email      = trim($_POST['email']    ?? '');
     $phone      = trim($_POST['phone']    ?? '');
-    $role       = $isSelf ? 'admin' : ($_POST['role'] ?? $user['role']);
+    $postedRole = (string)($_POST['role'] ?? $user['role']);
     $pass       = $_POST['password']         ?? '';
     $pass2      = $_POST['password_confirm'] ?? '';
     $linkedType = $_POST['linked_type'] ?? '';
     $linkedId   = (int)($_POST['linked_id'] ?? 0);
     $status     = $isSelf ? 'active' : ($_POST['status'] ?? 'active');
     $locationId = (int)($_POST['location_id'] ?? 0) ?: null;
+
+    /* Who this account is allowed to become. Decided in one place, because
+       every rule here exists to stop somebody being locked out — see
+       resolveRoleChange(). */
+    $roleCall = resolveRoleChange($db, $user, $postedRole, $isSelf, $status);
+    $role     = $roleCall['role'];
+    if ($roleCall['error'] !== '') $errors[] = $roleCall['error'];
 
     if (!$name)                $errors[] = 'Full name is required.';
     if (!$username)            $errors[] = 'Username is required.';
@@ -333,41 +341,21 @@ include __DIR__ . '/../../includes/header.php';
             <div class="col-md-6">
                 <label class="form-label">System Role <span class="text-danger">*</span></label>
                 <select name="role" id="roleSelect" class="form-select" data-original-role="<?= e($user['role']) ?>" <?= $isSelf ? 'disabled' : '' ?>>
-                    <optgroup label="Administration">
-                        <option value="admin"              <?= $user['role']==='admin'              ?'selected':'' ?>>Admin — Full unrestricted access</option>
-                        <option value="super_admin"        <?= $user['role']==='super_admin'        ?'selected':'' ?>>Super Admin</option>
-                        <option value="general_manager"    <?= $user['role']==='general_manager'    ?'selected':'' ?>>General Manager</option>
-                        <option value="supervisor"         <?= $user['role']==='supervisor'         ?'selected':'' ?>>Supervisor (Location-scoped)</option>
-                    </optgroup>
-                    <optgroup label="Sales & Client Relations">
-                        <option value="sales_manager"      <?= $user['role']==='sales_manager'      ?'selected':'' ?>>Sales Manager</option>
-                        <option value="sales_officer"      <?= $user['role']==='sales_officer'      ?'selected':'' ?>>Sales Officer</option>
-                        <option value="sales_person"       <?= $user['role']==='sales_person'       ?'selected':'' ?>>Sales Person</option>
-                        <option value="customer_relations" <?= $user['role']==='customer_relations' ?'selected':'' ?>>Customer Relations Manager</option>
-                        <option value="receptionist"       <?= $user['role']==='receptionist'       ?'selected':'' ?>>Receptionist / Front Desk</option>
-                    </optgroup>
-                    <optgroup label="Finance">
-                        <option value="finance_manager"    <?= $user['role']==='finance_manager'    ?'selected':'' ?>>Finance Manager</option>
-                        <option value="accountant"         <?= $user['role']==='accountant'         ?'selected':'' ?>>Accountant</option>
-                        <option value="cashier"            <?= $user['role']==='cashier'            ?'selected':'' ?>>Cashier</option>
-                    </optgroup>
-                    <optgroup label="Operations">
-                        <option value="workshop_manager"   <?= $user['role']==='workshop_manager'   ?'selected':'' ?>>Workshop Manager</option>
-                        <option value="mechanic"           <?= $user['role']==='mechanic'           ?'selected':'' ?>>Mechanic</option>
-                        <option value="driver"             <?= $user['role']==='driver'             ?'selected':'' ?>>Driver</option>
-                        <option value="inventory_manager"  <?= $user['role']==='inventory_manager'  ?'selected':'' ?>>Inventory Manager</option>
-                        <option value="procurement_officer"<?= $user['role']==='procurement_officer'?'selected':'' ?>>Procurement Officer</option>
-                    </optgroup>
-                    <optgroup label="HR">
-                        <option value="hr_manager"         <?= $user['role']==='hr_manager'         ?'selected':'' ?>>HR Manager</option>
-                    </optgroup>
-                    <?php if (in_array($user['role'],['manager'])): ?>
-                    <optgroup label="Legacy">
-                        <option value="manager"            <?= $user['role']==='manager'            ?'selected':'' ?>>Manager (legacy)</option>
-                    </optgroup>
-                    <?php endif; ?>
+                    <?= userRoleOptions((string)$user['role'], mayGrantTopRole()) ?>
                 </select>
-                <?php if ($isSelf): ?><input type="hidden" name="role" value="admin"><?php endif; ?>
+                <?php if ($isSelf): ?>
+                <input type="hidden" name="role" value="<?= e((string)$user['role']) ?>">
+                <div class="form-text">
+                    <i class="fa fa-circle-info me-1"></i>This is your own account, so its role
+                    cannot be changed here. Ask another Super Admin.
+                </div>
+                <?php endif; ?>
+                <?php if (!$isSelf && !mayGrantTopRole()): ?>
+                <div class="form-text">
+                    <i class="fa fa-lock me-1"></i>Only a Super Admin can grant or remove the
+                    Super Admin role.
+                </div>
+                <?php endif; ?>
                 <div class="form-text" id="roleDesc"></div>
             </div>
             <div class="col-md-6">
@@ -590,27 +578,7 @@ function permDesc(string $key): string {
 
 <script>
 (function () {
-    var roleDesc = {
-        admin:              'Full unrestricted access. Permissions below do not apply to Admin.',
-        super_admin:        'Full unrestricted access — same as Admin.',
-        general_manager:    'Broad management access across all departments.',
-        finance_manager:    'Full financial access — payments, invoices, expenses, payroll and reports.',
-        accountant:         'Accounting access — invoices, payments, expenses, reports and cost analysis.',
-        cashier:            'Handles payments and installment collection.',
-        sales_manager:      'Manages the sales team, pipeline, quotations, invoices and reporting.',
-        sales_officer:      'Manages invoices, quotations, payment collection and the sales pipeline.',
-        sales_person:       'Handles client interactions, bookings, quick assessments and the sales pipeline.',
-        customer_relations: 'Manages client relationships — CRM, clients, and can view all cars.',
-        receptionist:       'Front desk — client check-ins, service bookings and quick assessments.',
-        workshop_manager:   'Manages the full workshop — jobs, mechanics, assessments, inventory, attendance and payroll.',
-        mechanic:           'Accesses assigned job cards and performs vehicle assessments.',
-        driver:             'Field staff — limited access to car records and pre-departure assessments.',
-        inventory_manager:  'Manages parts stock, supplier orders and purchase requisitions.',
-        procurement_officer:'Handles purchasing — LPOs, suppliers, parts requests and stock.',
-        hr_manager:         'Full HR portal — employee records, attendance, leave, documents and payroll.',
-        supervisor:         'Supervisor — Oversees a specific location: cars, staff, service bookings, quick assessments, quotations, and invoices.',
-        manager:            'Legacy broad-access role. Consider migrating to a specific role.',
-    };
+    var roleDesc = <?= json_encode(userRoleDescriptions(), JSON_UNESCAPED_UNICODE) ?>;
 
     var roleDefaults = {
         supervisor: {
