@@ -205,6 +205,36 @@ $bootUsed  = getSetting('otp_bootstrap_used_at', '');
 $dests = $db->query("SELECT * FROM otp_destinations ORDER BY scope, kind, id")
             ->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
+/* Whose codes the extra destinations are copied to. Named rather than implied:
+   "the super administrator" is an abstraction until you can see it is Amina. */
+$tops = [];
+try {
+    $tops = $db->query("SELECT id, name, username FROM users
+                         WHERE role = 'super_admin' AND status = 'active'
+                      ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+} catch (\Throwable $e) { $tops = []; }
+
+/* Who could not be sent a code at all. Everybody is reached at the address and
+   number on their own staff record, so a record with neither is a person who
+   cannot sign in the moment codes are switched on. Better seen here than
+   discovered on Monday morning. */
+$needEmail = $chEmail;
+$needPhone = $chSms || $chWa;
+$unreachable = $missingPhone = $missingEmail = [];
+try {
+    $staff = $db->query("SELECT id, name, username, role, email, phone
+                           FROM users WHERE status = 'active'
+                       ORDER BY role, name")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    foreach ($staff as $u) {
+        $hasEmail = trim((string)($u['email'] ?? '')) !== '';
+        $hasPhone = otpPhone((string)($u['phone'] ?? '')) !== '';
+        $reach = ($needEmail && $hasEmail) || ($needPhone && $hasPhone);
+        if (!$reach) { $unreachable[] = $u; continue; }
+        if ($needEmail && !$hasEmail) $missingEmail[] = $u;
+        if ($needPhone && !$hasPhone) $missingPhone[] = $u;
+    }
+} catch (\Throwable $e) { /* the panel simply does not appear */ }
+
 $mailOk = getSetting('smtp_host', '') !== '' || getSetting('mail_from', '') !== '';
 $smsOk  = shanfixConfigured();
 $waOk   = whatsappEnabled();
@@ -402,11 +432,31 @@ include __DIR__ . '/../../includes/header.php';
                 <div class="card-body">
                     <div class="alert alert-secondary py-2 small">
                         <i class="fa fa-circle-info me-1"></i>
-                        Everybody already gets their code at the email address and phone number on
-                        their own record. What you add here goes <em>as well</em> — a second
-                        address a director reads, a shared operations mailbox, the number of a
-                        phone that stays in the office.
+                        <strong>Everybody is reached at the email address and phone number on their
+                        own staff record</strong> — the ones entered under Users &amp; Roles. That
+                        happens by itself and needs nothing here.
+                        <hr class="my-2">
+                        What you add below goes to the <strong>super administrator</strong> only, and
+                        goes <em>as well</em> as their own: a second address they read, a shared
+                        mailbox, the number of a phone that stays in the office. It is deliberately
+                        the one account that can have this — a code that also lands somewhere else
+                        is a code somebody other than the account holder can use.
                     </div>
+                    <?php if ($tops): ?>
+                    <div class="small text-muted mb-3">
+                        <i class="fa fa-user-shield me-1"></i>
+                        That is
+                        <?php foreach ($tops as $i => $t): ?><strong><?= e((string)$t['name']) ?></strong>
+                            <span class="font-monospace">(<?= e((string)$t['username']) ?>)</span><?= $i < count($tops) - 2 ? ', ' : ($i === count($tops) - 2 ? ' and ' : '') ?><?php endforeach; ?>.
+                    </div>
+                    <?php else: ?>
+                    <div class="alert alert-warning py-2 small">
+                        <i class="fa fa-triangle-exclamation me-1"></i>
+                        <strong>No account has the super-administrator role</strong>, so anything added
+                        below will not be sent anywhere. Give the top account that role under
+                        Users &amp; Roles first.
+                    </div>
+                    <?php endif; ?>
 
                     <?php if (!$dests): ?>
                     <div class="text-muted small mb-3">Nothing added yet.</div>
@@ -420,7 +470,7 @@ include __DIR__ . '/../../includes/header.php';
                             </thead>
                             <tbody>
                             <?php foreach ($dests as $d):
-                                $who = $d['scope'] === 'admins' ? 'Every administrator' : null;
+                                $who = $d['scope'] === 'admins' ? 'The super administrator' : null;
                                 if ($who === null) {
                                     try {
                                         $t = $d['scope'] === 'user' ? 'users' : 'clients';
@@ -488,12 +538,94 @@ include __DIR__ . '/../../includes/header.php';
                             <div class="col-12">
                                 <input type="hidden" name="scope" value="admins">
                                 <div class="form-text mb-0">
-                                    Added here, it receives codes for every super-admin, admin and
-                                    general-manager sign-in.
+                                    Added here, it receives a copy of the super administrator's
+                                    sign-in codes. It has no effect on anybody else's.
                                 </div>
                             </div>
                         </div>
                     </form>
+                </div>
+            </div>
+
+            <?php /* The staff who cannot be reached. Everybody is sent their code at
+                     their own record, so a record with nothing on it is a person who
+                     cannot sign in the day this is switched on -- and whoever switches
+                     it on is the last person who would notice, because their own
+                     record is certainly filled in. */ ?>
+            <div class="card mb-4">
+                <div class="card-header d-flex align-items-center justify-content-between">
+                    <span><i class="fa fa-address-card me-2"></i>Can everybody be reached?</span>
+                    <?php if (!$unreachable && !$missingPhone && !$missingEmail): ?>
+                        <span class="badge bg-success">Everyone</span>
+                    <?php elseif ($unreachable): ?>
+                        <span class="badge bg-danger"><?= count($unreachable) ?> cannot</span>
+                    <?php else: ?>
+                        <span class="badge bg-warning text-dark">Some gaps</span>
+                    <?php endif; ?>
+                </div>
+                <div class="card-body">
+                    <?php if ($unreachable): ?>
+                    <div class="alert alert-danger py-2 small">
+                        <i class="fa fa-circle-exclamation me-1"></i>
+                        <strong><?= count($unreachable) ?></strong>
+                        <?= count($unreachable) === 1 ? 'person has' : 'people have' ?>
+                        nothing on their record that the channels above can reach.
+                        <?= count($unreachable) === 1 ? 'They' : 'They' ?> will not be able to sign
+                        in at all once codes are on. Fill in an email address or a phone number
+                        under Users &amp; Roles first.
+                    </div>
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead><tr class="small text-muted"><th>Who</th><th>Role</th><th>On file</th></tr></thead>
+                            <tbody>
+                            <?php foreach ($unreachable as $u): ?>
+                                <tr>
+                                    <td class="small">
+                                        <?= e((string)$u['name']) ?>
+                                        <span class="text-muted font-monospace">(<?= e((string)$u['username']) ?>)</span>
+                                    </td>
+                                    <td class="small text-muted"><?= e(str_replace('_', ' ', (string)$u['role'])) ?></td>
+                                    <td class="small text-danger">nothing</td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if ($missingPhone || $missingEmail): ?>
+                    <div class="small text-muted mb-2">
+                        <?php if ($missingPhone): ?>
+                        <div class="mb-1">
+                            <i class="fa fa-mobile-screen me-1"></i>
+                            <strong><?= count($missingPhone) ?></strong>
+                            <?= count($missingPhone) === 1 ? 'person has' : 'people have' ?>
+                            no phone number, so no text or WhatsApp can reach them — they will
+                            depend on email alone.
+                        </div>
+                        <?php endif; ?>
+                        <?php if ($missingEmail): ?>
+                        <div>
+                            <i class="fa fa-envelope me-1"></i>
+                            <strong><?= count($missingEmail) ?></strong>
+                            <?= count($missingEmail) === 1 ? 'person has' : 'people have' ?>
+                            no email address, so they will depend on their phone alone.
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if (!$unreachable && !$missingPhone && !$missingEmail): ?>
+                    <div class="small text-muted mb-2">
+                        <i class="fa fa-circle-check me-1 text-success"></i>
+                        Every active member of staff has what the channels above need. Codes can
+                        be switched on without stranding anybody.
+                    </div>
+                    <?php endif; ?>
+
+                    <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>/modules/users/index.php">
+                        <i class="fa fa-users-gear me-1"></i>Open Users &amp; Roles
+                    </a>
                 </div>
             </div>
 
@@ -504,6 +636,10 @@ include __DIR__ . '/../../includes/header.php';
                         <li>Everyone — staff and customers — types a <?= OTP_LENGTH ?>-digit code after
                             their password. The code lasts <?= OTP_TTL_MINUTES ?> minutes and
                             <?= OTP_MAX_TRIES ?> wrong guesses spend it.</li>
+                        <li><strong>Each person is sent their code at the email address and phone
+                            number on their own staff record</strong>, as entered under Users &amp;
+                            Roles. Only the super administrator can have further addresses or
+                            numbers added, above.</li>
                         <li><strong>“Remember me” stops signing people in.</strong> It turns a cookie into
                             a full session with no password and no code, which is a sign-in that
                             cannot be verified. It still fills the username in on the form.</li>

@@ -1739,6 +1739,18 @@ a, button, [role="button"], .nav-item, .btn, .topbar-icon-btn, .toggle-btn {
 [data-theme="dark"] dt {
     color: var(--text);
 }
+/* An alert picks a text colour that suits its own background -- a pale
+   alert-secondary gets near-black, a dark alert-danger gets near-white. The
+   rule above was repainting every <strong> inside them with the page's body
+   colour, so bold text on a pale alert came out white on white and simply
+   vanished. Inside an alert, emphasis keeps the alert's colour. */
+[data-theme="dark"] .alert strong,
+[data-theme="dark"] .alert b,
+[data-theme="dark"] .alert dt,
+[data-theme="dark"] .alert .fw-bold,
+[data-theme="dark"] .alert .fw-semibold,
+[data-theme="dark"] .alert .fw-medium { color: inherit; }
+
 [data-theme="dark"] .text-body           { color: var(--text)   !important; }
 [data-theme="dark"] .text-body-secondary { color: var(--text-2) !important; }
 [data-theme="dark"] .link-dark           { color: var(--text)   !important; }

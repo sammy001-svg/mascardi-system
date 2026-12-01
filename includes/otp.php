@@ -172,7 +172,7 @@ function otpDestinations(PDO $db, string $subjectType, int $subjectId, array $ow
                                AND ( (scope = ? AND subject_id = ?)
                                   OR (scope = 'admins' AND ? = 1) )
                           ORDER BY id");
-        $st->execute([$subjectType, $subjectId, otpIsAdminSubject($db, $subjectType, $subjectId) ? 1 : 0]);
+        $st->execute([$subjectType, $subjectId, otpIsTopAccount($db, $subjectType, $subjectId) ? 1 : 0]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
             $add((string)$r['kind'], (string)$r['value'], (string)($r['label'] ?: 'added by an administrator'));
         }
@@ -182,14 +182,52 @@ function otpDestinations(PDO $db, string $subjectType, int $subjectId, array $ow
 }
 
 /** Whether the "administrators" destinations apply to this account. */
-function otpIsAdminSubject(PDO $db, string $subjectType, int $subjectId): bool
+function otpRoleOf(PDO $db, string $subjectType, int $subjectId): string
 {
-    if ($subjectType !== 'user') return false;
+    if ($subjectType !== 'user') return '';
     try {
         $st = $db->prepare("SELECT role FROM users WHERE id = ? LIMIT 1");
         $st->execute([$subjectId]);
-        return in_array((string)$st->fetchColumn(), ['super_admin', 'admin', 'general_manager'], true);
-    } catch (\Throwable $e) { return false; }
+        return (string)$st->fetchColumn();
+    } catch (\Throwable $e) { return ''; }
+}
+
+/**
+ * Whether the extra destinations apply to this account.
+ *
+ * The super administrator, and nobody else. Everybody else is reached at the
+ * email address and phone number on their own staff record and at nothing
+ * else — which is the point: a code that also goes to a shared mailbox is a
+ * code somebody other than the account holder can use, and that is acceptable
+ * for the one account that already has every key in the building and is not
+ * acceptable for a sales officer.
+ *
+ * This compares the role directly, which includes/auth.php warns against for
+ * authority checks because admin and super_admin are the same authority
+ * everywhere else in this system. That warning is about gates: a gate written
+ * against 'super_admin' would match nobody on an install that only issues
+ * 'admin'. This is not a gate — it decides whose codes are copied elsewhere —
+ * and here the two roles must be told apart, because that is the distinction
+ * being asked for. The settings page names the accounts it resolves to, so an
+ * install with no super_admin shows an empty list rather than silently doing
+ * nothing.
+ */
+function otpIsTopAccount(PDO $db, string $subjectType, int $subjectId): bool
+{
+    return otpRoleOf($db, $subjectType, $subjectId) === 'super_admin';
+}
+
+/**
+ * Whether the setup code would open this account.
+ *
+ * Deliberately wider than otpIsTopAccount: this is the way back in when no
+ * code can be delivered, and narrowing an escape hatch is how a company ends
+ * up locked out of its own system. admin is the same authority as super_admin
+ * everywhere else here, so both hold the spare key; nobody below them does.
+ */
+function otpIsAdminSubject(PDO $db, string $subjectType, int $subjectId): bool
+{
+    return in_array(otpRoleOf($db, $subjectType, $subjectId), ['super_admin', 'admin'], true);
 }
 
 /** A Kenyan number however it was written, as E.164, or '' if it is not one. */
