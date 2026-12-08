@@ -2,7 +2,11 @@
    Mascardi System — v5  (14px, neutral bg, dark mode, toasts)
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+/* The typeface used to be pulled in here with @import from Google. An
+   @import is the worst way to load a font: the browser cannot discover it
+   until this file has itself been fetched and parsed, so it is a second
+   blocking round trip, in series, to a third party. It is a <link> in the
+   page head now, pointing at a copy on this server. */
 
 /* ── Design tokens ──────────────────────────────────────── */
 :root {

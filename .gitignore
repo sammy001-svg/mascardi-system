@@ -1,5 +1,10 @@
 # PHP / Composer
-vendor/
+# Anchored to the root. Unanchored, "vendor/" matches a directory of that
+# name at any depth, which silently swallowed assets/vendor/ -- the
+# self-hosted Bootstrap, Font Awesome and fonts. They would never have
+# been deployed, and the live site would have loaded with no stylesheet
+# at all. Composer's vendor directory is the one meant here.
+/vendor/
 composer.lock
 
 # Environment & credentials — NEVER commit

@@ -4,10 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= isset($pageTitle) ? e($pageTitle) . ' — ' : '' ?><?= e(getSetting('company_name', 'Mascardi System')) ?> Client Portal</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+<?php /* Served from this site rather than a CDN. Two third-party origins each
+         cost a DNS lookup, a TLS handshake and a fetch before the browser is
+         allowed to paint anything at all -- which is why the page sat blank
+         and then appeared all at once. From here they are compressed and
+         cached for a year by the rules in .htaccess. */ ?>
+<?php /* The typeface, from this site. style.css used to @import it from
+         Google, which is a blocking round trip the browser cannot even
+         begin until style.css itself has arrived. */ ?>
+<link rel="preload" as="font" type="font/woff2" crossorigin
+      href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
+<link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
+<link href="<?= BASE_URL ?>/assets/vendor/bootstrap/bootstrap.min.css?v=5.3.3" rel="stylesheet">
+<link href="<?= BASE_URL ?>/assets/vendor/fontawesome/css/all.min.css?v=6.5.0" rel="stylesheet">
 <style>
 *, body { font-family: 'Inter', sans-serif; }
 body { background: #f1f5f9; min-height: 100vh; }

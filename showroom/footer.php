@@ -113,7 +113,7 @@
 .ft-icon:hover { background: #fff; color: var(--ink); border-color: #fff; }
 </style>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="<?= BASE_URL ?>/assets/vendor/bootstrap/bootstrap.bundle.min.js?v=5.3.3"></script>
 <?php if (isset($extraJs)) echo $extraJs; ?>
 
 <?php

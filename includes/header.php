@@ -58,9 +58,6 @@
 <link rel="icon" type="image/png" sizes="48x48" href="<?= BASE_URL ?>/assets/images/icons/icon-48.png?v=<?= $__iconV ?>">
 
 <!-- Fonts -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <!-- CDN preconnect — eliminates DNS + TCP round-trip latency on first visit -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -73,9 +70,14 @@
 <link rel="dns-prefetch" href="https://code.jquery.com">
 
 <!-- Bootstrap 5 — render-critical, load synchronously -->
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<?php /* Served from this site rather than a CDN. Two third-party origins each
+         cost a DNS lookup, a TLS handshake and a fetch before the browser is
+         allowed to paint anything at all -- which is why the page sat blank
+         and then appeared all at once. From here they are compressed and
+         cached for a year by the rules in .htaccess. */ ?>
+<link href="<?= BASE_URL ?>/assets/vendor/bootstrap/bootstrap.min.css?v=5.3.3" rel="stylesheet">
 <!-- Font Awesome 6 — render-critical (icons visible on initial paint), load synchronously -->
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+<link href="<?= BASE_URL ?>/assets/vendor/fontawesome/css/all.min.css?v=6.5.0" rel="stylesheet">
 <!-- DataTables CSS — deferred; only needed for sort arrows & pagination chrome -->
 <link rel="preload" href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
 <noscript><link rel="stylesheet" href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css"></noscript>
@@ -87,6 +89,12 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css">
 </noscript>
 <!-- Custom — cache-busted so changes always load -->
+<?php /* The typeface, from this site. style.css used to @import it from
+         Google, which is a blocking round trip the browser cannot even
+         begin until style.css itself has arrived. */ ?>
+<link rel="preload" as="font" type="font/woff2" crossorigin
+      href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
+<link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(BASE_PATH . '/assets/css/style.css') ?: time() ?>" rel="stylesheet">
 <meta name="csrf-token" content="<?= csrfToken() ?>">
 
