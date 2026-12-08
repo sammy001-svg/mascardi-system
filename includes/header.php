@@ -278,6 +278,54 @@ window.addEventListener('beforeinstallprompt', function(e) {
 <div class="main-wrap" style="flex:1;min-width:0;display:flex;flex-direction:column">
 
 <!-- ── Top Navbar ─────────────────────────────────────── -->
+<?php if (impersonating()): $__real = realUser(); $__as = authUser(); ?>
+<?php /* The single most likely way this feature goes wrong is somebody
+         forgetting they are inside another account and then wondering why the
+         system is behaving oddly -- or worse, not wondering. So it says so on
+         every page, in a colour nothing else on the screen uses, above
+         everything, and the way out is right there in it. */ ?>
+<div class="imp-band" role="status">
+    <div class="imp-band-in">
+        <span class="imp-band-txt">
+            <i class="fa fa-user-secret me-2"></i>
+            You are <strong><?= e((string)($__real['name'] ?? 'an administrator')) ?></strong>,
+            acting as <strong><?= e((string)($__as['name'] ?? '')) ?></strong>
+            <span class="imp-band-dim">(<?= e((string)($__as['username'] ?? '')) ?>
+            &middot; <?= e(str_replace('_', ' ', (string)($__as['role'] ?? ''))) ?>)</span>.
+            <span class="imp-band-dim">Everything you do is recorded under your own name.</span>
+        </span>
+        <form method="POST" action="<?= BASE_URL ?>/modules/users/impersonate.php" class="m-0">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="stop">
+            <button class="imp-band-out" type="submit">
+                <i class="fa fa-arrow-right-from-bracket me-1"></i>Return to my account
+            </button>
+        </form>
+    </div>
+</div>
+<style>
+.imp-band {
+    position: sticky; top: 0; z-index: 1080;
+    background: repeating-linear-gradient(135deg, #7c2d12 0 14px, #9a3412 14px 28px);
+    color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35);
+}
+.imp-band-in {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; padding: 9px 18px; font-size: 13px; line-height: 1.5;
+}
+.imp-band-txt  { min-width: 0; }
+.imp-band-dim  { opacity: .78; }
+.imp-band-out {
+    flex-shrink: 0; border: 1px solid rgba(255,255,255,.55); background: rgba(0,0,0,.22);
+    color: #fff; border-radius: 7px; padding: 5px 13px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+}
+.imp-band-out:hover { background: #fff; color: #7c2d12; border-color: #fff; }
+@media (max-width: 575px) { .imp-band-in { font-size: 12px; padding: 8px 12px; } }
+@media print { .imp-band { display: none; } }
+</style>
+<?php endif; ?>
+
 <header class="app-topbar">
     <div class="topbar-left">
         <button class="toggle-btn" id="sidebarToggle" title="Toggle menu">

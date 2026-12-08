@@ -268,6 +268,22 @@ function logActivity(string $action, string $module, ?int $recordId = null, ?str
         $userId = $user ? $user['id'] : null;
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
 
+        /* While a super administrator is acting as somebody, every action in
+           this system looks to every other part of it exactly like that person
+           acting for themselves. The log is the one place that must not be
+           fooled: the responsible human is the administrator, and the account
+           they were wearing is said out loud.
+           Without this, "Amina deleted a vehicle" would be written down about
+           something Amina had no part in. */
+        if (function_exists('impersonating') && impersonating()) {
+            $real = $_SESSION[IMPERSONATOR_KEY] ?? null;
+            if ($real && !empty($real['id'])) {
+                $userId  = (int)$real['id'];
+                $details = 'Acting as ' . ($user['name'] ?? '?')
+                         . ' (' . ($user['username'] ?? '?') . '): ' . (string)$details;
+            }
+        }
+
         $stmt = $db->prepare("INSERT INTO audit_logs (user_id, action, module, record_id, details, old_values, new_values, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $userId,
@@ -767,3 +783,8 @@ function syncDeliveredCarSales(PDO $db): void {
     }
 }
 
+/* Loaded last, so everything it leans on is already defined. logActivity()
+   above asks whether an account is being acted as, and the answer has to be
+   available on every authenticated page rather than only where somebody
+   remembered to include it. */
+require_once __DIR__ . '/impersonate.php';

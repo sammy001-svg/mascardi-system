@@ -112,6 +112,24 @@ include __DIR__ . '/../../includes/header.php';
                             <a href="edit.php?id=<?= $u['id'] ?>" class="btn btn-xs btn-outline-primary" title="Edit">
                                 <i class="fa fa-pen"></i>
                             </a>
+                            <?php
+                            /* Shown only where it would actually work, so nobody
+                               presses it and is told no: a Super Admin, not
+                               already acting as somebody, and never on a Super
+                               Admin or an account that is switched off. */
+                            $__imp = mayImpersonate($db, (int)$u['id']);
+                            if ($__imp['ok']): ?>
+                            <form method="POST" action="impersonate.php" class="d-inline m-0"
+                                  data-confirm="Open <?= e($u['name']) ?>'s account?&#10;&#10;You will see the system exactly as they do. Everything you do will be recorded under your own name, and a band at the top of every page will say whose account you are in.">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="action" value="start">
+                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                <button class="btn btn-xs btn-outline-warning" type="submit"
+                                        title="Open this account without a password">
+                                    <i class="fa fa-user-secret"></i>
+                                </button>
+                            </form>
+                            <?php endif; ?>
                             <?php if ($u['id'] !== authUser()['id']): ?>
                             <a href="delete.php?id=<?= $u['id'] ?>" class="btn btn-xs btn-outline-danger confirm-delete">
                                 <i class="fa fa-trash"></i>

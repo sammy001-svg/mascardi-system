@@ -73,6 +73,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['remove_photo'])) {
 
 // ── Change password ───────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_password'])) {
+    /* Not while acting as somebody. A Super Admin inside another account does
+       not know that person's current password, so the only way this could
+       succeed is if the check were skipped -- and a password changed here
+       would be recorded as the account holder changing their own. */
+    if (impersonationForbids('change_password')) {
+        setFlash('error', impersonationRefusal());
+        redirect(BASE_URL . '/profile.php');
+    }
     $current = $_POST['current_password'] ?? '';
     $new     = $_POST['new_password']     ?? '';
     $confirm = $_POST['confirm_password'] ?? '';

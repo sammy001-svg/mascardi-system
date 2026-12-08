@@ -165,6 +165,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $role     = $roleCall['role'];
     if ($roleCall['error'] !== '') $errors[] = $roleCall['error'];
 
+    /* Not from inside somebody else's account. A Super Admin may already set a
+       password through this editor under their own name; doing it while
+       wearing the account would record the holder as having done it, which is
+       how an audit trail stops being worth reading. */
+    if ($pass !== '' && impersonationForbids('change_password')) {
+        $errors[] = impersonationRefusal();
+        $pass = $pass2 = '';
+    }
+    if (impersonating() && $postedRole !== (string)$user['role']) {
+        $errors[] = impersonationRefusal();
+    }
+
     if (!$name)                $errors[] = 'Full name is required.';
     if (!$username)            $errors[] = 'Username is required.';
     if ($pass !== '' && strlen($pass) < 6) $errors[] = 'Password must be at least 6 characters.';
