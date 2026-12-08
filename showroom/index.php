@@ -586,12 +586,37 @@ include __DIR__ . '/header.php';
 .fcar-prev { left: 12px; }
 .fcar-next { right: 12px; }
 
+/* Not on a phone.
+   One card fills the screen there, so the arrows sit at half the height of the
+   whole card -- which is not the middle of the photograph but the middle of
+   the writing, straight across the vehicle's name and the OFFER badge. The
+   carousel moves by itself and answers a swipe, and the dots underneath say
+   where you are, so nothing is lost by taking them away. */
+@media (max-width: 991px) {
+    .fcar-nav { display: none; }
+}
+
 .fcar-dots { display: flex; gap: 8px; justify-content: center; margin-top: 30px; }
 .fcar-dot {
     width: 26px; height: 2px; padding: 0; border: none; cursor: pointer;
     background: var(--line); transition: background .3s var(--ease);
 }
 .fcar-dot.on { background: var(--ink); }
+@media (max-width: 991px) {
+    /* With the arrows gone these are the only control, so they are given a
+       thumb-sized target. The bar stays 2px; the box around it does not. */
+    .fcar-dots { gap: 6px; margin-top: 22px; }
+    .fcar-dot {
+        width: 30px; height: 2px;
+        background-clip: content-box; padding: 11px 0;
+        box-sizing: content-box;
+    }
+    /* .fcar-dot.on sets `background`, which is a shorthand and therefore
+       resets background-clip to border-box -- so the active dot painted its
+       whole 30x24 tap target black instead of the 2px bar inside it. */
+    .fcar-dot.on { background-clip: content-box; }
+}
+
 
 .offer-tag {
     display: inline-block; font-size: 9.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
