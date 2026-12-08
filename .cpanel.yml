@@ -56,3 +56,15 @@ deployment:
     # Employee documents hold national IDs and bank details — the deny file that
     # keeps them off the public web must exist even on a fresh deploy.
     - /bin/cp -f uploads/hr_documents/.htaccess $DEPLOYPATH/uploads/hr_documents/.htaccess 2>/dev/null || true
+
+    # Write down what was published, and when.
+    #
+    # Without this there is no way to tell a site that is up to date from one
+    # whose last deploy silently failed days ago — both look identical, and the
+    # only way to find out is to hunt the HTML for a string you know is new.
+    # deploy-check.php reads this file and simply says which commit is live.
+    #
+    # A dotfile, so the web server will not serve it. Everything is swallowed and
+    # the task always succeeds: a missing git binary must never be the reason a
+    # deployment aborts half-finished.
+    - "{ git rev-parse HEAD; git log -1 --format='%s'; date -u '+%Y-%m-%d %H:%M:%S UTC'; } > $DEPLOYPATH/.deployed 2>/dev/null || true"

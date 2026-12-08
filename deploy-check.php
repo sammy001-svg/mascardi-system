@@ -57,8 +57,10 @@ $expected = [
         'showroom/header.php', 'GTM-M3LZ3RNH'],
     'Showroom — Product ID URLs'      => [
         'modules/cars/_slug.php', 'carEnsureProductId'],
-    'Showroom — Renamed CTA buttons'  => [
-        'showroom/view.php', 'Book a Viewing'],
+    // Keyed on the function the button calls, not its wording: the wording has
+    // been changed twice since, and each time this check started crying wolf.
+    'Showroom — Book a viewing'       => [
+        'showroom/view.php', 'dvOpenViewing'],
     'Visitors book — officer chooser' => [
         'visitorbook/assign.php', 'Who will attend to'],
     'Visitors book — rotation'        => [
@@ -87,6 +89,28 @@ $expected = [
         'modules/carl/_agent.php', 'carlConverse'],
     'Admin seed guarded'              => [
         'database/seed_admin.php', 'seedAdminConfirmPage'],
+
+    // 30 Nov – 8 Dec
+    'Pop-up banner'                   => [
+        'includes/banner.php', 'bannerSlides'],
+    'Sign-in codes'                   => [
+        'includes/otp.php', 'otpDestinations'],
+    'Roles — one list, editable'      => [
+        'modules/users/_roles.php', 'resolveRoleChange'],
+    'Stock take — Save & Print'       => [
+        'includes/functions.php', 'isFormBody'],
+    'Photos — any size, compressed'   => [
+        'modules/cars/media.php', 'LADDER'],
+    'Photos — drag to arrange'        => [
+        'includes/car_images.php', 'carImagesReorder'],
+    'Site speed — Bootstrap served from here' => [
+        'assets/vendor/bootstrap/bootstrap.min.css', 'Bootstrap'],
+    'Site speed — upload limits'      => [
+        '.user.ini', 'upload_max_filesize'],
+    'Showroom — no arrows on a phone' => [
+        'showroom/index.php', 'fcar-photo-mid'],
+    'Super admin — open a staff account' => [
+        'includes/impersonate.php', 'impersonateStart'],
 ];
 
 /** settings key => version this build expects. */
@@ -144,6 +168,31 @@ code{background:#0b1119;padding:2px 6px;border-radius:4px;font-size:12px}
     &middot; <?= date('D j M Y, H:i') ?>
     &middot; document root <span class="m"><?= htmlspecialchars(BASE_PATH) ?></span>
 </p>
+
+<?php
+/* What the last deployment published, written by .cpanel.yml at deploy time.
+   Absent means no deployment has run since that stamp was added — which is
+   itself the answer when the site looks stale. */
+$stampFile = BASE_PATH . '/.deployed';
+$stamp     = is_file($stampFile) ? trim((string)@file_get_contents($stampFile)) : '';
+?>
+<div class="box">
+    <strong>Last deployment</strong>
+    <?php if ($stamp): ?>
+        <?php [$sCommit, $sSubject, $sWhen] = array_pad(explode("\n", $stamp, 3), 3, ''); ?>
+        <p style="font-size:13.5px;line-height:1.8;color:#cbd5e1;margin:10px 0 0">
+            <span class="m"><?= htmlspecialchars(substr(trim($sCommit), 0, 10)) ?></span>
+            &nbsp;<?= htmlspecialchars(trim($sSubject)) ?><br>
+            published <?= htmlspecialchars(trim($sWhen)) ?>
+        </p>
+    <?php else: ?>
+        <p style="font-size:13.5px;line-height:1.7;color:#cbd5e1;margin:10px 0 0">
+            Not recorded. No deployment has run since this stamp was added to
+            <code>.cpanel.yml</code>, so whatever is on this server was published
+            before that — see the file checks below for how far back.
+        </p>
+    <?php endif; ?>
+</div>
 
 <?php
 // ── 1. Is the deployed code current? ─────────────────────────────────────────
