@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/car_images.php';
 require_once __DIR__ . '/credit_bootstrap.php';
 require_once __DIR__ . '/../reservations/_bootstrap.php';
 requireLogin();
@@ -1277,7 +1278,7 @@ if ($lead['pinned_car_id']) {
         $pinnedCar = $s->fetch() ?: null;
 
         if ($pinnedCar) {
-            $imgQ = $db->prepare("SELECT file_path, is_primary FROM car_images WHERE car_id = ? ORDER BY is_primary DESC, id ASC");
+            $imgQ = $db->prepare("SELECT file_path, is_primary FROM car_images WHERE car_id = ? " . CAR_IMAGE_ORDER);
             $imgQ->execute([$lead['pinned_car_id']]);
             $pinnedCarImages = $imgQ->fetchAll();
         }

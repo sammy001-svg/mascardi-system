@@ -21,6 +21,7 @@
  * document belongs to — and never on the strength of a number the customer
  * types into the chat.
  */
+require_once __DIR__ . '/../../includes/car_images.php';
 
 if (!function_exists('waToolSchema')) {
 
@@ -203,7 +204,7 @@ function waToolCarPhotos(PDO $db, int $carId, array $ctx): array
     if (!$car) return ['result' => 'That vehicle is not available to show.', 'sent' => 0];
 
     $img = $db->prepare("SELECT file_path FROM car_images WHERE car_id = ?
-                      ORDER BY is_primary DESC, id ASC LIMIT 3");
+                      " . CAR_IMAGE_ORDER . " LIMIT 3");
     $img->execute([$carId]);
     $paths = $img->fetchAll(PDO::FETCH_COLUMN);
     if (!$paths) return ['result' => 'There are no photographs of that vehicle on file.', 'sent' => 0];

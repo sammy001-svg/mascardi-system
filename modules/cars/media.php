@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/car_images.php';
 // This page had no auth check at all — unlike every sibling page in the module —
 // so uploading and deleting vehicle photos was reachable without logging in.
 requireWrite('cars');
@@ -22,6 +23,22 @@ $errors = [];
    that fails costs itself and not the rest, and there is something truthful
    to show on screen while it happens. The ordinary form post below is
    untouched and still works where the JavaScript cannot run. */
+/* A new arrangement, sent by the gallery after a picture is dropped.
+   Answered in JSON: nothing is reloaded, the page already shows the order the
+   person just made, and all this has to say is whether it was kept. */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reorder') {
+    header('Content-Type: application/json; charset=utf-8');
+    $order = $_POST['order'] ?? [];
+    if (is_string($order)) $order = array_filter(explode(',', $order));
+    $r = carImagesReorder($db, $id, (array)$order);
+    if ($r['ok']) {
+        logActivity('update', 'media', $id,
+            "Rearranged {$r['moved']} photo(s) for vehicle: {$car['make']} {$car['model']}");
+    }
+    echo json_encode($r);
+    exit;
+}
+
 $ajax = ($_POST['ajax'] ?? '') === '1'
      || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
 
@@ -87,6 +104,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_FILES['photos']['name'][0]
     }
 
     if ($ok > 0) {
+        // New pictures go on the end; this closes any gaps and makes sure the
+        // car still has exactly one thumbnail.
+        carImagesNormalise($db, $id);
         logActivity('upload', 'media', $id,
             "Uploaded {$ok} photo(s) for vehicle: {$car['make']} {$car['model']}");
     }
@@ -120,6 +140,8 @@ if (isset($_GET['delete'])) {
         $filePath = __DIR__ . '/../../uploads/cars/' . $img['file_path'];
         if (file_exists($filePath)) unlink($filePath);
         $db->prepare("DELETE FROM car_images WHERE id=?")->execute([$imgId]);
+        // If the one deleted was the thumbnail, the next picture becomes it.
+        carImagesNormalise($db, $id);
         logActivity('delete', 'media', $id, "Deleted photo: {$img['file_path']}");
         setFlash('success', 'Photo deleted.');
     }
@@ -128,16 +150,14 @@ if (isset($_GET['delete'])) {
 
 // Handle Set Primary
 if (isset($_GET['primary'])) {
-    $imgId = (int)$_GET['primary'];
-    $db->prepare("UPDATE car_images SET is_primary=0 WHERE car_id=?")->execute([$id]);
-    $db->prepare("UPDATE car_images SET is_primary=1 WHERE id=?")->execute([$imgId]);
-    setFlash('success', 'Primary photo updated.');
+    /* The thumbnail is whichever photograph is first, so this moves it to the
+       front rather than setting a flag that the order would then contradict. */
+    carImagesMakeFirst($db, $id, (int)$_GET['primary']);
+    setFlash('success', 'That photo is now first, and is the one shown everywhere else.');
     redirect("media.php?id=$id");
 }
 
-$images = $db->prepare("SELECT * FROM car_images WHERE car_id=? ORDER BY is_primary DESC, created_at DESC");
-$images->execute([$id]);
-$images = $images->fetchAll();
+$images = carImages($db, $id);
 
 $pageTitle = "Manage Photos - " . $car['make'] . ' ' . $car['model'];
 include __DIR__ . '/../../includes/header.php';
@@ -228,21 +248,38 @@ include __DIR__ . '/../../includes/header.php';
                     <p>No photos uploaded yet for this vehicle.</p>
                 </div>
                 <?php else: ?>
-                <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-3">
-                    <?php foreach ($images as $img): ?>
-                    <div class="col">
+                <div class="small text-muted mb-3" id="galHint">
+                    <i class="fa fa-up-down-left-right me-1"></i>
+                    Drag a photograph by its handle to rearrange them. The first one is the
+                    thumbnail shown on the website, in search results and on WhatsApp.
+                    <span id="galSaved" class="ms-2 text-success" style="display:none">
+                        <i class="fa fa-check me-1"></i>Order saved
+                    </span>
+                </div>
+                <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-3" id="photoGrid">
+                    <?php /* The order here is the order everywhere: the website gallery,
+                             the shared page, the lead panel, and the thumbnail. */ ?>
+                    <?php foreach ($images as $pos => $img): ?>
+                    <div class="col gal-col" data-img-id="<?= (int)$img['id'] ?>">
                         <div class="card h-100 border-0 shadow-sm overflow-hidden gallery-card">
-                            <img src="<?= thumbUrl('cars', $img['file_path']) ?>" class="card-img-top" style="height:150px; object-fit:cover;" loading="lazy" decoding="async">
-                            <?php if ($img['is_primary']): ?>
+                            <img src="<?= thumbUrl('cars', $img['file_path']) ?>" class="card-img-top"
+                                 style="height:150px; object-fit:cover;" loading="lazy" decoding="async"
+                                 draggable="false" alt="">
+                            <span class="gal-pos" aria-hidden="true"><?= (int)$pos + 1 ?></span>
+                            <?php if ($pos === 0): ?>
                             <div class="position-absolute top-0 start-0 m-2">
                                 <span class="badge bg-primary">Primary</span>
                             </div>
                             <?php endif; ?>
+                            <button type="button" class="gal-grip" title="Drag to rearrange"
+                                    aria-label="Drag to rearrange this photo">
+                                <i class="fa fa-grip-vertical"></i>
+                            </button>
                             <div class="card-body p-2">
                                 <p class="small text-truncate mb-2"><?= e($img['caption'] ?: 'No caption') ?></p>
                                 <div class="d-flex justify-content-between">
-                                    <?php if (!$img['is_primary']): ?>
-                                    <a href="?id=<?= $id ?>&primary=<?= $img['id'] ?>" class="btn btn-xs btn-outline-primary" title="Set as Primary"><i class="fa fa-star"></i></a>
+                                    <?php if ($pos !== 0): ?>
+                                    <a href="?id=<?= $id ?>&primary=<?= $img['id'] ?>" class="btn btn-xs btn-outline-primary" title="Move to the front"><i class="fa fa-star"></i></a>
                                     <?php endif; ?>
                                     <a href="?id=<?= $id ?>&delete=<?= $img['id'] ?>" class="btn btn-xs btn-outline-danger confirm-delete" title="Delete"><i class="fa fa-trash"></i></a>
                                 </div>
@@ -258,7 +295,52 @@ include __DIR__ . '/../../includes/header.php';
 </div>
 
 <style>
-.gallery-card:hover { transform: translateY(-5px); transition: 0.3s; }
+.gallery-card { position: relative; transition: transform .25s, box-shadow .25s; }
+.gallery-card:hover { transform: translateY(-5px); }
+
+/* The handle. A whole-card drag would fight the scroll on a tablet and would
+   make the delete button hard to hit, so there is one place to take hold of. */
+.gal-grip {
+    position: absolute; top: 8px; right: 8px; z-index: 3;
+    width: 34px; height: 34px; border-radius: 8px;
+    border: 1px solid rgba(255,255,255,.35);
+    background: rgba(17,24,39,.55); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    cursor: grab; opacity: 0; transition: opacity .2s, background .2s;
+    -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+    /* Without this the browser starts scrolling the page instead of dragging. */
+    touch-action: none;
+}
+.gallery-card:hover .gal-grip, .gal-grip:focus-visible { opacity: 1; }
+.gal-grip:hover { background: rgba(17,24,39,.85); }
+.gal-col.dragging .gal-grip { cursor: grabbing; opacity: 1; }
+
+/* Which position each one is in. The number is the whole point of the feature,
+   so it is on the picture rather than left to be counted. */
+.gal-pos {
+    /* On the picture, not at the bottom of the card. Anchored to the card it
+       landed in the footer, directly on top of the "move to front" star — a
+       number covering a button nobody could then press. The thumbnail is a
+       fixed 150px tall, so sitting 118px down puts it in the bottom-left
+       corner of the image itself. */
+    position: absolute; left: 8px; top: 118px; z-index: 3;
+    min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px;
+    background: rgba(17,24,39,.72); color: #fff;
+    font-size: 12px; font-weight: 600; line-height: 24px; text-align: center;
+}
+
+.gal-col { transition: transform .18s ease; }
+.gal-col.dragging { opacity: .45; }
+.gal-col.dragging .gallery-card { transform: scale(.97); box-shadow: 0 12px 28px rgba(0,0,0,.25); }
+#photoGrid.is-dragging .gallery-card:hover { transform: none; }
+
+@media (max-width: 767px) {
+    /* No hover on a phone, so the handle is always visible. */
+    .gal-grip { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .gal-col, .gallery-card { transition: none; }
+}
 </style>
 
 <script>
@@ -513,6 +595,173 @@ include __DIR__ . '/../../includes/header.php';
         step(0);
     });
 
+}());
+</script>
+
+<script>
+/* Rearranging the photographs.
+ *
+ * Pointer Events rather than the HTML5 drag-and-drop API, for one reason: the
+ * HTML5 one does not exist on a touch screen, and the people who do this work
+ * are as often on a tablet in the yard as at a desk. Pointer Events are the
+ * same events for a mouse, a finger and a stylus, so there is one code path
+ * and it is the one that gets tested.
+ *
+ * The order is saved when the picture is let go, not on every move. Nothing
+ * reloads: the page already shows the arrangement that was just made, so a
+ * reload would only make it flicker and lose the scroll position.
+ */
+(function () {
+    var grid = document.getElementById('photoGrid');
+    if (!grid || !window.PointerEvent) return;
+
+    var cols = function () { return [].slice.call(grid.querySelectorAll('.gal-col')); };
+    if (cols().length < 2) {
+        var hint = document.getElementById('galHint');
+        if (hint) hint.style.display = 'none';     // nothing to rearrange
+        return;
+    }
+
+    var dragging = null, startX = 0, startY = 0, moved = false, pointerId = null;
+
+    function renumber() {
+        cols().forEach(function (c, i) {
+            var badge = c.querySelector('.gal-pos');
+            if (badge) badge.textContent = String(i + 1);
+            var old = c.querySelector('.badge.bg-primary');
+            var star = c.querySelector('a[href*="primary="]');
+            if (i === 0) {
+                if (!old) {
+                    var wrap = document.createElement('div');
+                    wrap.className = 'position-absolute top-0 start-0 m-2';
+                    wrap.innerHTML = '<span class="badge bg-primary">Primary</span>';
+                    c.querySelector('.gallery-card').appendChild(wrap);
+                }
+                if (star) star.style.display = 'none';
+            } else {
+                if (old && old.parentNode) old.parentNode.remove();
+                if (star) star.style.display = '';
+            }
+        });
+    }
+
+    var saveTimer = null;
+    function save() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(function () {
+            var order = cols().map(function (c) { return c.getAttribute('data-img-id'); });
+            var body = new FormData();
+            body.append('action', 'reorder');
+            body.append('order', order.join(','));
+            var tok = document.querySelector('input[name="csrf_token"]');
+            if (tok) body.append('csrf_token', tok.value);
+            fetch(window.location.href, {
+                method: 'POST', body: body, credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function (r) { return r.text(); })
+            .then(function (txt) {
+                var d = null;
+                try { d = JSON.parse(txt); } catch (e) {}
+                var note = document.getElementById('galSaved');
+                if (d && d.ok) {
+                    if (note) {
+                        note.style.display = '';
+                        clearTimeout(note._t);
+                        note._t = setTimeout(function () { note.style.display = 'none'; }, 2200);
+                    }
+                } else {
+                    alert('The new order could not be saved.\n\n'
+                        + ((d && d.error) ? d.error : 'The server did not answer as expected.')
+                        + '\n\nReload the page to see the order that is actually stored.');
+                }
+            })
+            .catch(function () {
+                alert('The new order could not be saved — the server could not be reached.');
+            });
+        }, 250);          // one save per flurry of drops, not one per drop
+    }
+
+    /* Where the dragged picture should sit, given where the pointer is.
+     *
+     * The nearest other card, and then which side of it — decided purely from
+     * the geometry on screen at this moment. Two earlier attempts decided it
+     * from the cards' positions in the list instead, and both drifted: the
+     * list is rewritten on every move, so the answer depended on the moves
+     * before it, and dragging the last picture to the front reliably stopped
+     * one place short. There is no history in this one.
+     *
+     * Nearest rather than "the one underneath" because the cards wrap onto
+     * several rows and the pointer is often in the gap between them. */
+    function nearest(x, y) {
+        var best = null, bestD = Infinity;
+        cols().forEach(function (c) {
+            if (c === dragging) return;
+            var r = c.getBoundingClientRect();
+            var dx = x - (r.left + r.width / 2);
+            var dy = y - (r.top + r.height / 2);
+            var d = dx * dx + dy * dy;
+            if (d < bestD) { bestD = d; best = { el: c, r: r }; }
+        });
+        return best;
+    }
+
+    grid.addEventListener('pointerdown', function (ev) {
+        var grip = ev.target.closest('.gal-grip');
+        if (!grip || ev.button > 0) return;
+        dragging  = grip.closest('.gal-col');
+        if (!dragging) return;
+        pointerId = ev.pointerId;
+        startX = ev.clientX; startY = ev.clientY; moved = false;
+        grip.setPointerCapture(pointerId);
+        dragging.classList.add('dragging');
+        grid.classList.add('is-dragging');
+        ev.preventDefault();
+    });
+
+    grid.addEventListener('pointermove', function (ev) {
+        if (!dragging || ev.pointerId !== pointerId) return;
+        if (!moved && Math.abs(ev.clientX - startX) < 6 && Math.abs(ev.clientY - startY) < 6) return;
+        moved = true;
+
+        var near = nearest(ev.clientX, ev.clientY);
+        if (!near) return;
+        // Before it if the pointer is on its leading half, after it otherwise.
+        var ref = (ev.clientX < near.r.left + near.r.width / 2) ? near.el : near.el.nextSibling;
+        if (ref === dragging) return;                 // already in that gap
+        grid.insertBefore(dragging, ref);
+        renumber();
+    });
+
+    function finish(ev) {
+        if (!dragging || (ev && ev.pointerId !== pointerId)) return;
+        dragging.classList.remove('dragging');
+        grid.classList.remove('is-dragging');
+        var did = moved;
+        dragging = null; pointerId = null; moved = false;
+        if (did) save();
+    }
+    grid.addEventListener('pointerup', finish);
+    grid.addEventListener('pointercancel', finish);
+
+    /* And a keyboard way, because a drag is not reachable without a pointer.
+       The handle takes focus; the arrow keys move the picture. */
+    grid.addEventListener('keydown', function (ev) {
+        var grip = ev.target.closest('.gal-grip');
+        if (!grip) return;
+        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+        var col = grip.closest('.gal-col');
+        var list = cols();
+        var i = list.indexOf(col);
+        var j = ev.key === 'ArrowLeft' ? i - 1 : i + 1;
+        if (j < 0 || j >= list.length) return;
+        ev.preventDefault();
+        if (j < i) col.parentNode.insertBefore(col, list[j]);
+        else       col.parentNode.insertBefore(col, list[j].nextSibling);
+        renumber();
+        grip.focus();
+        save();
+    });
 }());
 </script>
 

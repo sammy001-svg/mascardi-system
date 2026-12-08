@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/car_images.php';
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/_slug.php';
 $id = (int)($_GET['id'] ?? 0);
@@ -64,7 +65,7 @@ $quotations->execute([$id]); $quotations = $quotations->fetchAll();
 $invoices = $db->prepare("SELECT * FROM invoices WHERE car_id=? ORDER BY id DESC");
 $invoices->execute([$id]); $invoices = $invoices->fetchAll();
 
-$images = $db->prepare("SELECT * FROM car_images WHERE car_id=? ORDER BY is_primary DESC, created_at DESC");
+$images = $db->prepare("SELECT * FROM car_images WHERE car_id=? " . CAR_IMAGE_ORDER);
 $images->execute([$id]); $images = $images->fetchAll();
 $primaryImage = null;
 foreach($images as $img) if($img['is_primary']) $primaryImage = $img;

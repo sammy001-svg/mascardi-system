@@ -25,6 +25,7 @@
  */
 
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/car_images.php';
 require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/_bootstrap.php';
 
@@ -101,7 +102,7 @@ if (!$car) {
 }
 
 // Images
-$images = $db->prepare("SELECT file_path, caption, is_primary FROM car_images WHERE car_id=? ORDER BY is_primary DESC, id ASC");
+$images = $db->prepare("SELECT file_path, caption, is_primary FROM car_images WHERE car_id=? " . CAR_IMAGE_ORDER);
 $images->execute([$id]);
 $images = $images->fetchAll(PDO::FETCH_ASSOC);
 

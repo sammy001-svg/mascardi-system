@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/car_images.php';
 require_once __DIR__ . '/../includes/images.php';
 
 $db = getDB();
@@ -117,7 +118,7 @@ $inTransit = ($car['status'] ?? '') === 'in_transit';
 if ($inTransit) $noIndex = true;
 
 // Images
-$images = $db->prepare("SELECT * FROM car_images WHERE car_id=? ORDER BY is_primary DESC, id ASC");
+$images = $db->prepare("SELECT * FROM car_images WHERE car_id=? " . CAR_IMAGE_ORDER);
 $images->execute([$id]);
 $images = $images->fetchAll(PDO::FETCH_ASSOC);
 // Was thumbUrl(), which is the 480x360 thumbnail. This frame renders

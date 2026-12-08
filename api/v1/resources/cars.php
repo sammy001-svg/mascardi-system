@@ -1,5 +1,6 @@
 <?php
 /** GET /api/v1/cars  or  GET /api/v1/cars/{id} */
+require_once dirname(__DIR__, 3) . '/includes/car_images.php';
 
 $db = getDB();
 
@@ -10,7 +11,7 @@ if ($id) {
     if (!$car) apiError(404, "Car #{$id} not found.");
 
     // Include images
-    $imgs = $db->prepare("SELECT file_path, is_primary FROM car_images WHERE car_id = ? ORDER BY is_primary DESC");
+    $imgs = $db->prepare("SELECT file_path, is_primary FROM car_images WHERE car_id = ? " . CAR_IMAGE_ORDER);
     $imgs->execute([$id]);
     $car['images'] = $imgs->fetchAll();
 
