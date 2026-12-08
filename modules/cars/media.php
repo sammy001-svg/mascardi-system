@@ -22,7 +22,29 @@ $errors = [];
    that fails costs itself and not the rest, and there is something truthful
    to show on screen while it happens. The ordinary form post below is
    untouched and still works where the JavaScript cannot run. */
-$ajax = ($_POST['ajax'] ?? '') === '1';
+$ajax = ($_POST['ajax'] ?? '') === '1'
+     || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+
+/* PHP discards the whole body of a request larger than post_max_size before a
+   line of this file runs, so a picture that was too big arrives as a POST with
+   nothing in it. Caught here, it is answered in the caller's own language
+   instead of rendering the page back at a fetch() that wanted JSON. */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_FILES) && empty($_POST)
+    && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $sent = (int)$_SERVER['CONTENT_LENGTH'];
+    $cap  = iniBytes((string)ini_get('post_max_size'));
+    $msg  = 'That upload was ' . number_format($sent / 1048576, 1) . ' MB and the server '
+          . 'accepts ' . number_format($cap / 1048576, 1) . ' MB in one request, so none of '
+          . 'it arrived.';
+    if (str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')) {
+        header('Content-Type: application/json; charset=utf-8');
+        http_response_code(413);
+        echo json_encode(['ok' => false, 'uploaded' => 0, 'error' => $msg]);
+        exit;
+    }
+    setFlash('error', $msg);
+    redirect(BASE_URL . '/modules/cars/media.php?id=' . (int)($_GET['id'] ?? 0));
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_FILES['photos']['name'][0])) {
     $caption = trim($_POST['caption'] ?? '');
@@ -161,8 +183,12 @@ include __DIR__ . '/../../includes/header.php';
                         <div class="form-text text-muted">
                             Select several at once — hold <strong>Ctrl</strong> (or <strong>Cmd</strong>) while clicking,
                             or drag a selection.<br>
-                            <span id="photoLimitModern" style="display:none">Pictures are reduced in the browser
-                            and sent one at a time, so there is no limit on how many go at once.</span>
+                            <span id="photoLimitModern" style="display:none">
+                            <i class="fa fa-wand-magic-sparkles me-1 text-primary"></i><strong>Any size.</strong>
+                            Every picture is reduced to fit before it is sent, and they go one at a
+                            time &mdash; so there is no limit on the size of a photograph or on how
+                            many you choose. Quality is kept: a picture small enough already is sent
+                            exactly as it is.</span>
                             <span id="photoLimitPlain">Up to <strong><?= $__mb($__totalMax) ?></strong> in one upload
                             (<?= $__mb($__fileMax) ?> per file), at most <?= $__maxFiles ?> files.</span>
                             JPG, PNG or WEBP.
@@ -251,6 +277,16 @@ include __DIR__ . '/../../includes/header.php';
                         && document.createElement('canvas').getContext);
     var MAX_EDGE = 2560;          // what the server reduces to anyway
 
+    /* The number of bytes a request may actually carry, which is the thing
+       that was breaking uploads. A photograph is reduced until it fits this,
+       whatever size it started at, so the person choosing it never has to
+       think about megabytes -- which is the whole point of the change.
+       Headroom for the multipart boundaries, the caption and the token: the
+       envelope is not free, and a picture that only just fits the limit makes
+       a request that does not. */
+    var BUDGET = <?= (int)$__fileMax ?>;
+    var TARGET = BUDGET > 0 ? Math.max(262144, BUDGET - 65536) : 4194304;
+
     if (CAN_STREAM) {
         var modern = document.getElementById('photoLimitModern');
         var plain  = document.getElementById('photoLimitPlain');
@@ -279,10 +315,15 @@ include __DIR__ . '/../../includes/header.php';
                      + files.length + ' selected, but the server accepts at most ' + MAX_FILES
                      + ' per upload. Please upload in smaller batches.</div>');
         }
-        if (big.length) {
+        if (big.length && !CAN_STREAM) {
             notes.push('<div class="text-danger"><i class="fa fa-triangle-exclamation me-1"></i>'
                      + big.length + ' file(s) are over ' + mb(MAX_BYTES) + ' and will be skipped: '
                      + big.map(function (f) { return f.name; }).join(', ') + '</div>');
+        } else if (big.length) {
+            // Not a problem any more, but worth saying, because the file sizes
+            // on screen will not match what is stored.
+            notes.push('<div class="text-muted"><i class="fa fa-wand-magic-sparkles me-1"></i>'
+                     + big.length + ' large picture(s) will be reduced before sending.</div>');
         }
         // Over the request limit the server never sees the upload at all: it
         // discards the body and the browser is told nothing, so this has to be
@@ -318,25 +359,80 @@ include __DIR__ . '/../../includes/header.php';
        about two minutes, which is over most max_execution_time settings and
        lost every picture when it expired; this is twenty requests of a few
        seconds, and a failure costs one picture. */
+    /* One encode at a given long edge and quality. */
+    function encodeAt(bmp, edge, quality) {
+        var longest = Math.max(bmp.width, bmp.height);
+        var scale   = Math.min(1, edge / longest);
+        var w = Math.max(1, Math.round(bmp.width  * scale));
+        var h = Math.max(1, Math.round(bmp.height * scale));
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var ctx = c.getContext('2d');
+        // Without these the browser uses a cheap nearest-neighbour scale and a
+        // reduced photograph looks visibly worse than the original.
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(bmp, 0, 0, w, h);
+        return new Promise(function (res) {
+            c.toBlob(function (blob) { res(blob); }, 'image/jpeg', quality);
+        });
+    }
+
+    /* Reduce a picture until the request will carry it.
+     *
+     * This used to give up after one attempt: it reduced only when the picture
+     * was wider than 2560px, and if the result was not smaller than the
+     * original it sent the original instead. So a heavy photograph that
+     * happened to be 2500px wide went up untouched, the request went over
+     * post_max_size, PHP threw the whole body away before any of this
+     * application's code ran, and the page reported a failure it could not
+     * explain. That is why pictures "under the limit" were still refused: the
+     * limit that matters is on the request, not on the file, and nothing was
+     * measuring it.
+     *
+     * Now the size it arrives at is the only thing that decides. The first
+     * step is full size at quality 0.9, which for an ordinary photograph is
+     * both indistinguishable from the original and comfortably inside any
+     * sane limit; the rest of the ladder exists for the pictures that are not
+     * ordinary, and is walked only as far as it has to be.
+     */
+    var LADDER = [
+        [MAX_EDGE, 0.90], [MAX_EDGE, 0.82], [MAX_EDGE, 0.74],
+        [1920, 0.80], [1920, 0.70],
+        [1600, 0.70], [1280, 0.68], [1024, 0.62]
+    ];
+
     function shrink(file) {
         if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return Promise.resolve(file);
+
         return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
             var longest = Math.max(bmp.width, bmp.height);
-            // Already small enough: send what was chosen rather than re-encoding
-            // it, which would only lose a little quality for nothing.
-            if (longest <= MAX_EDGE) { bmp.close(); return file; }
-            var scale = MAX_EDGE / longest;
-            var w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
-            var c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            c.getContext('2d').drawImage(bmp, 0, 0, w, h);
-            bmp.close();
-            return new Promise(function (res) {
-                c.toBlob(function (blob) {
-                    if (!blob || blob.size >= file.size) { res(file); return; }
-                    res(new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg',
-                                 { type: 'image/jpeg' }));
-                }, 'image/jpeg', 0.88);
+
+            // Small in both senses already: send exactly what was chosen.
+            // Re-encoding it would cost a little quality and gain nothing.
+            if (longest <= MAX_EDGE && file.size <= TARGET) { bmp.close(); return file; }
+
+            var best = null;
+            function tryStep(i) {
+                if (i >= LADDER.length) return Promise.resolve(best);
+                return encodeAt(bmp, LADDER[i][0], LADDER[i][1]).then(function (blob) {
+                    if (!blob) return tryStep(i + 1);
+                    if (!best || blob.size < best.size) best = blob;
+                    // Good enough the moment it fits; no point going further
+                    // down the ladder and losing quality for nothing.
+                    if (blob.size <= TARGET) return blob;
+                    return tryStep(i + 1);
+                });
+            }
+
+            return tryStep(0).then(function (blob) {
+                bmp.close();
+                // Nothing usable came back, or what came back is bigger than
+                // what we started with and the original already fits.
+                if (!blob) return file;
+                if (blob.size >= file.size && file.size <= TARGET) return file;
+                return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg',
+                                { type: 'image/jpeg' });
             });
         }).catch(function () { return file; });   // unreadable: let the server try
     }
@@ -349,8 +445,28 @@ include __DIR__ . '/../../includes/header.php';
             fd.append('ajax', '1');
             var tok = document.querySelector('input[name="csrf_token"]');
             if (tok) fd.append('csrf_token', tok.value);
-            return fetch(window.location.href, { method: 'POST', body: fd, credentials: 'same-origin' })
-                .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Server error' }; }); });
+            return fetch(window.location.href, {
+                       method: 'POST', body: fd, credentials: 'same-origin',
+                       headers: { 'Accept': 'application/json' }
+                   })
+                /* Read it as text and parse it here. PHP prints its own
+                   warning before our code runs when a request is too big, so
+                   the reply can be a warning followed by a page; .json() threw
+                   on that and the only thing left to say was "Server error".
+                   The reason was in the reply the whole time. */
+                .then(function (r) {
+                    return r.text().then(function (txt) {
+                        try { return JSON.parse(txt); } catch (e) {}
+                        var m = /Content-Length of (\d+) bytes exceeds the limit of (\d+)/.exec(txt);
+                        if (m) {
+                            return { ok: false, error: 'too big for the server to accept ('
+                                   + (m[1] / 1048576).toFixed(1) + ' MB against a '
+                                   + (m[2] / 1048576).toFixed(1) + ' MB limit)' };
+                        }
+                        return { ok: false, error: 'the server answered ' + r.status
+                                 + ' and not in the expected format' };
+                    });
+                });
         });
     }
 
@@ -383,9 +499,12 @@ include __DIR__ . '/../../includes/header.php';
             text.textContent = 'Uploading ' + (i + 1) + ' of ' + files.length
                              + ' — ' + files[i].name;
             sendOne(files[i], caption).then(function (res) {
-                if (res && res.ok) done++; else failed.push(files[i].name);
-            }).catch(function () {
-                failed.push(files[i].name);
+                if (res && res.ok) { done++; return; }
+                var why = res && res.error ? ' (' + res.error + ')' : '';
+                failed.push(files[i].name + why);
+            }).catch(function (err) {
+                failed.push(files[i].name
+                    + (err && err.message ? ' (' + err.message + ')' : ''));
             }).then(function () {
                 bar.style.width = Math.round(((i + 1) / files.length) * 100) + '%';
                 step(i + 1);
