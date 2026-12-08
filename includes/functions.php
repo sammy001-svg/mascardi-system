@@ -284,6 +284,24 @@ function logActivity(string $action, string $module, ?int $recordId = null, ?str
     }
 }
 /**
+ * What goes into an uploads folder to stop anything in it being executed.
+ *
+ * This used to be one unguarded line: "php_flag engine off". php_flag belongs
+ * to mod_php, and a server without mod_php calls it an invalid command and
+ * answers 500 to every request in that folder -- which is every photograph on
+ * the site, all at once. cPanel's current default is PHP-FPM, so a routine
+ * change of PHP version would have done exactly that. The guards below fix it;
+ * the FilesMatch is the belt to their braces, because it refuses to serve a
+ * script whatever module is or is not present.
+ */
+function _uploadsHtaccess(): string
+{
+    return file_get_contents(__DIR__ . '/uploads.htaccess.txt') ?: "Options -ExecCGI -Indexes
+";
+}
+
+
+/**
  * Handle file upload with basic security checks
  */
 function handleUpload(array $file, string $targetDir, array $allowedTypes = ['jpg', 'jpeg', 'png', 'webp'], int $maxSize = 20971520): string {
@@ -334,7 +352,7 @@ function handleUpload(array $file, string $targetDir, array $allowedTypes = ['jp
 
     // Prevent PHP execution in uploads directory
     if (!file_exists($targetDir . '/.htaccess')) {
-        file_put_contents($targetDir . '/.htaccess', "php_flag engine off\nOptions -ExecCGI\nAddHandler cgi-script .php .pl .py .jsp .asp .sh\n");
+        file_put_contents($targetDir . '/.htaccess', _uploadsHtaccess());
     }
 
     $filename = bin2hex(random_bytes(8)) . '.' . $ext;

@@ -1375,6 +1375,97 @@ try { $connected = (int)$db->query("SELECT COUNT(*) FROM mail_accounts")->fetchC
             </div>
         </div>
     </div>
+    <!-- Picture sizes -->
+    <div class="col-12">
+        <?php
+        /* Whether the gallery is actually being served the small copies.
+           Without this the answer is invisible: a photograph with no display
+           sizes is still shown, just at full weight, so nothing looks broken
+           while every phone downloads a megabyte per picture. It went
+           unnoticed here until somebody asked why the site was slow. */
+        require_once BASE_PATH . '/includes/images.php';
+        $__picDir  = BASE_PATH . '/uploads/cars';
+        $__masters = glob($__picDir . '/*.{jpg,jpeg,png}', GLOB_BRACE) ?: [];
+        $__done = 0; $__mBytes = 0; $__dBytes = 0;
+        foreach ($__masters as $__m) {
+            $__mBytes += @filesize($__m) ?: 0;
+            $__v = imgVariantPath('cars', basename($__m), 960, false);
+            if (is_file($__v)) { $__done++; $__dBytes += @filesize($__v) ?: 0; }
+        }
+        $__total   = count($__masters);
+        $__missing = $__total - $__done;
+        $__engine  = imgEngine();
+        $__pc      = $__total ? (int) round($__done * 100 / $__total) : 100;
+        $__saving  = ($__mBytes && $__dBytes && $__done)
+                   ? (int) round(100 - (($__dBytes / $__done) * 100 / ($__mBytes / max(1, $__total))))
+                   : 0;
+        ?>
+        <div class="card mb-4">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <span><i class="fa fa-images me-2"></i>Picture sizes</span>
+                <?php if ($__engine === 'none'): ?>
+                    <span class="badge bg-danger">No image library</span>
+                <?php elseif ($__missing > 0): ?>
+                    <span class="badge bg-warning text-dark"><?= (int)$__missing ?> without</span>
+                <?php else: ?>
+                    <span class="badge bg-success">All built</span>
+                <?php endif; ?>
+            </div>
+            <div class="card-body">
+                <?php if ($__engine === 'none'): ?>
+                <div class="alert alert-danger py-2 small">
+                    <i class="fa fa-circle-exclamation me-1"></i>
+                    <strong>This server has neither GD nor Imagick.</strong> No display sizes can be
+                    made, so every phone downloads the full-size photograph &mdash; around
+                    <?= $__total ? number_format($__mBytes / $__total / 1024) : 0 ?>&nbsp;KB each
+                    instead of about 100&nbsp;KB. Ask the host to enable the <code>gd</code>
+                    extension; nothing else here needs to change.
+                </div>
+                <?php else: ?>
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-7">
+                        <div class="progress mb-2" style="height:8px">
+                            <div class="progress-bar <?= $__missing ? 'bg-warning' : 'bg-success' ?>"
+                                 style="width:<?= (int)$__pc ?>%"></div>
+                        </div>
+                        <div class="small text-muted">
+                            <strong><?= (int)$__done ?></strong> of <strong><?= (int)$__total ?></strong>
+                            photographs have the small copies a browser picks from
+                            <?php if ($__saving > 0): ?>
+                                &mdash; those are about <strong><?= (int)$__saving ?>% lighter</strong>
+                                than the full-size picture.
+                            <?php endif; ?>
+                            <?php if ($__missing > 0): ?>
+                                <br><span class="text-warning">
+                                <i class="fa fa-triangle-exclamation me-1"></i>
+                                <?= (int)$__missing ?> still send the full-size file to every visitor.</span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="col-md-5 text-md-end">
+                        <a href="<?= BASE_URL ?>/scripts/build_image_sizes.php?check=1"
+                           class="btn btn-sm btn-outline-secondary mb-1">
+                            <i class="fa fa-magnifying-glass me-1"></i>Check
+                        </a>
+                        <a href="<?= BASE_URL ?>/scripts/build_image_sizes.php"
+                           class="btn btn-sm btn-primary mb-1">
+                            <i class="fa fa-wand-magic-sparkles me-1"></i>Build missing sizes
+                        </a>
+                    </div>
+                </div>
+                <div class="form-text mt-2 mb-0">
+                    Built automatically when a photograph is uploaded. This is for the ones that
+                    came before, or that were missed while the server had no image library.
+                    Running it again is safe &mdash; nothing already built is touched.
+                    <br>To keep it building by itself, add this to cron (cPanel &rarr; Cron Jobs),
+                    once a night:
+                    <code class="user-select-all d-inline-block mt-1">0 2 * * * cd <?= e(BASE_PATH) ?> &amp;&amp; php scripts/build_image_sizes.php &gt;/dev/null 2&gt;&amp;1</code>
+                </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
     <!-- System Info -->
     <div class="col-lg-6">
         <div class="card h-100">

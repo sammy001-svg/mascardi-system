@@ -1,0 +1,35 @@
+# Nothing in this folder is ever executed. It holds files the public uploaded.
+#
+# php_flag is a mod_php directive. Written without a guard it is an "Invalid
+# command" on any server that does not run mod_php -- which is every cPanel
+# account on PHP-FPM, the current default -- and Apache answers 500 to every
+# request in the folder. That is every photograph on the site, at once, the
+# moment the host switches PHP mode. Hence the guards, and hence the second
+# mechanism below, which needs no PHP module at all.
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php5.c>
+    php_flag engine off
+</IfModule>
+
+# The one that works everywhere, FPM included: refuse to serve anything that
+# could be run, whatever is configured to run it.
+<FilesMatch "(?i)\.(php|phtml|phps|php[0-9]|phar|pl|py|jsp|asp|aspx|sh|cgi|htaccess)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+Options -ExecCGI -Indexes
+<IfModule mod_mime.c>
+    RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .php8 .phar .pl .py .jsp .asp .sh .cgi
+    RemoveType .php .phtml .php3 .php4 .php5 .php7 .php8 .phar
+</IfModule>
