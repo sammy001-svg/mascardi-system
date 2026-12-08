@@ -575,8 +575,15 @@ include __DIR__ . '/header.php';
 .lx-feature-specs .sv { font-size: 20px; font-weight: 300; color: var(--ink); }
 .lx-feature-specs .sl { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--ink-3); margin-top: 3px; }
 
+/* The arrows are centred on the PHOTOGRAPH, not on the card.
+   Centring them on the card (top: 50%) made their position depend on how tall
+   the writing underneath happened to be: between about 992px and 1100px, where
+   the card is narrow and its text wraps onto more lines, half the card's height
+   lands below the photo and the arrow sat straight across the vehicle's name.
+   The script measures the photo and writes --fcar-photo-mid; the 50% is only
+   the fallback for the moment before it runs. */
 .fcar-nav {
-    position: absolute; top: 50%; transform: translateY(-50%); z-index: 20;
+    position: absolute; top: var(--fcar-photo-mid, 50%); transform: translateY(-50%); z-index: 20;
     width: 46px; height: 46px; border: 1px solid var(--line); border-radius: var(--r);
     background: rgba(255,255,255,.96); color: var(--ink); font-size: 14px;
     cursor: pointer; display: flex; align-items: center; justify-content: center;
@@ -718,10 +725,22 @@ include __DIR__ . '/header.php';
             }
         }
 
+        /* Where the middle of a photograph is, measured rather than assumed, so
+           the arrows never drift down onto the vehicle's name. The panel is a
+           fixed 16:9, so its height is known from the layout alone and this does
+           not wait on the picture to download. */
+        function photoMid() {
+            var img = slides[0].querySelector('.lx-feature-img');
+            if (!img) return;
+            var h = img.getBoundingClientRect().height;
+            if (h > 0) vp.style.setProperty('--fcar-photo-mid', Math.round(h / 2) + 'px');
+        }
+
         function layout() {
             if (idx > maxIdx()) idx = maxIdx();
             track.style.transform = 'translateX(-' + slides[idx].offsetLeft + 'px)';
             dots.forEach(function (d, i) { d.classList.toggle('on', i === idx); });
+            photoMid();
         }
         function go(i)  { idx = Math.max(0, Math.min(i, maxIdx())); layout(); restart(); }
         function next() { go(idx >= maxIdx() ? 0 : idx + 1); }   // wrap back to start
