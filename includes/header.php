@@ -13,14 +13,8 @@ $__wk = wkChromeActive();
 <title><?= isset($pageTitle) ? e($pageTitle) . ' — ' : '' ?><?= e(getSetting('company_name', APP_NAME)) ?></title>
 
 <!-- Theme — applied before first paint. Dark is the default;
-     light only when the user explicitly switched to it.
-
-     The workshop is the exception and is always light. It is a floor screen as
-     much as a desk screen, often wall-mounted under workshop lighting, where a
-     dark interface goes to mirror and glare. -->
-<?php if ($__wk): ?>
-<script>window.mascardiForceLight = true;</script>
-<?php else: ?>
+     light only when the user explicitly switched to it. The workshop follows
+     the same switch as everything else. -->
 <script>
 (function () {
     try {
@@ -32,7 +26,6 @@ $__wk = wkChromeActive();
     }
 }());
 </script>
-<?php endif; ?>
 
 <!-- PWA — Web App Manifest -->
 <link rel="manifest" href="<?= BASE_URL ?>/manifest.php">
@@ -424,13 +417,9 @@ window.addEventListener('beforeinstallprompt', function(e) {
         <span id="networkStatusDot" class="network-dot network-online" title="Online"></span>
 
         <!-- Dark mode toggle -->
-        <?php /* The workshop is always light, so a switch that cannot switch
-                 anything does not belong in its top bar. */
-        if (!$__wk): ?>
         <button class="topbar-icon-btn" id="themeToggle" title="Toggle dark mode">
             <i class="fa fa-moon" id="themeIcon"></i>
         </button>
-        <?php endif; ?>
 
         <?php
         // Fetch profile image for topbar (add column silently if missing)

@@ -3,27 +3,21 @@
 /* ─────────────────────────────────────────────────────────
    DARK MODE
    ───────────────────────────────────────────────────────── */
-/* Dark is the default theme; light only if explicitly chosen.
-
-   One exception, set by the page itself before this file runs: the workshop is
-   always light. It is a floor screen as much as a desk screen, often wall
-   mounted under workshop lighting, where a dark interface goes to mirror and
-   glare. A stored preference from some other part of the system must not reach
-   in and darken it — which is exactly what used to happen, because this ran
-   after the page had already decided. */
+/* Dark is the default theme; light only if explicitly chosen. That holds
+   everywhere, the workshop included — it briefly did not, and a screen that
+   ignores the switch the rest of the system offers is just a screen that looks
+   broken. */
 (function () {
     try {
-        if (window.mascardiForceLight) return;
         if (localStorage.getItem('mascardiTheme') !== 'light') {
             document.documentElement.setAttribute('data-theme', 'dark');
         }
     } catch (e) {
-        if (!window.mascardiForceLight) document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.setAttribute('data-theme', 'dark');
     }
 }());
 
 function applyTheme(theme) {
-    if (window.mascardiForceLight) return;
     var icon = document.getElementById('themeIcon');
     if (theme === 'dark') {
         document.documentElement.setAttribute('data-theme', 'dark');

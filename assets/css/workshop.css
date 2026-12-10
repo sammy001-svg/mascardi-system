@@ -1,19 +1,29 @@
 /* ───────────────────────────────────────────────────────────────────────────
    The workshop screen.
 
-   Light on purpose. This is a floor panel as much as a desk screen, often
-   wall-mounted under workshop lighting, where a dark interface turns into a
-   mirror. Everything is scoped under .wk so none of it can leak into the rest
-   of the system, and nothing here reads the app's dark theme: the page stamps
-   data-theme="light" on <html> and means it.
+   It follows the system: dark by default, light when somebody switches. The
+   tokens below are the light set; the [data-theme="dark"] block further down
+   re-points the same names at the system's own dark surfaces, so every rule
+   between them is written once and works in both.
+
+   Everything is scoped under .wk so none of it can leak into the rest of the
+   system, and the surfaces, lines and ink are the app's own values rather than
+   a second palette invented alongside it.
 
    The colours the charts draw with are declared here as roles rather than
-   written into the JavaScript, so the two can never drift apart. They are the
-   first four slots of a palette checked for colour-blind separation against
-   this surface — worst adjacent pair ΔE 11.8 under protanopia, 23.8 to normal
-   vision. Three of the four fall below 3:1 against white, which is allowed
-   only because every chart that uses them also carries written labels and a
-   table view: colour never carries a meaning on its own here.
+   written into the JavaScript, so the two can never drift apart — and because
+   the JavaScript reads them back out of the stylesheet, a theme change
+   re-colours the charts without a single hex code appearing twice.
+
+   Both sets are the first four slots of a palette checked for colour-blind
+   separation against the surface they sit on, not one flipped into the other:
+
+     light, on #ffffff   worst adjacent ΔE 11.8 protan · 23.8 normal vision
+                         three of four fall under 3:1, allowed only because
+                         every chart using them carries written labels and a
+                         table view — colour never carries a meaning alone here
+     dark,  on #101a30   worst adjacent ΔE 11.0 deutan · 18.8 normal vision
+                         all four clear 3:1
    ─────────────────────────────────────────────────────────────────────────── */
 
 .wk {
@@ -47,9 +57,33 @@
     --wk-critical:    #dc3c3d;
     --wk-good-ink:    #006c10;
 
-    /* Chart chrome */
+    /* Chart chrome. --wk-area and --wk-tip-bg live here rather than in the
+       chart script so that a canvas, which no stylesheet can reach once it is
+       painted, still takes every colour from one place. */
     --wk-grid:        #eaecf0;
     --wk-axis:        #d0d5dd;
+    --wk-area:        rgba( 37,125,224,.08);
+    --wk-tip-bg:      #101828;
+
+    /* Chip and badge pairs. Declared as tokens because the same seven pairs
+       dress the dashboard's own chips and the Bootstrap badges on every module
+       page behind it — one definition, two places they show up, both themes. */
+    --wk-c-good-bg:    #e9f9ee;  --wk-c-good-fg:    #0a5c1c;
+    --wk-c-warn-bg:    #fff5e0;  --wk-c-warn-fg:    #7a4d00;
+    --wk-c-serious-bg: #fdeee5;  --wk-c-serious-fg: #8a3b12;
+    --wk-c-crit-bg:    #fdeceb;  --wk-c-crit-fg:    #8f1f1f;
+    --wk-c-info-bg:    #eaf1ff;  --wk-c-info-fg:    #1c3f9c;
+    --wk-c-sky-bg:     #e4f3fd;  --wk-c-sky-fg:     #0b5e94;
+    --wk-c-plum-bg:    #f1ebfd;  --wk-c-plum-fg:    #5b2bb8;
+    --wk-c-mute-bg:    #f1f3f7;  --wk-c-mute-fg:    #475467;
+
+    --wk-focus:       #b9d0fb;
+
+    --wk-hero-bg:     linear-gradient(104deg, #e8f0ff 0%, #dfeaff 44%, #cfe0ff 100%);
+    --wk-hero-edge:   #dde8fd;
+    --wk-hero-k:      #3a5a9b;
+    --wk-hero-p:      #44608f;
+    --wk-hero-art:    rgba(23,64,184,.30);
 
     --wk-r:           16px;
     --wk-r-sm:        10px;
@@ -62,6 +96,92 @@
     font-size: 14px;
     -webkit-font-smoothing: antialiased;
 }
+
+/* ── The same names, pointed at the system's dark surfaces ───────────────── */
+[data-theme="dark"] .wk {
+    /* Surfaces — the app's own dark values, not a second dark invented here */
+    --wk-plane:       #0a0f1e;
+    --wk-surface:     #101a30;
+    --wk-surface-2:   #16233d;
+    --wk-line:        #24365a;
+    --wk-line-soft:   #1b2a49;
+
+    --wk-ink:         #e6edf7;
+    --wk-ink-2:       #9fb0c8;
+    --wk-ink-3:       #6b7f9e;
+
+    --wk-blue:        #5b93f5;
+    --wk-blue-deep:   #cfe0ff;
+    --wk-blue-soft:   rgba(91,147,245,.16);
+
+    /* Chart series — chosen against #101a30 and validated there, not a flip
+       of the light set. A light-surface step on a dark surface either glows
+       or disappears; these were stepped until all four sat inside the band. */
+    --wk-s1:          #4a93e8;
+    --wk-s2:          #e2743a;
+    --wk-s3:          #0eab85;
+    --wk-s4:          #c28a16;
+
+    --wk-good:        #2fc14a;
+    --wk-warn:        #e3a81b;
+    --wk-serious:     #e08a5c;
+    --wk-critical:    #ef5f5f;
+    --wk-good-ink:    #6ee08a;
+
+    --wk-grid:        #1f3156;
+    --wk-axis:        #2c4271;
+    --wk-area:        rgba( 74,147,232,.16);
+    /* Lighter than the surface, so the tooltip still reads as lifted off the
+       page the way the near-black one does in the light theme. */
+    --wk-tip-bg:      #243653;
+
+    /* Tints of the same hues rather than the light pairs darkened: a pale
+       wash lifted onto a near-black page reads as a smudge. */
+    --wk-c-good-bg:    rgba( 47,193, 74,.16);  --wk-c-good-fg:    #6ee08a;
+    --wk-c-warn-bg:    rgba(227,168, 27,.16);  --wk-c-warn-fg:    #ecc268;
+    --wk-c-serious-bg: rgba(224,138, 92,.16);  --wk-c-serious-fg: #efa983;
+    --wk-c-crit-bg:    rgba(239, 95, 95,.16);  --wk-c-crit-fg:    #ff9c9c;
+    --wk-c-info-bg:    rgba( 91,147,245,.18);  --wk-c-info-fg:    #a3c4ff;
+    --wk-c-sky-bg:     rgba( 56,170,235,.16);  --wk-c-sky-fg:     #86cdf2;
+    --wk-c-plum-bg:    rgba(150,110,235,.18);  --wk-c-plum-fg:    #c6adf6;
+    --wk-c-mute-bg:    rgba(159,176,200,.14);  --wk-c-mute-fg:    #b0c0d6;
+
+    --wk-focus:       #3f6bb8;
+
+    --wk-hero-bg:     linear-gradient(104deg, #16294f 0%, #152647 44%, #121f3b 100%);
+    --wk-hero-edge:   #24365a;
+    --wk-hero-k:      #9fb6e0;
+    --wk-hero-p:      #93a7c8;
+    --wk-hero-art:    rgba(150,185,255,.26);
+
+    --wk-shadow:      0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.30);
+
+    /* The body's own gradient shows through rather than being painted over. */
+    background: transparent;
+}
+/* In the dark theme the menu lands on the system's own sidebar colour — the
+   gradient ends exactly on --sidebar-bg — rather than keeping the light
+   theme's blue. A bright blue column beside a near-black page reads as a
+   second application bolted on beside the first; the workshop is one screen of
+   this system, so in dark it sits in the system's dark.
+
+   The blue does not go away, it stops being the furniture and becomes the
+   accent: the brand mark and the item you are on. */
+[data-theme="dark"] .wk-side {
+    background: linear-gradient(176deg, #0f1a35 0%, #0b1226 56%, #070b16 100%);
+    box-shadow: 1px 0 0 rgba(255,255,255,.06);
+}
+[data-theme="dark"] .wk-nav-item { color: rgba(255,255,255,.76); }
+[data-theme="dark"] .wk-nav-item:hover { background: rgba(255,255,255,.07); }
+[data-theme="dark"] .wk-nav-item.on {
+    background: rgba(91,147,245,.18); color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(91,147,245,.38);
+}
+[data-theme="dark"] .wk-brand-mark { background: rgba(91,147,245,.2); color: #cfe0ff; }
+[data-theme="dark"] .wk-sub-item.on { background: rgba(91,147,245,.18); }
+[data-theme="dark"] .wk-support { background: rgba(255,255,255,.05); }
+[data-theme="dark"] .wk-support-ico { background: rgba(91,147,245,.2); color: #cfe0ff; }
+
 .wk.wk-locked { overflow: hidden; }
 
 .wk *, .wk *::before, .wk *::after { box-sizing: border-box; }
@@ -69,7 +189,11 @@
    The workshop skin is worn by ordinary module pages too, and a blanket
    `color: inherit` on every anchor would strip the colour off every link in
    every list and form in the system. */
-.wk-side a, .wk-top a, .wk-card a, .wk-hero a, .wk-cal a, .wk-flash a, .wk-skip {
+/* a.wk-card, not only `.wk-card a`: a stat tile is an anchor that IS the card,
+   so it matched neither this list nor anything else, fell through to the
+   system's `a { color: var(--primary) }`, and drew its figure in brand blue —
+   3.4:1 on white and 2.4:1 on the dark surface. */
+.wk-side a, .wk-top a, .wk-card a, a.wk-card, .wk-hero a, .wk-cal a, .wk-skip {
     text-decoration: none; color: inherit;
 }
 
@@ -164,7 +288,7 @@
     transition: border-color .18s ease, box-shadow .18s ease;
 }
 .wk-search input::placeholder { color: var(--wk-ink-3); }
-.wk-search input:focus { border-color: #b9d0fb; box-shadow: 0 0 0 4px rgba(37,99,235,.1); }
+.wk-search input:focus { border-color: var(--wk-focus); box-shadow: 0 0 0 4px var(--wk-blue-soft); }
 
 .wk-top-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .wk-bell {
@@ -193,26 +317,18 @@
 
 .wk-body { padding: 10px 22px 26px; flex: 1; }
 
-.wk-flash {
-    display: flex; align-items: center; gap: 10px;
-    border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 13.5px;
-    background: var(--wk-blue-soft); color: #1c3f9c; border: 1px solid #d5e3fe;
-}
-.wk-flash-success { background: #e9f9ee; color: #0a5c1c; border-color: #c7eed3; }
-.wk-flash-danger  { background: #fdeceb; color: #8f1f1f; border-color: #f8d3d2; }
-
 /* ── Hero ────────────────────────────────────────────────────────────────── */
 .wk-hero {
     position: relative; overflow: hidden;
     border-radius: 20px; margin-bottom: 18px;
-    background: linear-gradient(104deg, #e8f0ff 0%, #dfeaff 44%, #cfe0ff 100%);
-    border: 1px solid #dde8fd;
+    background: var(--wk-hero-bg);
+    border: 1px solid var(--wk-hero-edge);
     display: flex; align-items: stretch; min-height: 168px;
 }
 .wk-hero-text { padding: 30px 34px; max-width: 560px; position: relative; z-index: 2; }
-.wk-hero-text .k { font-size: 14px; color: #3a5a9b; font-weight: 500; }
+.wk-hero-text .k { font-size: 14px; color: var(--wk-hero-k); font-weight: 500; }
 .wk-hero-text h1 { font-size: 29px; font-weight: 700; letter-spacing: -.02em; color: var(--wk-blue-deep); margin: 2px 0 6px; }
-.wk-hero-text p { font-size: 13.5px; color: #44608f; margin: 0 0 16px; }
+.wk-hero-text p { font-size: 13.5px; color: var(--wk-hero-p); margin: 0 0 16px; }
 .wk-hero-cta {
     display: inline-flex; align-items: center; gap: 8px;
     background: var(--wk-blue); color: #fff; border-radius: 999px;
@@ -223,6 +339,9 @@
 .wk-hero-cta:hover { color: #fff; transform: translateY(-1px); box-shadow: 0 10px 22px rgba(37,99,235,.32); }
 .wk-hero-art { position: absolute; right: 0; top: 0; bottom: 0; width: 46%; min-width: 260px; z-index: 1; }
 .wk-hero-art svg { width: 100%; height: 100%; display: block; }
+/* The illustration draws itself in currentColor so one token re-lights the
+   whole thing, rather than seven fills each needing a dark twin. */
+.wk-hero-art { color: var(--wk-hero-art); }
 
 /* ── Stat tiles ──────────────────────────────────────────────────────────── */
 .wk-grid { display: grid; gap: 16px; }
@@ -237,7 +356,15 @@
     width: 44px; height: 44px; border-radius: 13px; flex: 0 0 44px;
     display: flex; align-items: center; justify-content: center; font-size: 17px;
 }
+/* Four tones, matched to the four series. Named here rather than written into
+   the markup, because a hex code in the PHP cannot know which theme it is in —
+   which is exactly what happened: four pale badges glowing on a dark page. */
+.wk-stat-ico.t1 { background: var(--wk-c-info-bg);    color: var(--wk-s1); }
+.wk-stat-ico.t2 { background: var(--wk-c-serious-bg); color: var(--wk-s2); }
+.wk-stat-ico.t3 { background: var(--wk-c-good-bg);    color: var(--wk-s3); }
+.wk-stat-ico.t4 { background: var(--wk-c-warn-bg);    color: var(--wk-s4); }
 .wk-stat-body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+
 /* The figure and its chip share the top line; the name beneath gets the whole
    width of the tile, so it is never the thing that gets cut off. */
 .wk-stat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -248,6 +375,46 @@
 .wk-delta.up   { color: var(--wk-good-ink); }
 .wk-delta.down { color: var(--wk-critical); }
 .wk-delta.flat { color: var(--wk-ink-3); }
+
+/* ── Needs attention ─────────────────────────────────────────────────────── */
+/* Laid out as cells rather than a stacked list: seven short lines down a full
+   width page is a column of air, and the point of this band is to be read in
+   one glance before anything below it. */
+.wk-attn { padding: 4px 4px 10px; margin-bottom: 18px; }
+.wk-attn-head { display: flex; align-items: center; gap: 9px; padding: 11px 13px 9px; }
+.wk-attn-head h2 { font-size: 14px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 9px; }
+.wk-attn-head h2 i { font-size: 13px; color: var(--wk-serious); }
+.wk-attn.clear .wk-attn-head h2 i { color: var(--wk-good); }
+.wk-attn-n {
+    font-size: 11px; font-weight: 700; min-width: 19px; height: 19px; padding: 0 5px;
+    border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--wk-c-crit-bg); color: var(--wk-c-crit-fg);
+}
+.wk-attn-list {
+    display: grid; gap: 7px; padding: 0 9px;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.wk-attn-row {
+    display: flex; align-items: center; gap: 11px; padding: 9px 11px;
+    border-radius: 11px; background: var(--wk-surface-2);
+    border: 1px solid var(--wk-line-soft); min-width: 0;
+}
+.wk-attn-row:hover { border-color: var(--wk-line); background: var(--wk-surface); box-shadow: var(--wk-shadow); }
+.wk-attn-row .ic {
+    width: 30px; height: 30px; border-radius: 9px; flex: 0 0 30px; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+}
+.wk-attn-row .tx { font-size: 12.5px; color: var(--wk-ink-2); line-height: 1.35; min-width: 0; }
+.wk-attn-row .tx strong { font-size: 14px; font-weight: 700; color: var(--wk-ink); }
+.wk-attn-row .go { margin-left: auto; font-size: 10px; color: var(--wk-ink-3); flex: 0 0 auto; }
+/* Four severities, on the reserved status tokens — never on a series colour.
+   The icon carries the tone and the sentence carries the meaning, so the
+   ordering still reads top-to-bottom without the colour. */
+.wk-attn-row.t-critical .ic { background: var(--wk-c-crit-bg);    color: var(--wk-c-crit-fg); }
+.wk-attn-row.t-serious  .ic { background: var(--wk-c-serious-bg); color: var(--wk-c-serious-fg); }
+.wk-attn-row.t-warn     .ic { background: var(--wk-c-warn-bg);    color: var(--wk-c-warn-fg); }
+.wk-attn-row.t-info     .ic { background: var(--wk-c-info-bg);    color: var(--wk-c-info-fg); }
+.wk-attn-clear { margin: 0; padding: 0 13px 6px; font-size: 12.5px; color: var(--wk-ink-2); }
 
 /* ── Panels ──────────────────────────────────────────────────────────────── */
 .wk-row-a { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1.05fr); margin-bottom: 18px; }
@@ -266,7 +433,7 @@
     border-radius: 9px; font-size: 11.5px; color: var(--wk-ink-2);
     padding: 5px 9px; cursor: pointer; font-family: inherit;
 }
-.wk-pill:hover { border-color: #c9dcfb; color: var(--wk-blue); }
+.wk-pill:hover { border-color: var(--wk-focus); color: var(--wk-blue); }
 .wk-link { font-size: 11.5px; color: var(--wk-blue); font-weight: 600; }
 .wk-panel-body { padding: 15px 17px 17px; flex: 1; display: flex; flex-direction: column; }
 
@@ -332,12 +499,12 @@
     border-radius: 999px; padding: 3px 9px; font-size: 10.5px; font-weight: 600; white-space: nowrap;
 }
 .wk-chip i { font-size: 8px; }
-.wk-chip-good     { background: #e9f9ee; color: #0a5c1c; }
-.wk-chip-warn     { background: #fff5e0; color: #7a4d00; }
-.wk-chip-serious  { background: #fdeee5; color: #8a3b12; }
-.wk-chip-critical { background: #fdeceb; color: #8f1f1f; }
-.wk-chip-info     { background: var(--wk-blue-soft); color: #1c3f9c; }
-.wk-chip-mute     { background: #f1f3f7; color: #475467; }
+.wk-chip-good     { background: var(--wk-c-good-bg);    color: var(--wk-c-good-fg); }
+.wk-chip-warn     { background: var(--wk-c-warn-bg);    color: var(--wk-c-warn-fg); }
+.wk-chip-serious  { background: var(--wk-c-serious-bg); color: var(--wk-c-serious-fg); }
+.wk-chip-critical { background: var(--wk-c-crit-bg);    color: var(--wk-c-crit-fg); }
+.wk-chip-info     { background: var(--wk-c-info-bg);    color: var(--wk-c-info-fg); }
+.wk-chip-mute     { background: var(--wk-c-mute-bg);    color: var(--wk-c-mute-fg); }
 
 /* ── Donut legend ────────────────────────────────────────────────────────── */
 .wk-donut-wrap { display: flex; align-items: center; gap: 14px; flex: 1; }
@@ -365,7 +532,7 @@
     font-size: 11.5px; font-weight: 600; color: var(--wk-ink);
     transition: border-color .18s ease, transform .18s ease, background .18s ease;
 }
-.wk-quick a:hover { border-color: #bed4fb; background: var(--wk-blue-soft); transform: translateY(-1px); }
+.wk-quick a:hover { border-color: var(--wk-focus); background: var(--wk-blue-soft); transform: translateY(-1px); }
 .wk-quick i { font-size: 16px; color: var(--wk-blue); }
 
 /* ── Empty state ─────────────────────────────────────────────────────────── */
@@ -373,7 +540,7 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 7px; min-height: 140px; text-align: center; color: var(--wk-ink-3); font-size: 12.5px;
 }
-.wk-empty i { font-size: 20px; color: #cfd8e8; }
+.wk-empty i { font-size: 20px; color: var(--wk-line); }
 
 /* ── Narrower ────────────────────────────────────────────────────────────── */
 @media (max-width: 1340px) {
@@ -453,7 +620,7 @@ body.wk-embed .topbar-icon-btn, body.wk-embed .toggle-btn {
     background: var(--wk-surface); border: 1px solid var(--wk-line); color: var(--wk-ink);
     border-radius: 11px;
 }
-body.wk-embed .topbar-icon-btn:hover, body.wk-embed .toggle-btn:hover { border-color: #bed4fb; color: var(--wk-blue); }
+body.wk-embed .topbar-icon-btn:hover, body.wk-embed .toggle-btn:hover { border-color: var(--wk-focus); color: var(--wk-blue); }
 body.wk-embed .topbar-user { background: transparent; border: 0; }
 body.wk-embed .topbar-avatar { background: var(--wk-blue); color: #fff; }
 body.wk-embed .topbar-username { color: var(--wk-ink); }
@@ -488,13 +655,13 @@ body.wk-embed .badge {
 }
 /* The same six pairs the dashboard's own chips use, so a status reads the
    same whichever screen it is on. */
-body.wk-embed .badge.bg-success  { background: #e9f9ee !important; color: #0a5c1c !important; }
-body.wk-embed .badge.bg-primary  { background: #eaf1ff !important; color: #1c3f9c !important; }
-body.wk-embed .badge.bg-info     { background: #e4f3fd !important; color: #0b5e94 !important; }
-body.wk-embed .badge.bg-warning  { background: #fff5e0 !important; color: #7a4d00 !important; }
-body.wk-embed .badge.bg-danger   { background: #fdeceb !important; color: #8f1f1f !important; }
-body.wk-embed .badge.bg-secondary{ background: #f1f3f7 !important; color: #475467 !important; }
-body.wk-embed .badge.bg-dark     { background: #eceff4 !important; color: #344054 !important; }
+body.wk-embed .badge.bg-success  { background: var(--wk-c-good-bg) !important;  color: var(--wk-c-good-fg) !important; }
+body.wk-embed .badge.bg-primary  { background: var(--wk-c-info-bg) !important;  color: var(--wk-c-info-fg) !important; }
+body.wk-embed .badge.bg-info     { background: var(--wk-c-sky-bg) !important;   color: var(--wk-c-sky-fg) !important; }
+body.wk-embed .badge.bg-warning  { background: var(--wk-c-warn-bg) !important;  color: var(--wk-c-warn-fg) !important; }
+body.wk-embed .badge.bg-danger   { background: var(--wk-c-crit-bg) !important;  color: var(--wk-c-crit-fg) !important; }
+body.wk-embed .badge.bg-secondary{ background: var(--wk-c-mute-bg) !important;  color: var(--wk-c-mute-fg) !important; }
+body.wk-embed .badge.bg-dark     { background: var(--wk-c-mute-bg) !important;  color: var(--wk-c-mute-fg) !important; }
 body.wk-embed .badge.text-dark   { color: inherit !important; }
 
 /* The workshop's own search, dropped into the shared top bar. */
@@ -507,7 +674,7 @@ body.wk-embed .badge.text-dark   { color: inherit !important; }
     color: var(--wk-ink); font-family: inherit;
 }
 .wk-top-search input::placeholder { color: var(--wk-ink-3); }
-.wk-top-search input:focus { outline: 0; border-color: #b9d0fb; box-shadow: 0 0 0 4px rgba(37,99,235,.1); }
+.wk-top-search input:focus { outline: 0; border-color: var(--wk-focus); box-shadow: 0 0 0 4px var(--wk-blue-soft); }
 @media (max-width: 820px) {
     body.wk-embed .page-body, body.wk-embed .app-topbar { padding-left: 14px; padding-right: 14px; }
     .wk-top-search { display: none; }
@@ -523,8 +690,12 @@ body.wk-embed .form-control, body.wk-embed .form-select {
     border-radius: 11px; border-color: var(--wk-line);
 }
 body.wk-embed .form-control:focus, body.wk-embed .form-select:focus {
-    border-color: #b9d0fb; box-shadow: 0 0 0 4px rgba(37,99,235,.1);
+    border-color: var(--wk-focus); box-shadow: 0 0 0 4px var(--wk-blue-soft);
+}
+body.wk-embed .form-control, body.wk-embed .form-select,
+body.wk-embed .dataTables_wrapper input, body.wk-embed .dataTables_wrapper select {
+    background: var(--wk-surface); color: var(--wk-ink);
 }
 body.wk-embed .btn { border-radius: 11px; }
 body.wk-embed .nav-section { color: inherit; }
-body.wk-embed .badge.bg-purple  { background: #f1ebfd !important; color: #5b2bb8 !important; }
+body.wk-embed .badge.bg-purple  { background: var(--wk-c-plum-bg) !important; color: var(--wk-c-plum-fg) !important; }

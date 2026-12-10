@@ -13,9 +13,10 @@
  * payroll, no showroom transfers. Those exist and the people who need them can
  * reach them; they are not the workshop's business and they are not on its wall.
  *
- * It is light where the rest of the system is dark, again for a reason. This is
- * a floor screen as much as a desk screen — often a wall-mounted panel under
- * workshop lighting, where a dark interface goes to mirror and glare.
+ * It wears the system's own colours and follows the system's own theme — dark
+ * by default, light when somebody switches — because a workshop screen is one
+ * screen of a system and not a second product. The one thing it does not share
+ * is the menu.
  *
  * Every item is still wrapped in its canAccess() test even where the role's
  * permissions already match. The menu is not the permission: somebody will edit

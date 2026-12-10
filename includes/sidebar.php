@@ -342,18 +342,20 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php if (canAccess('jobs') || canAccess('lpo') || canAccess('parts_requests') || canAccess('issues')): ?>
         <div class="nav-section">Workshop</div>
 
-        <?php // authRole(), not hasRole() — see modules/jobs/dashboard.php. ?>
+        <?php // One workshop dashboard, not two. There used to be a second entry
+              // here — "Workshop Floor" — pointing at a separate triage board,
+              // which left the same room with two front doors and two answers to
+              // how it was doing. What the board said that the dashboard did not
+              // is now the Needs attention band on the dashboard itself.
+              //
+              // authRole(), not hasRole(): hasRole() answers yes to every role
+              // for an admin, which is right for granting and wrong for
+              // excluding. Mechanics have their own dashboard. ?>
         <?php if (canAccess('jobs') && authRole() !== 'mechanic'): ?>
         <a href="<?= BASE_URL ?>/modules/workshop/index.php"
            class="nav-item <?= isActive('/modules/workshop/') ?>"
            data-label="Workshop Dashboard">
             <i class="fa fa-chart-pie"></i><span>Workshop Dashboard</span>
-        </a>
-
-        <a href="<?= BASE_URL ?>/modules/jobs/dashboard.php"
-           class="nav-item <?= isActive('/modules/jobs/dashboard.php') ?>"
-           data-label="Workshop Floor">
-            <i class="fa fa-gauge-high"></i><span>Workshop Floor</span>
         </a>
         <?php endif; ?>
 

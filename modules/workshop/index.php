@@ -105,24 +105,26 @@ $partsOpen = wkNum($db, "SELECT COUNT(*) FROM parts_requests
 $partsWeek = wkNum($db, "SELECT COUNT(*) FROM parts_requests
                          WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)");
 
-/* [label, value, chip, icon, icon background, icon ink, where it goes]
-   chip = [text, tone (up|down|flat), what it means on hover] or null */
+/* [label, value, chip, icon, tone, where it goes]
+   chip = [text, tone (up|down|flat), what it means on hover] or null
+   tone = t1..t4, matched to the four chart series. A colour written in here
+   could not know which theme it was going to be rendered in. */
 $stats = [
     ['Vehicles on the floor', $openJobs,
      $openWeek > 0 ? ['+' . (int)$openWeek . ' this week', 'up', 'job cards opened in the last seven days'] : null,
-     'fa-car-side',       '#eaf1ff', '#257de0', BASE_URL . '/modules/jobs/index.php'],
+     'fa-car-side',       't1', BASE_URL . '/modules/jobs/index.php'],
 
     ['Bookings this month',   $bookMonth,
      wkChipPct(wkDelta($bookMonth, $bookPrev)),
-     'fa-calendar-check', '#fdeee5', '#f47230', BASE_URL . '/modules/service_bookings/index.php'],
+     'fa-calendar-check', 't2', BASE_URL . '/modules/service_bookings/index.php'],
 
     ['Mechanics available',   $mechanics,
      $mechAll > 0 ? [(int)$mechanics . '/' . (int)$mechAll, 'flat', 'active out of everybody on the books'] : null,
-     'fa-user-gear',      '#e6f8f3', '#00b894', BASE_URL . '/modules/mechanics/index.php'],
+     'fa-user-gear',      't3', BASE_URL . '/modules/mechanics/index.php'],
 
     ['Parts outstanding',     $partsOpen,
      $partsWeek > 0 ? ['+' . (int)$partsWeek . ' this week', 'up', 'parts requested in the last seven days'] : null,
-     'fa-gears',          '#fdf3e0', '#f2a600', BASE_URL . '/modules/parts_requests/index.php'],
+     'fa-gears',          't4', BASE_URL . '/modules/parts_requests/index.php'],
 ];
 
 /* ── Job cards opened over time ──────────────────────────────────────────── */
@@ -223,6 +225,65 @@ $quick = array_values(array_filter([
     canAccess('parts_requests')   ? ['Request parts',     'fa-gears', BASE_URL . '/modules/parts_requests/add.php'] : null,
 ]));
 
+/* ── What actually needs a person ────────────────────────────────────────── */
+/* This is what the separate floor board existed to say. It was a second
+   dashboard for the same room, and two dashboards means two answers to "how is
+   the workshop doing" and a daily argument about which is right. The board's
+   seven triage lists are elsewhere in the system already — on the job cards
+   list, the parts list, the bookings list — so what is carried over here is the
+   one thing none of them has: the sentence that sends you to the right one.
+   Each line is a count of rows, phrased as the thing somebody has to do, and
+   ordered by how much it costs to leave undone. A line only appears when the
+   person looking can reach the page it points at. */
+$aOverdue  = wkNum($db, "SELECT COUNT(*) FROM workshop_jobs
+                         WHERE status NOT IN ('completed','cancelled')
+                           AND end_date IS NOT NULL AND end_date < CURDATE()");
+$aNoMech   = wkNum($db, "SELECT COUNT(*) FROM workshop_jobs
+                         WHERE status NOT IN ('completed','cancelled')
+                           AND (mechanic_id IS NULL OR mechanic_id = 0)");
+$aPartsNew = wkNum($db, "SELECT COUNT(*) FROM parts_requests WHERE status = 'pending'");
+$aNoShow   = wkNum($db, "SELECT COUNT(*) FROM service_bookings
+                         WHERE preferred_date < CURDATE()
+                           AND status IN ('pending','confirmed')");
+$aOutStock = wkNum($db, "SELECT COUNT(*) FROM inventory WHERE quantity <= 0");
+$aCritical = wkNum($db, "SELECT COUNT(*) FROM car_issues
+                         WHERE status NOT IN ('closed','resolved') AND severity = 'critical'");
+/* Ninety days on purpose: a job finished two years ago and never invoiced is
+   history, not a task, and listing it alongside the collectable ones buries
+   them. */
+$aUnbilled = wkNum($db, "SELECT COUNT(*) FROM workshop_jobs j
+                         WHERE j.status = 'completed'
+                           AND j.updated_at >= DATE_SUB(CURDATE(), INTERVAL 90 DAY)
+                           AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.job_id = j.id)");
+
+/** One line of the band: [count, icon, tone, sentence, where it goes]. */
+$attn = [];
+$add = function (float $n, string $ico, string $tone, callable $say, string $url, bool $may = true) use (&$attn) {
+    if ($n < 1 || !$may) return;
+    $attn[] = [(int)$n, $ico, $tone, $say((int)$n), $url];
+};
+$add($aCritical, 'fa-triangle-exclamation', 'critical',
+     fn($n) => $n === 1 ? 'critical fault still open' : 'critical faults still open',
+     BASE_URL . '/modules/issues/index.php', canAccess('issues'));
+$add($aOverdue, 'fa-clock', 'critical',
+     fn($n) => $n === 1 ? 'job card past its promised date' : 'job cards past their promised date',
+     BASE_URL . '/modules/jobs/index.php', canAccess('jobs'));
+$add($aOutStock, 'fa-boxes-stacked', 'serious',
+     fn($n) => $n === 1 ? 'part has run out completely' : 'parts have run out completely',
+     BASE_URL . '/modules/inventory/index.php', canAccess('inventory'));
+$add($aNoMech, 'fa-user-slash', 'serious',
+     fn($n) => $n === 1 ? 'open job card with nobody on it' : 'open job cards with nobody on them',
+     BASE_URL . '/modules/jobs/index.php', canAccess('jobs'));
+$add($aPartsNew, 'fa-gears', 'warn',
+     fn($n) => $n === 1 ? 'parts request waiting for approval' : 'parts requests waiting for approval',
+     BASE_URL . '/modules/parts_requests/index.php', canAccess('parts_requests'));
+$add($aNoShow, 'fa-calendar-xmark', 'warn',
+     fn($n) => $n === 1 ? 'booked vehicle never came in' : 'booked vehicles never came in',
+     BASE_URL . '/modules/service_bookings/index.php', canAccess('service_bookings'));
+$add($aUnbilled, 'fa-file-invoice-dollar', 'info',
+     fn($n) => $n === 1 ? 'finished job has not been invoiced' : 'finished jobs have not been invoiced',
+     BASE_URL . '/modules/jobs/index.php?status=completed', canAccess('jobs'));
+
 /* The dashboard goes through the same chrome as every other page. It used to
    build its own document, which meant the workshop had two sets of screen
    furniture that had to be kept looking alike by hand — and the dashboard was
@@ -238,15 +299,22 @@ include __DIR__ . '/../../includes/header.php';
         <div class="k">Welcome to the</div>
         <h1><?= e(getSetting('company_name', 'Mascardi')) ?> Workshop</h1>
         <p>Every vehicle on the floor, from the day it is booked in to the day it is billed.</p>
-        <a class="wk-hero-cta" href="<?= BASE_URL ?>/modules/jobs/dashboard.php">
-            Open the floor <i class="fa fa-arrow-right-long" aria-hidden="true"></i>
+        <?php if ($attn): ?>
+        <a class="wk-hero-cta" href="#wkAttn">
+            <?= count($attn) === 1 ? 'One thing needs a look' : count($attn) . ' things need a look' ?>
+            <i class="fa fa-arrow-down-long" aria-hidden="true"></i>
         </a>
+        <?php else: ?>
+        <a class="wk-hero-cta" href="<?= BASE_URL ?>/modules/jobs/index.php">
+            Open job cards <i class="fa fa-arrow-right-long" aria-hidden="true"></i>
+        </a>
+        <?php endif; ?>
     </div>
     <div class="wk-hero-art" aria-hidden="true">
         <svg viewBox="0 0 420 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="330" cy="54" r="76" fill="#ffffff" fill-opacity=".42"/>
-            <circle cx="248" cy="138" r="52" fill="#ffffff" fill-opacity=".28"/>
-            <g stroke="#1740b8" stroke-opacity=".30" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <circle cx="330" cy="54" r="76" fill="currentColor" fill-opacity=".12"/>
+            <circle cx="248" cy="138" r="52" fill="currentColor" fill-opacity=".08"/>
+            <g stroke="currentColor" stroke-opacity="1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
                 <!-- the lift -->
                 <path d="M196 146 H364"/>
                 <path d="M280 146 V118"/>
@@ -258,7 +326,7 @@ include __DIR__ . '/../../includes/header.php';
                 <circle cx="248" cy="134" r="10"/>
                 <circle cx="312" cy="134" r="10"/>
             </g>
-            <g stroke="#1740b8" stroke-opacity=".20" stroke-width="2.2" stroke-linecap="round" fill="none">
+            <g stroke="currentColor" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none">
                 <path d="M372 96 l16 -16 m-22 10 a9 9 0 0 1 12 -12 l14 -14 6 6 -14 14 a9 9 0 0 1 -12 12 z"/>
                 <circle cx="200" cy="52" r="13"/>
                 <path d="M200 39 v-7 M200 72 v-7 M187 52 h-7 M220 52 h-7"/>
@@ -269,9 +337,9 @@ include __DIR__ . '/../../includes/header.php';
 
 <!-- ── The four figures ────────────────────────────────────────────────── -->
 <div class="wk-grid wk-stats">
-<?php foreach ($stats as [$label, $value, $chip, $icon, $bg, $fg, $href]): ?>
+<?php foreach ($stats as [$label, $value, $chip, $icon, $tone, $href]): ?>
     <a class="wk-card wk-stat" href="<?= e($href) ?>">
-        <span class="wk-stat-ico" style="background:<?= $bg ?>;color:<?= $fg ?>"><i class="fa <?= $icon ?>" aria-hidden="true"></i></span>
+        <span class="wk-stat-ico <?= e($tone) ?>"><i class="fa <?= $icon ?>" aria-hidden="true"></i></span>
         <span class="wk-stat-body">
             <span class="wk-stat-top">
                 <span class="wk-stat-value"><?= number_format((float)$value) ?></span>
@@ -287,6 +355,29 @@ include __DIR__ . '/../../includes/header.php';
     </a>
 <?php endforeach; ?>
 </div>
+
+<!-- ── Needs attention ─────────────────────────────────────────────────── -->
+<section class="wk-card wk-attn<?= $attn ? '' : ' clear' ?>" id="wkAttn">
+    <div class="wk-attn-head">
+        <h2><i class="fa <?= $attn ? 'fa-bell' : 'fa-circle-check' ?>" aria-hidden="true"></i>Needs attention</h2>
+        <?php if ($attn): ?>
+        <span class="wk-attn-n"><?= count($attn) ?></span>
+        <?php endif; ?>
+    </div>
+    <?php if ($attn): ?>
+    <div class="wk-attn-list">
+    <?php foreach ($attn as [$n, $ico, $tone, $say, $url]): ?>
+        <a class="wk-attn-row t-<?= e($tone) ?>" href="<?= e($url) ?>">
+            <span class="ic"><i class="fa <?= $ico ?>" aria-hidden="true"></i></span>
+            <span class="tx"><strong><?= number_format($n) ?></strong> <?= e($say) ?></span>
+            <i class="fa fa-chevron-right go" aria-hidden="true"></i>
+        </a>
+    <?php endforeach; ?>
+    </div>
+    <?php else: ?>
+    <p class="wk-attn-clear">Nothing is overdue, unassigned or waiting on an approval.</p>
+    <?php endif; ?>
+</section>
 
 <!-- ── Row one ─────────────────────────────────────────────────────────── -->
 <div class="wk-grid wk-row-a">
@@ -533,43 +624,52 @@ include __DIR__ . '/../../includes/header.php';
 (function () {
     'use strict';
     if (!window.Chart) return;
-    var css = getComputedStyle(document.body);
-    var tok = function (n) { return css.getPropertyValue(n).trim(); };
-    var S = [tok('--wk-s1'), tok('--wk-s2'), tok('--wk-s3'), tok('--wk-s4')];
-    var INK2 = tok('--wk-ink-2'), GRID = tok('--wk-grid'), AXIS = tok('--wk-axis');
-    var SURFACE = tok('--wk-surface');
+    /* Every colour is read back out of the stylesheet rather than written here,
+       so there is exactly one place each of them is defined — and so a theme
+       change is a re-read rather than a second set of hex codes to maintain. */
+    function palette() {
+        var css = getComputedStyle(document.body);
+        var tok = function (n) { return css.getPropertyValue(n).trim(); };
+        return {
+            S: [tok('--wk-s1'), tok('--wk-s2'), tok('--wk-s3'), tok('--wk-s4')],
+            ink2: tok('--wk-ink-2'), grid: tok('--wk-grid'), axis: tok('--wk-axis'),
+            surface: tok('--wk-surface'), fill: tok('--wk-area'),
+            tipBg: tok('--wk-tip-bg')
+        };
+    }
+    var P = palette();
+    var charts = [];
 
+    Chart.defaults.color = P.ink2;
     Chart.defaults.font.family = "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif";
     Chart.defaults.font.size = 11;
-    Chart.defaults.color = INK2;
     Chart.defaults.animation = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 420 };
 
     var tip = {
-        backgroundColor: '#101828', padding: 10, cornerRadius: 8, displayColors: true,
+        backgroundColor: P.tipBg, padding: 10, cornerRadius: 8, displayColors: true,
         boxWidth: 8, boxHeight: 8, boxPadding: 4, titleFont: { weight: '600' }
     };
     /* Solid hairlines. A dashed grid reads as a threshold or a projection when
        it is only a grid. */
     var gridX = { display: false, drawBorder: false };
-    var gridY = { color: GRID, drawBorder: false, drawTicks: false };
+    var gridY = { color: P.grid, drawBorder: false, drawTicks: false };
 
     var line = document.getElementById('wkLine');
     if (line) {
-        new Chart(line, {
+        charts.push(new Chart(line, {
             type: 'line',
             data: {
                 labels: <?= json_encode($lineLabels) ?>,
                 datasets: [{
                     label: 'Job cards',
                     data: <?= json_encode($linePoints) ?>,
-                    borderColor: S[0], borderWidth: 2,
-                    backgroundColor: 'rgba(37,125,224,.08)', fill: true,
+                    borderColor: P.S[0], backgroundColor: P.fill, borderWidth: 2, fill: true,
                     /* Monotone, not a free spline: a plain tension curve dips
                        below zero between a busy day and a quiet one, drawing
                        job cards that were never opened. */
                     cubicInterpolationMode: 'monotone',
-                    pointRadius: 0, pointHoverRadius: 5,
-                    pointBackgroundColor: S[0], pointBorderColor: SURFACE, pointBorderWidth: 2,
+                    pointRadius: 0, pointHoverRadius: 5, pointBorderWidth: 2,
+                    pointBackgroundColor: P.S[0], pointBorderColor: P.surface,
                     pointHitRadius: 24
                 }]
             },
@@ -578,45 +678,45 @@ include __DIR__ . '/../../includes/header.php';
                 interaction: { mode: 'index', intersect: false },
                 plugins: { legend: { display: false }, tooltip: tip },
                 scales: {
-                    x: { grid: gridX, border: { color: AXIS }, ticks: { maxRotation: 0, autoSkipPadding: 18 } },
+                    x: { grid: gridX, border: { color: P.axis }, ticks: { maxRotation: 0, autoSkipPadding: 18 } },
                     y: { beginAtZero: true, grid: gridY, border: { display: false },
                          ticks: { precision: 0, padding: 6 } }
                 }
             }
-        });
+        }));
     }
 
     var donut = document.getElementById('wkDonut');
     if (donut) {
-        new Chart(donut, {
+        charts.push(new Chart(donut, {
             type: 'doughnut',
             data: {
                 labels: <?= json_encode(array_map(fn($d) => $d['short'] . ' — ' . $d['long'], $donut)) ?>,
                 datasets: [{
                     data: <?= json_encode(array_map(fn($d) => $d['n'], $donut)) ?>,
-                    backgroundColor: S,
+                    backgroundColor: P.S,
                     /* A 2px ring the colour of the surface, not a border drawn
                        round each arc — the gap is the separator. */
-                    borderColor: SURFACE, borderWidth: 2, hoverOffset: 4
+                    borderColor: P.surface, borderWidth: 2, hoverOffset: 4
                 }]
             },
             options: {
                 responsive: true, maintainAspectRatio: false, cutout: '68%',
                 plugins: { legend: { display: false }, tooltip: tip }
             }
-        });
+        }));
     }
 
     var bar = document.getElementById('wkBar');
     if (bar) {
-        new Chart(bar, {
+        charts.push(new Chart(bar, {
             type: 'bar',
             data: {
                 labels: <?= json_encode($barLabels) ?>,
                 datasets: [
-                    { label: 'Job cards', data: <?= json_encode($barJobs) ?>, backgroundColor: S[0],
+                    { label: 'Job cards', data: <?= json_encode($barJobs) ?>, backgroundColor: P.S[0],
                       borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 16 },
-                    { label: 'Invoices',  data: <?= json_encode($barInv) ?>,  backgroundColor: S[1],
+                    { label: 'Invoices',  data: <?= json_encode($barInv) ?>,  backgroundColor: P.S[1],
                       borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 16 }
                 ]
             },
@@ -626,13 +726,55 @@ include __DIR__ . '/../../includes/header.php';
                    it survives a screen reader, a text zoom and a failed script. */
                 plugins: { legend: { display: false }, tooltip: tip },
                 scales: {
-                    x: { grid: gridX, border: { color: AXIS }, stacked: false },
+                    x: { grid: gridX, border: { color: P.axis }, stacked: false },
                     y: { beginAtZero: true, grid: gridY, border: { display: false },
                          ticks: { precision: 0, padding: 6 } }
                 }
             }
+        }));
+    }
+
+    /* ── Re-painting ─────────────────────────────────────────────────────────
+       Chart.js writes to a canvas, and no stylesheet reaches inside one after
+       it is drawn: without this, switching to light would leave three dark
+       charts sitting in a white page.
+
+       This runs on a theme change only, never at load — the charts are built
+       with the colours above already on them. Handing Chart.js a dataset with
+       no colour and painting it a frame later looks tidier and is not: the
+       animator takes the missing value as the start of a colour transition,
+       has nothing to interpolate from, and throws on its first tick, leaving
+       three blank canvases. */
+    function paint() {
+        P = palette();
+        Chart.defaults.color = P.ink2;
+        charts.forEach(function (c) {
+            c.options.plugins.tooltip.backgroundColor = P.tipBg;
+            if (c.config.type === 'line') {
+                var d = c.data.datasets[0];
+                d.borderColor = P.S[0];
+                d.backgroundColor = P.fill;
+                d.pointBackgroundColor = P.S[0];
+                d.pointBorderColor = P.surface;
+            } else if (c.config.type === 'doughnut') {
+                c.data.datasets[0].backgroundColor = P.S;
+                c.data.datasets[0].borderColor = P.surface;
+            } else {
+                c.data.datasets.forEach(function (d, i) { d.backgroundColor = P.S[i]; });
+            }
+            if (c.options.scales) {
+                if (c.options.scales.x) c.options.scales.x.border = { color: P.axis };
+                if (c.options.scales.y) c.options.scales.y.grid.color = P.grid;
+            }
+            c.update('none');
         });
     }
+
+    /* The switch in the top bar sets data-theme on <html>; watching the
+       attribute means this needs no hook into the toggle itself. */
+    new MutationObserver(paint).observe(document.documentElement, {
+        attributes: true, attributeFilter: ['data-theme']
+    });
 
     /* Table twins. The chart is the quick read; the table is the one that
        survives colour blindness, printing and a screen reader. */
