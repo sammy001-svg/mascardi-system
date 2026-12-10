@@ -25,9 +25,10 @@ $staticPages = [
     ['loc' => $base . '/showroom/contact.php',        'priority' => '0.5', 'changefreq' => 'monthly'],
     ['loc' => $base . '/showroom/book-service.php',   'priority' => '0.5', 'changefreq' => 'monthly'],
     ['loc' => $base . '/showroom/inquiry.php',        'priority' => '0.4', 'changefreq' => 'monthly'],
-    // Low priority, but it must be reachable: this is the address Meta holds as
-    // the app's data-deletion instructions URL, and an unindexed page is one
-    // more thing for a reviewer to fail to find.
+    // Low priority, but they must be reachable: these are the addresses Meta
+    // holds as the app's privacy policy and data-deletion instructions, and an
+    // unindexed page is one more thing for a reviewer to fail to find.
+    ['loc' => $base . '/showroom/privacy.php',        'priority' => '0.3', 'changefreq' => 'yearly'],
     ['loc' => $base . '/showroom/data-deletion.php',  'priority' => '0.2', 'changefreq' => 'yearly'],
 ];
 
