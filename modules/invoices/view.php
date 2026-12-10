@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('invoices') || die('Access denied.');
 require_once __DIR__ . '/../../includes/mailer.php';
@@ -50,6 +51,15 @@ if(isset($_GET['status'])){
 $pageTitle=$inv['invoice_number'];
 include __DIR__ . '/../../includes/header.php';
 ?>
+
+<?php /* The workshop's nine-step rail: where this record is, and one
+         click to the step that comes next. */
+wfRail(wfStepOf('invoices'), wfContext([
+    'quotation_id' => (int)($inv['quotation_id'] ?? 0),
+    'job_id'       => (int)($inv['job_id'] ?? 0),
+    'car_id'       => (int)($inv['car_id'] ?? 0),
+    'client_id'    => (int)($inv['client_id'] ?? 0),
+])); ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">Invoice: <strong><?= e($inv['invoice_number']) ?></strong> <?= statusBadge($inv['status']) ?></h5>
     <div class="d-flex gap-2 flex-wrap">

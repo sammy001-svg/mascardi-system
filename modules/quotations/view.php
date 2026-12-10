@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('quotations') || die('Access denied.');
 require_once __DIR__ . '/../../includes/mailer.php';
@@ -64,6 +65,15 @@ if(isset($_GET['convert'])){
 $pageTitle=$q['quotation_number'];
 include __DIR__ . '/../../includes/header.php';
 ?>
+
+<?php /* The workshop's nine-step rail: where this record is, and one
+         click to the step that comes next. */
+wfRail(wfStepOf('quotations'), wfContext([
+    'quotation_id' => $id,
+    'job_id'       => (int)($q['job_id'] ?? 0),
+    'car_id'       => (int)($q['car_id'] ?? 0),
+    'client_id'    => (int)($q['client_id'] ?? 0),
+])); ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">Quotation: <strong><?= e($q['quotation_number']) ?></strong> <?= statusBadge($q['status']) ?></h5>
     <div class="d-flex gap-2 flex-wrap">

@@ -1,9 +1,11 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/mailer.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('service_bookings') || die('Access denied.');
 $db   = getDB();
+wfJobAssessmentMigrate($db);
 $user = authUser();
 $id   = (int)($_GET['id'] ?? 0);
 if (!$id) redirect('index.php');
@@ -11,7 +13,10 @@ if (!$id) redirect('index.php');
 $booking = $db->prepare("
     SELECT sb.*, cl.name AS client_link_name, cl.email AS client_link_email,
            ca.make, ca.model, ca.year, ca.chassis_number, ca.registration_number,
-           wj.id AS job_id,
+           /* The job card for this booking. workshop_jobs.booking_id is the
+              direct link; the quick-assessment hop is kept as a fallback for
+              jobs raised before that column existed. */
+           COALESCE(wjd.id, wj.id) AS job_id,
            il.name AS intake_location_name,
            rl.name AS return_location_name
     FROM service_bookings sb
@@ -20,11 +25,38 @@ $booking = $db->prepare("
     LEFT JOIN locations il ON il.id = sb.intake_location_id
     LEFT JOIN locations rl ON rl.id = sb.return_location_id
     LEFT JOIN quick_assessments qa ON qa.service_booking_id = sb.id
-    LEFT JOIN workshop_jobs wj     ON wj.assessment_id = qa.id
+    LEFT JOIN workshop_jobs wj     ON wj.quick_assessment_id = qa.id
+    LEFT JOIN workshop_jobs wjd    ON wjd.booking_id = sb.id
     WHERE sb.id = ?
 ");
 $booking->execute([$id]); $booking = $booking->fetch();
 if (!$booking) { setFlash('error','Not found.'); redirect('index.php'); }
+
+/* Assessments raised against this booking — step 3 of the workshop's nine.
+   Matched on booking_id where it is set, and otherwise on the vehicle and a
+   date at or after the booking, so inspections recorded before the column
+   existed still show against the booking that produced them. */
+require_once __DIR__ . '/../assessments/_schema.php';
+assessmentBookingEnsure($db);
+$bookingAssessments = [];
+try {
+    $baq = $db->prepare("
+        SELECT id, assessment_type, assessment_date, overall_status
+          FROM car_assessments
+         WHERE booking_id = ?
+            OR (booking_id IS NULL
+                AND ? > 0 AND car_id = ?
+                AND assessment_date >= ?)
+      ORDER BY assessment_date DESC, id DESC
+         LIMIT 10
+    ");
+    $baq->execute([
+        $id,
+        (int)$booking['car_id'], (int)$booking['car_id'],
+        $booking['booking_date'] ?: $booking['created_at'],
+    ]);
+    $bookingAssessments = $baq->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) { $bookingAssessments = []; }
 
 // Handle status update + notes
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && canWrite('service_bookings')) {
@@ -55,6 +87,18 @@ $statusColors = ['pending'=>['warning','fa-clock'],'confirmed'=>['info','fa-chec
 $pageTitle = $booking['booking_number'];
 include __DIR__ . '/../../includes/header.php';
 ?>
+<?php
+/* Step 2 of the workshop's nine, with everything this booking knows so the
+   forward links arrive filled in. */
+wfRail(wfStepOf('service_bookings'), wfContext([
+    'booking_id'    => $id,
+    'client_id'     => (int)($booking['client_id'] ?? 0),
+    'car_id'        => (int)($booking['car_id'] ?? 0),
+    'job_id'        => (int)($booking['job_id'] ?? 0),
+    'assessment_id' => (int)($bookingAssessments[0]['id'] ?? 0),
+]));
+?>
+
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h5 class="mb-1"><i class="fa fa-calendar-check me-2 text-primary"></i><?= e($booking['booking_number']) ?></h5>
@@ -251,6 +295,45 @@ include __DIR__ . '/../../includes/header.php';
             });
         }
         </script>
+
+        <!-- Assessment — step 3, and the step the booking page used to skip -->
+        <?php /* The booking jumped straight to a job card, so the vehicle could
+                 go on the ramp before anybody recorded its condition and the job
+                 card had nothing to describe. The inspection belongs here. */ ?>
+        <?php if (canAccess('assessments') && canWrite('assessments') && $booking['car_id']): ?>
+        <div class="card mb-4">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <span><i class="fa fa-clipboard-check me-2"></i>Assessment</span>
+                <?php if ($bookingAssessments): ?>
+                <span class="badge bg-success"><?= count($bookingAssessments) ?> done</span>
+                <?php endif; ?>
+            </div>
+            <div class="card-body">
+                <?php if ($bookingAssessments): ?>
+                <ul class="list-unstyled mb-3 small">
+                    <?php foreach ($bookingAssessments as $ba): ?>
+                    <li class="mb-1 d-flex align-items-center gap-2">
+                        <i class="fa fa-circle-check text-success"></i>
+                        <a href="<?= BASE_URL ?>/modules/assessments/view.php?id=<?= (int)$ba['id'] ?>" class="fw-semibold">
+                            <?= e(ucwords(str_replace('_', ' ', $ba['assessment_type']))) ?>
+                        </a>
+                        <span class="text-muted">· <?= fmtDate($ba['assessment_date']) ?></span>
+                        <?php if ($ba['overall_status']): ?>
+                        <span class="badge bg-light text-dark border"><?= e(ucfirst($ba['overall_status'])) ?></span>
+                        <?php endif; ?>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
+                <?php else: ?>
+                <p class="text-muted small mb-2">Record the vehicle's condition before work starts.</p>
+                <?php endif; ?>
+                <a href="<?= BASE_URL ?>/modules/assessments/add.php?booking_id=<?= $id ?>&amp;car_id=<?= (int)$booking['car_id'] ?>"
+                   class="btn btn-outline-primary">
+                    <i class="fa fa-plus me-1"></i><?= $bookingAssessments ? 'Another Assessment' : 'Start Assessment' ?>
+                </a>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <!-- Create Job Card -->
         <?php if (canAccess('jobs') && canWrite('jobs') && in_array($booking['status'], ['confirmed','in_progress'])): ?>

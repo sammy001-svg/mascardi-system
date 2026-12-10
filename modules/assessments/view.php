@@ -1,9 +1,34 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
+require_once __DIR__ . '/../../includes/workflow.php';
+/* imgSrcset()/imgBestUrl() live here and includes/functions.php does not
+   pull this in, so the photograph gallery below needs it by name. */
+require_once __DIR__ . '/../../includes/images.php';
 requireLogin();
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 $db = getDB();
+assessmentBookingEnsure($db);
+assessmentImagesEnsure($db);
+
+/* The names the workshop uses for each kind of check. ucwords() on the raw
+   column turned 'workshop' into "Workshop", which is the one assessment type
+   the floor has its own name for — MQC, a Mechanical Quality Check — so the
+   view disagreed with the form that created it, the list beside it and the
+   printed report. */
+$asTypeLabels = [
+    'arrival'        => 'Vehicle Intake Protocol',
+    'pre_delivery'   => 'Pre-Delivery Inspection',
+    'workshop'       => 'Mechanical Quality Check',
+    'client_service' => 'Client Service Assessment',
+    'yard'           => 'Showroom Assessment',
+    'pre_departure'  => 'Pre-Departure Check',
+    'pre_sales'      => 'Pre-Sales Inspection',
+];
+$asTypeLabel = function (?string $t) use ($asTypeLabels): string {
+    return $asTypeLabels[$t] ?? ucwords(str_replace('_', ' ', (string)$t));
+};
 
 // Handle Check In to Workshop
 if (isset($_GET['action']) && $_GET['action'] === 'check_in') {
@@ -70,6 +95,17 @@ $pageTitle = 'Assessment — ' . $assessment['make'] . ' ' . $assessment['model'
 include __DIR__ . '/../../includes/header.php';
 ?>
 
+<?php
+/* Step 3 of the workshop's nine. The job card is the usual next move, and the
+   rail carries this assessment to it so the job opens already describing what
+   the inspection found. */
+wfRail(wfStepOf('assessments'), wfContext([
+    'assessment_id' => $id,
+    'car_id'        => (int)($assessment['car_id'] ?? 0),
+    'booking_id'    => (int)($assessment['booking_id'] ?? 0),
+]));
+?>
+
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h5 class="mb-1">
@@ -79,7 +115,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="text-muted small">
             <code><?= e($assessment['chassis_number']) ?></code>
             &bull; <?= fmtDate($assessment['assessment_date']) ?>
-            &bull; <?= ucwords(str_replace('_', ' ', $assessment['assessment_type'])) ?>
+            &bull; <?= e($asTypeLabel($assessment['assessment_type'])) ?>
         </div>
     </div>
     <div class="d-flex gap-2 flex-wrap no-print">
@@ -96,7 +132,11 @@ include __DIR__ . '/../../includes/header.php';
             </a>
             <?php endif; ?>
         <?php endif; ?>
-        <?php if (canAccess('jobs') && canEditDelete()): ?>
+        <?php /* canEditDelete() is admin and super_admin only, so the workshop
+         manager — the person whose job this is — could not raise a job card
+         from an assessment. canWrite('jobs') is the permission that actually
+         governs creating one, and jobs/add.php enforces it again on arrival. */ ?>
+<?php if (canAccess('jobs') && canWrite('jobs')): ?>
         <a href="<?= BASE_URL ?>/modules/jobs/add.php?car_id=<?= $assessment['car_id'] ?>&assessment_id=<?= $id ?>"
            class="btn btn-sm btn-primary">
             <i class="fa fa-toolbox me-1"></i>Create Job Card
@@ -189,7 +229,7 @@ include __DIR__ . '/../../includes/header.php';
             </div>
             <div class="col-6 col-md-3 border-end">
                 <div class="text-muted small mb-1">Assessment Type</div>
-                <div class="fw-semibold small"><?= ucwords(str_replace('_', ' ', $assessment['assessment_type'])) ?></div>
+                <div class="fw-semibold small"><?= e($asTypeLabel($assessment['assessment_type'])) ?></div>
             </div>
             <div class="col-6 col-md-3">
                 <div class="text-muted small mb-1">Date</div>
@@ -281,6 +321,52 @@ include __DIR__ . '/../../includes/header.php';
     </div>
 </div>
 <?php endforeach; ?>
+
+<?php /* ── The photographs ───────────────────────────────────────────────────
+         The checklist says "front bumper — minor damage"; these say what that
+         looked like on the day. Clicking one opens it full size, because the
+         point of the evidence is the detail in it. */ ?>
+<?php $photos = assessmentImages($db, $id); ?>
+<?php if ($photos): ?>
+<div class="card mb-4">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <span><i class="fa fa-camera me-2 text-primary"></i>Photographs</span>
+        <span class="badge bg-secondary"><?= count($photos) ?></span>
+    </div>
+    <div class="card-body">
+        <div class="as-view-grid">
+            <?php foreach ($photos as $ph): ?>
+            <figure class="as-view-photo">
+                <a href="<?= e(imgBestUrl('assessments', $ph['file_path'])) ?>" target="_blank"
+                   title="Open full size">
+                    <img src="<?= e(thumbUrl('assessments', $ph['file_path'])) ?>"
+                         srcset="<?= e(imgSrcset('assessments', $ph['file_path'])) ?>"
+                         sizes="(max-width: 600px) 45vw, 220px"
+                         alt="<?= e($ph['caption'] ?: 'Assessment photograph') ?>"
+                         width="220" height="165" loading="lazy">
+                </a>
+                <?php if ($ph['source'] === 'camera'): ?>
+                <span class="as-view-src" title="Taken with the device camera at the time of inspection"><i class="fa fa-camera"></i></span>
+                <?php endif; ?>
+                <?php if ($ph['caption']): ?>
+                <figcaption><?= e($ph['caption']) ?></figcaption>
+                <?php endif; ?>
+            </figure>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+<style>
+.as-view-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.as-view-photo { position: relative; margin: 0; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--surface-alt); }
+.as-view-photo img { display: block; width: 100%; height: 165px; object-fit: cover; transition: transform .25s ease; }
+.as-view-photo a { display: block; text-decoration: none; overflow: hidden; }
+.as-view-photo a:hover img { transform: scale(1.04); }
+.as-view-photo figcaption { padding: 7px 9px; font-size: 12px; color: var(--text-2); border-top: 1px solid var(--border); word-break: break-word; }
+.as-view-src { position: absolute; top: 8px; left: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: rgba(15,23,42,.72); color: #fff; font-size: 11px; }
+@media print { .as-view-photo a:hover img { transform: none; } }
+</style>
+<?php endif; ?>
 
 <?php
 $extraJs = <<<'JS'

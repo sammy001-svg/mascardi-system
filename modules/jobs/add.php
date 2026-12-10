@@ -1,13 +1,49 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('jobs') || die('Access denied.');
 canWrite('jobs') || die('Permission denied.');
 $pageTitle = 'Create Job Card';
 $db = getDB();
 $errors = [];
+wfJobAssessmentMigrate($db);
+
 $preCarId       = (int)($_GET['car_id'] ?? 0);
 $preAssessId    = (int)($_GET['assessment_id'] ?? 0);
+
+/* The booking and the quick assessment this job comes from. The service
+   booking page has passed ?booking_id= since it was written and this page has
+   never read it, so the job card lost the booking that caused it — which is
+   why the booking could not show its own job card. */
+$preBookingId   = (int)($_GET['booking_id'] ?? 0);
+$preQuickId     = (int)($_GET['quick_assessment_id'] ?? 0);
+$preBooking     = null;
+if ($preBookingId) {
+    try {
+        $bq = $db->prepare("SELECT id, booking_number, car_id, client_name, service_type, description
+                              FROM service_bookings WHERE id = ?");
+        $bq->execute([$preBookingId]);
+        $preBooking = $bq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { $preBooking = null; }
+    if (!$preBooking) {
+        $preBookingId = 0;
+    } else {
+        // The booking names its own vehicle; the URL does not get to disagree.
+        if ($preBooking['car_id']) $preCarId = (int)$preBooking['car_id'];
+        // An assessment raised against this booking is the natural source for
+        // the job's description, so pick it up when the link did not name one.
+        if (!$preAssessId) {
+            try {
+                $aq = $db->prepare("SELECT id FROM car_assessments
+                                     WHERE booking_id = ?
+                                  ORDER BY assessment_date DESC, id DESC LIMIT 1");
+                $aq->execute([$preBookingId]);
+                $preAssessId = (int)($aq->fetchColumn() ?: 0);
+            } catch (\Throwable $e) { /* the column may not be there yet */ }
+        }
+    }
+}
 
 $mechanics = $db->query("SELECT id, name FROM mechanics WHERE status='active' ORDER BY name")->fetchAll();
 
@@ -34,9 +70,15 @@ if ($preAssessId) {
 
             // Build the description from all non-good assessment items
             $issStmt = $db->prepare("
-                SELECT part_category, part_name, condition, notes
+                /* `condition` is a reserved word, so it has to be quoted.
+                   Unquoted it raised a 1064 on every call — and because the
+                   whole block sits in a try/catch, that failure was swallowed
+                   and the job card simply opened with an empty description.
+                   The assessment-to-job-card prefill has therefore never
+                   actually worked; it only looked as though it had. */
+                SELECT part_category, part_name, `condition`, notes
                 FROM assessment_items
-                WHERE assessment_id = ? AND condition != 'good'
+                WHERE assessment_id = ? AND `condition` <> 'good'
                 ORDER BY part_category, part_name
             ");
             $issStmt->execute([$preAssessId]);
@@ -69,13 +111,41 @@ if ($preAssessId) {
                 $preDescription = $preAssessData['notes'];
             }
         }
-    } catch (\Throwable $_) {}
+    } catch (\Throwable $e) {
+        /* Logged, not silent. A bare catch here is what let a reserved-word
+           error hide for as long as this prefill has existed: the page kept
+           working, so nobody had a reason to look. Prefilling is still a
+           convenience and must not take the form down, but the reason it did
+           not happen now leaves a trace. */
+        error_log('jobs/add assessment prefill: ' . $e->getMessage());
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $carId    = (int)($_POST['car_id'] ?? 0);
     $mechId   = $_POST['mechanic_id'] ? (int)$_POST['mechanic_id'] : null;
-    $assessId = $_POST['assessment_id'] ? (int)$_POST['assessment_id'] : null;
+    $assessId = (int)($_POST['assessment_id'] ?? 0) ?: null;
+    // Where this job came from. Each is checked against its own table so a
+    // tampered-with form cannot leave the job pointing at a record that is not
+    // there — and so assessment_id keeps meaning car_assessments, which is the
+    // ambiguity includes/workflow.php exists to prevent.
+    $bookingId = (int)($_POST['booking_id'] ?? 0) ?: null;
+    if ($bookingId) {
+        $v = $db->prepare("SELECT id FROM service_bookings WHERE id = ?");
+        $v->execute([$bookingId]);
+        if (!$v->fetchColumn()) $bookingId = null;
+    }
+    $quickId = (int)($_POST['quick_assessment_id'] ?? 0) ?: null;
+    if ($quickId) {
+        $v = $db->prepare("SELECT id FROM quick_assessments WHERE id = ?");
+        $v->execute([$quickId]);
+        if (!$v->fetchColumn()) $quickId = null;
+    }
+    if ($assessId) {
+        $v = $db->prepare("SELECT id FROM car_assessments WHERE id = ?");
+        $v->execute([$assessId]);
+        if (!$v->fetchColumn()) $assessId = null;
+    }
     $start    = $_POST['start_date'] ?: null;
     $end      = $_POST['end_date'] ?: null;
     $status   = $_POST['status'] ?? 'pending';
@@ -88,8 +158,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         try {
             $jobNumber = nextNumber('workshop_jobs', 'job_number', getSetting('job_prefix','JOB'));
-            $db->prepare("INSERT INTO workshop_jobs (job_number,car_id,mechanic_id,assessment_id,start_date,end_date,status,priority,description,notes) VALUES (?,?,?,?,?,?,?,?,?,?)")
-               ->execute([$jobNumber,$carId,$mechId,$assessId,$start,$end,$status,$priority,$desc,$notes]);
+            $db->prepare("INSERT INTO workshop_jobs (job_number,car_id,booking_id,mechanic_id,assessment_id,quick_assessment_id,start_date,end_date,status,priority,description,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+               ->execute([$jobNumber,$carId,$bookingId,$mechId,$assessId,$quickId,$start,$end,$status,$priority,$desc,$notes]);
             $jobId = $db->lastInsertId();
             // Do NOT automatically set the car to 'in_workshop' here.
             // The car is only physically checked into the workshop via the
@@ -104,6 +174,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 include __DIR__ . '/../../includes/header.php';
 ?>
+
+<?php /* The workshop's nine-step rail: where this record is, and one
+         click to the step that comes next. */
+wfRail(wfStepOf('jobs'), wfContext([
+    'car_id'        => $preCarId,
+    'booking_id'    => $preBookingId,
+    'assessment_id' => $preAssessId,
+])); ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">Create Job Card</h5>
     <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
@@ -111,6 +189,10 @@ include __DIR__ . '/../../includes/header.php';
 <?php if (!empty($errors)): ?><div class="alert alert-danger"><ul class="mb-0"><?php foreach($errors as $err) echo "<li>".e($err)."</li>"; ?></ul></div><?php endif; ?>
 <div class="card"><div class="card-body">
     <form method="POST">
+    <?php /* Where this job came from, kept across a failed submit so the link
+             back to the booking and the assessment is not lost on a retry. */ ?>
+    <input type="hidden" name="booking_id" value="<?= (int)($_POST['booking_id'] ?? $preBookingId) ?>">
+    <input type="hidden" name="quick_assessment_id" value="<?= (int)($_POST['quick_assessment_id'] ?? $preQuickId) ?>">
         <div class="row g-3">
             <div class="col-md-5">
                 <label class="form-label">Vehicle <span class="text-danger">*</span></label>

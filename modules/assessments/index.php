@@ -10,7 +10,7 @@ $typeMeta = [
     'pre_delivery'   => ['Pre-Delivery',              'bg-success'],
     'client_service' => ['Client Service Assessment', 'bg-purple'],
     'yard'           => ['Showroom Assessment',        'bg-warning text-dark'],
-    'workshop'       => ['Workshop',                  'bg-secondary'],
+    'workshop'       => ['Mechanical Quality Check',  'bg-secondary'],
 ];
 
 // ── One kind at a time, when asked for ──────────────────────────────────────

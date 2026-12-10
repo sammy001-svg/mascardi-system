@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('invoices') || die('Access denied.');
 canWrite('invoices')  || die('Permission denied.');
@@ -195,6 +196,14 @@ $(function () {
 JS;
 include __DIR__ . '/../../includes/header.php';
 ?>
+
+<?php /* The workshop's nine-step rail: where this record is, and one
+         click to the step that comes next. */
+wfRail(wfStepOf('invoices'), wfContext([
+    'job_id'    => $preJobId,
+    'car_id'    => $preCarId,
+    'client_id' => $preClientId,
+])); ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>

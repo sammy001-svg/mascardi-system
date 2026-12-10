@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
 requireLogin();
 canAccess('assessments') || redirect(BASE_URL . '/index.php');
 
@@ -7,6 +8,7 @@ $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 
 $db = getDB();
+assessmentImagesEnsure($db);
 
 // ── Assessment + vehicle + mechanic ───────────────────────────────────────────
 $stmt = $db->prepare("
@@ -80,6 +82,7 @@ $fuelLabels = [
 $typeLabels = [
     'arrival'        => 'Vehicle Intake / Arrival',
     'pre_delivery'   => 'Pre-Delivery Inspection',
+    'workshop'       => 'Mechanical Quality Check',
     'client_service' => 'Client Service Assessment',
     'yard'           => 'Showroom Assessment',
 ];
@@ -614,6 +617,44 @@ include __DIR__ . '/../../includes/header.php';
         <?php endforeach; ?>
         <?php endforeach; ?>
     </div>
+    <?php endif; ?>
+
+    <?php /* ── Photographic record ──────────────────────────────────────────
+             On a printed assessment the photographs are the part a customer
+             argues with, so they belong above the signature rather than in an
+             appendix nobody staples on. Four to a row at print width, and the
+             block is kept off a page break so a caption never ends up on its
+             own sheet away from its picture. */ ?>
+    <?php $printPhotos = assessmentImages($db, $id); ?>
+    <?php if ($printPhotos): ?>
+    <div class="asm-section" style="margin-top:28px">
+        <span class="asm-section-title">Photographic Record</span>
+    </div>
+    <div class="asm-photos">
+        <?php foreach ($printPhotos as $pp): ?>
+        <figure class="asm-photo">
+            <img src="<?= e(thumbUrl('assessments', $pp['file_path'])) ?>"
+                 alt="<?= e($pp['caption'] ?: 'Assessment photograph') ?>">
+            <figcaption><?= e($pp['caption'] ?: '—') ?></figcaption>
+        </figure>
+        <?php endforeach; ?>
+    </div>
+    <style>
+    .asm-photos {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-bottom: 16px;
+        break-inside: avoid;
+    }
+    .asm-photo { margin: 0; border: 1px solid #e2e8f0; border-radius: 4px; overflow: hidden; break-inside: avoid; }
+    .asm-photo img { display: block; width: 100%; height: 86px; object-fit: cover; }
+    .asm-photo figcaption { padding: 4px 6px; font-size: 9px; color: #475569; border-top: 1px solid #e2e8f0; line-height: 1.35; }
+    @media print {
+        .asm-photos { grid-template-columns: repeat(4, 1fr); }
+        .asm-photo img { height: 80px; }
+    }
+    </style>
     <?php endif; ?>
 
     <!-- ── Sign-off ────────────────────────────────────────────────────────── -->

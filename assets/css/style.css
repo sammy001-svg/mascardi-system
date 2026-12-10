@@ -2480,3 +2480,141 @@ a, button, [role="button"], .nav-item, .btn, .topbar-icon-btn, .toggle-btn {
 .nav-item.active .nav-badge{ background:rgba(255,255,255,.22); color:#fff; }
 /* Collapsed to icons, the label is gone and a number beside nothing is noise. */
 .app-sidebar.collapsed .nav-item .nav-badge{ display:none; }
+
+/* ─────────────────────────────────────────────────────────
+   THE WORKFLOW RAIL  (includes/workflow.php → wfRail())
+   ─────────────────────────────────────────────────────────
+   The nine-step handrail that sits above a workflow record, so whoever has
+   the file in front of them can see which desk it is at and reach the next
+   one without going back to a menu.
+
+   It lives here rather than in workshop.css because workshop.css is only
+   linked when the workshop chrome is on (see includes/header.php), and the
+   rail appears on ordinary admin pages too — modules/clients, modules/jobs,
+   modules/invoices. Put in workshop.css it rendered as a bare numbered list
+   on every one of them. Built from the system's own tokens, so it follows
+   whichever theme is on without a second set of colours.
+   ───────────────────────────────────────────────────────── */
+.wf-rail {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin: 0 0 18px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    box-shadow: var(--sh-sm);
+}
+
+.wf-rail-steps {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    counter-reset: none;
+}
+
+/* The connector between steps. On the step itself rather than a separate
+   element so a wrapped row does not begin with a dangling line. */
+.wf-step { display: flex; align-items: center; }
+.wf-step + .wf-step::before {
+    content: '';
+    width: 14px;
+    height: 2px;
+    margin: 0 2px;
+    border-radius: 2px;
+    background: var(--border);
+    flex: 0 0 auto;
+}
+.wf-step.is-done + .wf-step::before,
+.wf-step.is-now  + .wf-step::before { background: color-mix(in srgb, var(--brand) 45%, var(--border)); }
+
+.wf-step-in {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 9px 4px 5px;
+    border-radius: 999px;
+    text-decoration: none;
+    color: var(--text-2);
+    white-space: nowrap;
+    transition: background .16s ease, color .16s ease;
+}
+a.wf-step-in:hover { background: var(--surface-alt); color: var(--text); }
+
+.wf-step-dot {
+    display: inline-grid;
+    place-items: center;
+    width: 22px; height: 22px;
+    flex: 0 0 22px;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    color: var(--text-3);
+}
+.wf-step-label { font-size: 12.5px; font-weight: 600; letter-spacing: -.01em; }
+
+/* Done — a filled green check. Reads as "this has happened", and the check
+   carries the meaning so it is not colour alone. */
+.wf-step.is-done .wf-step-dot {
+    background: #15803d; border-color: #15803d; color: #fff;
+}
+.wf-step.is-done .wf-step-label { color: var(--text-2); }
+
+/* Now — the only step in brand colour, so the eye lands on it first. */
+.wf-step.is-now  .wf-step-in  { background: var(--brand-soft); }
+.wf-step.is-now  .wf-step-dot { background: var(--brand); border-color: var(--brand); color: #fff; }
+.wf-step.is-now  .wf-step-label { color: var(--brand); font-weight: 700; }
+[data-theme="dark"] .wf-step.is-now .wf-step-label { color: #93b4fc; }
+
+/* Ahead — present but quiet. Still a link where the record can fill it in. */
+.wf-step.is-next .wf-step-label { color: var(--text-3); }
+.wf-step.is-next span.wf-step-in { opacity: .62; }
+
+/* The forward button. One obvious thing to do next. */
+.wf-rail-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--brand);
+    color: #fff !important;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: 0 1px 3px rgba(37,99,235,.35);
+    transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.wf-rail-next:hover {
+    background: var(--brand-dark);
+    color: #fff !important;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37,99,235,.4);
+}
+.wf-rail-next .wf-rail-arrow { font-size: 11px; opacity: .85; transition: transform .16s ease; }
+.wf-rail-next:hover .wf-rail-arrow { transform: translateX(2px); }
+
+/* Narrow screens: the labels are the first thing to go, numbers carry on. */
+@media (max-width: 900px) {
+    .wf-step:not(.is-now) .wf-step-label { display: none; }
+    .wf-step-in { padding: 4px 5px; }
+    .wf-step + .wf-step::before { width: 8px; }
+}
+@media (max-width: 560px) {
+    .wf-rail { gap: 10px; }
+    .wf-rail-next { width: 100%; justify-content: center; }
+}
+
+/* On paper the rail is navigation, and navigation does not print. */
+@media print { .wf-rail { display: none !important; } }

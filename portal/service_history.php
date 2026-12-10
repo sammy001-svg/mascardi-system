@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/portal_auth.php';
+require_once __DIR__ . '/../includes/workflow.php';
 $pageTitle = 'Service History';
 $db     = getDB();
+wfJobAssessmentMigrate($db);
 $client = portalClient();
 $cid    = $client['id'];
 
@@ -25,7 +27,7 @@ $bookings = $db->prepare("
     FROM service_bookings sb
     LEFT JOIN cars ca              ON ca.id = sb.car_id
     LEFT JOIN quick_assessments qa ON qa.service_booking_id = sb.id
-    LEFT JOIN workshop_jobs wj     ON wj.assessment_id = qa.id
+    LEFT JOIN workshop_jobs wj     ON wj.quick_assessment_id = qa.id
     LEFT JOIN invoices i           ON i.car_id = sb.car_id
                                    AND i.status != 'cancelled'
                                    AND DATE(i.created_at) BETWEEN DATE(sb.created_at)

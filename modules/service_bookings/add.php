@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 require_once __DIR__ . '/../../includes/notifications.php';
 require_once __DIR__ . '/../../includes/mailer.php';
 requireWrite('service_bookings');
@@ -83,6 +84,52 @@ $d = [
     'intake_location_id' => '',
     'return_location_id' => '',
 ];
+
+/* ── Arriving from a client, or from a vehicle ─────────────────────────────
+   Step 1 of the workshop's nine is the client and step 2 is this page, but
+   until now nothing joined them: a booking always started from an empty form,
+   so the clerk looking at Jane Mwangi's record had to go to Bookings, open
+   New, and find Jane again in a list of every client on the books.
+
+   Both ids are read from the database rather than trusted from the URL, and a
+   vehicle is only accepted together with its own client — otherwise a guessed
+   ?car_id= could attach one customer's car to another customer's booking. */
+$preClientId = (int)($_GET['client_id'] ?? 0);
+$preCarId    = (int)($_GET['car_id'] ?? 0);
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($preClientId || $preCarId)) {
+    // The vehicle first: it names its own owner, which is the safer direction.
+    if ($preCarId) {
+        try {
+            $cq = $db->prepare("SELECT id, client_id, make, model, registration_number
+                                  FROM cars WHERE id = ?");
+            $cq->execute([$preCarId]);
+            if ($cr = $cq->fetch(PDO::FETCH_ASSOC)) {
+                // A car_id that contradicts the client_id in the same link is
+                // not guesswork to resolve — the vehicle's own owner wins.
+                if (!$preClientId || !$cr['client_id'] || (int)$cr['client_id'] === $preClientId) {
+                    $d['car_id']           = $cr['id'];
+                    $d['car_make']         = $cr['make'] ?? '';
+                    $d['car_model']        = $cr['model'] ?? '';
+                    $d['car_registration'] = $cr['registration_number'] ?? '';
+                    if (!$preClientId && $cr['client_id']) $preClientId = (int)$cr['client_id'];
+                }
+            }
+        } catch (\Throwable $e) {}
+    }
+    if ($preClientId) {
+        try {
+            $clq = $db->prepare("SELECT id, name, email, phone FROM clients WHERE id = ?");
+            $clq->execute([$preClientId]);
+            if ($clr = $clq->fetch(PDO::FETCH_ASSOC)) {
+                $d['client_id']    = $clr['id'];
+                $d['client_name']  = $clr['name']  ?? '';
+                $d['client_email'] = $clr['email'] ?? '';
+                $d['client_phone'] = $clr['phone'] ?? '';
+            }
+        } catch (\Throwable $e) {}
+    }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($d as $k => $_) {
@@ -204,6 +251,25 @@ include __DIR__ . '/../../includes/header.php';
 }
 .service-card label:hover { border-color:#93c5fd; background:#f8fafc; }
 </style>
+
+<?php
+/* Step 2 of the workshop's nine. */
+wfRail(wfStepOf('service_bookings'), wfContext([
+    'client_id' => (int)($d['client_id'] ?: 0),
+    'car_id'    => (int)($d['car_id'] ?: 0),
+]));
+?>
+<?php if ($_SERVER['REQUEST_METHOD'] === 'GET' && $d['client_id']): ?>
+<div class="alert alert-info d-flex align-items-center gap-2 py-2 mb-3">
+    <i class="fa fa-user-check"></i>
+    <span>
+        Booking for
+        <a href="<?= BASE_URL ?>/modules/clients/view.php?id=<?= (int)$d['client_id'] ?>" class="fw-semibold"><?= e($d['client_name']) ?></a><?php if ($d['car_registration']): ?>
+        — <?= e(trim($d['car_make'] . ' ' . $d['car_model'])) ?> · <?= e($d['car_registration']) ?><?php endif; ?>.
+        Change either below if this is not right.
+    </span>
+</div>
+<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h5 class="mb-0"><i class="fa fa-calendar-plus me-2 text-primary"></i>New Service Booking</h5>

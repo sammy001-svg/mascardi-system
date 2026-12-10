@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 $id = (int)($_GET['id']??0); if(!$id) redirect(BASE_URL.'/modules/jobs/index.php');
 $db = getDB();
 $stmt = $db->prepare("SELECT j.*, c.chassis_number, c.make, c.model, c.year, c.color, c.status AS car_status, m.name AS mechanic_name, m.phone AS mechanic_phone FROM workshop_jobs j JOIN cars c ON c.id=j.car_id LEFT JOIN mechanics m ON m.id=j.mechanic_id WHERE j.id=?");
@@ -53,6 +54,16 @@ $partsReqs    = $db->prepare("SELECT pr.*, m.name AS mechanic_name FROM parts_re
 $pageTitle = $job['job_number'];
 include __DIR__ . '/../../includes/header.php';
 ?>
+
+<?php /* The workshop's nine-step rail: where this record is, and one
+         click to the step that comes next. */
+wfRail(wfStepOf('jobs'), wfContext([
+    'job_id'        => $id,
+    'car_id'        => (int)($job['car_id'] ?? 0),
+    'booking_id'    => (int)($job['booking_id'] ?? 0),
+    'assessment_id' => (int)($job['assessment_id'] ?? 0),
+    'client_id'     => (int)($job['client_id'] ?? 0),
+])); ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">Job Card: <strong><?= e($job['job_number']) ?></strong></h5>
     <div class="d-flex gap-2">

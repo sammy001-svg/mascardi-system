@@ -1,17 +1,27 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/_schema.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 
 $pageTitle = 'New Assessment';
 $db   = getDB();
 assessmentTypesEnsure($db);
+assessmentBookingEnsure($db);
+assessmentImagesEnsure($db);
 $user = authUser();
 $role = $user['role'];
 $linkedId = (int)($user['linked_id'] ?? 0);
 
 // ── Allowed types and car scope per role ────────────────────────────────────
-$allowedTypes = ['arrival', 'pre_delivery', 'client_service', 'yard'];
+/* The four checks the workshop actually carries out, plus the two the yard
+   does. 'workshop' — the Mechanical Quality Check the floor calls MQC — was
+   missing: the sidebar has offered an MQC filter since the workshop menu was
+   built, and the column has held the value since phase 4, but neither form
+   would accept it, so the one assessment type the workshop itself performs
+   could be searched for and never recorded. Anything submitted as 'workshop'
+   was silently rewritten to 'arrival'. */
+$allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'yard'];
 $defaultType  = 'arrival';
 $cars = $db->query("SELECT id, chassis_number, make, model, year, car_type, owner_name FROM cars WHERE status NOT IN ('delivered') ORDER BY make, model")->fetchAll();
 
@@ -28,9 +38,45 @@ foreach ($partsList as $category => $parts) {
 $preCarId = (int)($_GET['car_id'] ?? 0);
 $errors   = [];
 
+/* ── Arriving from a service booking ──────────────────────────────────────────
+   Step 2 of the nine hands over to step 3 here. The booking page used to offer
+   only "Create Job Card", which skipped the inspection entirely — the vehicle
+   went on the ramp before anyone had recorded what was wrong with it, and the
+   job card had nothing to describe.
+
+   The vehicle is taken from the booking's own row rather than from the URL, so
+   the assessment cannot be attached to a car the booking is not for. */
+$preBookingId = (int)($_GET['booking_id'] ?? 0);
+$preBooking   = null;
+if ($preBookingId) {
+    try {
+        $bq = $db->prepare("SELECT id, booking_number, car_id, client_name,
+                                   service_type, description, preferred_date
+                              FROM service_bookings WHERE id = ?");
+        $bq->execute([$preBookingId]);
+        $preBooking = $bq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { $preBooking = null; }
+
+    if (!$preBooking) {
+        $preBookingId = 0;
+    } elseif ($preBooking['car_id']) {
+        // The booking names the vehicle; a contradicting ?car_id= does not win.
+        $preCarId = (int)$preBooking['car_id'];
+    }
+}
+
 // ── POST handler ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $carId    = (int)($_POST['car_id'] ?? 0);
+    // The booking that sent the vehicle in, carried as a hidden field so it
+    // survives a validation bounce. Checked against the table: a booking id
+    // that is not there is stored as nothing rather than as a dangling link.
+    $bookingId = (int)($_POST['booking_id'] ?? 0) ?: null;
+    if ($bookingId) {
+        $bv = $db->prepare("SELECT id FROM service_bookings WHERE id = ?");
+        $bv->execute([$bookingId]);
+        if (!$bv->fetchColumn()) $bookingId = null;
+    }
     $date     = $_POST['assessment_date'] ?? '';
     $type     = $_POST['assessment_type'] ?? $defaultType;
     $status   = $_POST['overall_status'] ?? 'fair';
@@ -51,8 +97,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         $db->beginTransaction();
         try {
-            $db->prepare("INSERT INTO car_assessments (car_id, mechanic_id, assessment_date, assessment_type, overall_status, mileage, fuel_level, notes) VALUES (?,?,?,?,?,?,?,?)")
-               ->execute([$carId, $mechId, $date, $type, $status, $mileage, $fuel, $notes]);
+            $db->prepare("INSERT INTO car_assessments (car_id, booking_id, mechanic_id, assessment_date, assessment_type, overall_status, mileage, fuel_level, notes) VALUES (?,?,?,?,?,?,?,?,?)")
+               ->execute([$carId, $bookingId, $mechId, $date, $type, $status, $mileage, $fuel, $notes]);
             $assessmentId = (int)$db->lastInsertId();
 
             // Save part-level checklist
@@ -78,8 +124,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $db->commit();
+
+            /* The photographs, after the commit rather than inside it. Writing
+               files is not transactional — a rolled-back transaction would
+               leave the images on disk anyway — and a photograph that will not
+               store must not throw away an assessment somebody has just spent
+               ten minutes filling in. Anything that fails is reported on the
+               next page instead. */
+            $photoProblems = [];
+            if (!empty($_FILES['photos']['name'])) {
+                $photoProblems = assessmentImagesSave(
+                    $db, $assessmentId, $_FILES['photos'],
+                    $_POST['photo_caption'] ?? [], $_POST['photo_source'] ?? [],
+                    (int)($user['id'] ?? 0) ?: null
+                );
+            }
+
             logActivity('create', 'assessments', $assessmentId, "New {$type} assessment for car #{$carId} — status: {$status}");
-            setFlash('success', 'Assessment saved successfully.');
+            if ($photoProblems) {
+                setFlash('warning', 'Assessment saved, but some photographs did not attach: '
+                                    . implode('; ', array_slice($photoProblems, 0, 3)));
+            } else {
+                setFlash('success', 'Assessment saved successfully.');
+            }
             redirect(BASE_URL . '/modules/assessments/view.php?id=' . $assessmentId);
         } catch (\Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
@@ -104,12 +171,39 @@ $postGeneralNotes = $_POST['notes']          ?? '';
 $typesMeta = [
     'arrival'        => ['Vehicle Intake Protocol',   'fa-anchor',          '#0284c7'],
     'pre_delivery'   => ['Pre-Delivery',              'fa-flag-checkered',  '#16a34a'],
+    /* MQC on the floor; the column has always called it 'workshop'. Teal so it
+       is not mistaken for intake blue or pre-delivery green at a glance. */
+    'workshop'       => ['Mechanical Quality Check', 'fa-screwdriver-wrench', '#0f766e'],
     'client_service' => ['Client Service Assessment', 'fa-user-check',      '#7c3aed'],
     'yard'           => ['Showroom Assessment',        'fa-warehouse',       '#d97706'],
 ];
 
 include __DIR__ . '/../../includes/header.php';
 ?>
+
+<?php
+/* Step 3 of the workshop's nine. */
+wfRail(wfStepOf('assessments'), wfContext([
+    'car_id'     => $preCarId,
+    'booking_id' => $preBookingId,
+]));
+?>
+
+<?php if ($preBooking): ?>
+<div class="alert alert-info d-flex align-items-start gap-2 py-2 mb-3">
+    <i class="fa fa-calendar-check mt-1"></i>
+    <div>
+        Assessing the vehicle from service booking
+        <a href="<?= BASE_URL ?>/modules/service_bookings/view.php?id=<?= (int)$preBooking['id'] ?>" class="fw-semibold"><?= e($preBooking['booking_number']) ?></a><?php if ($preBooking['client_name']): ?>
+        for <?= e($preBooking['client_name']) ?><?php endif; ?>.
+        <?php if (!empty($preBooking['service_type'])): ?>
+        <div class="small text-muted mt-1">
+            Booked for: <?= e($preBooking['service_type']) ?><?php if (!empty($preBooking['description'])): ?> — <?= e($preBooking['description']) ?><?php endif; ?>
+        </div>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0"><i class="fa fa-clipboard-check me-2 text-primary"></i>New Assessment</h5>
@@ -125,7 +219,9 @@ include __DIR__ . '/../../includes/header.php';
 
 <?php if(true): ?>
 
-<form method="POST" id="assessmentForm">
+<form method="POST" id="assessmentForm" enctype="multipart/form-data">
+<?php /* Keeps the booking this assessment belongs to across a failed submit. */ ?>
+<input type="hidden" name="booking_id" value="<?= (int)($_POST['booking_id'] ?? $preBookingId) ?>">
 
 <!-- ── Vehicle & Assessment Details ─────────────────────────────────────── -->
 <div class="card mb-4">
@@ -293,6 +389,10 @@ foreach ($partsList as $category => $parts):
 <?php endforeach; ?>
 
 <div style="height:80px"></div>
+
+<?php /* Photographs of the vehicle as found. Nothing is attached yet, so the
+         panel opens with an empty queue. */ ?>
+<?php $existing = []; include __DIR__ . '/_photos.php'; ?>
 
 <div class="assess-footer no-print">
     <div class="d-flex align-items-center gap-4">

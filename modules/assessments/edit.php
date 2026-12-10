@@ -9,6 +9,8 @@ $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 $db   = getDB();
 assessmentTypesEnsure($db);
+assessmentBookingEnsure($db);
+assessmentImagesEnsure($db);
 $user = authUser();
 
 $assessment = $db->prepare("SELECT ca.*, c.make, c.model, c.year, c.chassis_number FROM car_assessments ca JOIN cars c ON c.id=ca.car_id WHERE ca.id=?");
@@ -28,10 +30,18 @@ $cars      = $db->query("SELECT id, chassis_number, make, model, year, car_type,
 $mechanics = $db->query("SELECT id, name FROM mechanics WHERE status='active' ORDER BY name")->fetchAll();
 $partsList = getPartsList();
 
-$allowedTypes = ['arrival', 'pre_delivery', 'client_service', 'yard'];
+/* The four checks the workshop actually carries out, plus the two the yard
+   does. 'workshop' — the Mechanical Quality Check the floor calls MQC — was
+   missing: the sidebar has offered an MQC filter since the workshop menu was
+   built, and the column has held the value since phase 4, but neither form
+   would accept it, so the one assessment type the workshop itself performs
+   could be searched for and never recorded. Anything submitted as 'workshop'
+   was silently rewritten to 'arrival'. */
+$allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'yard'];
 $typesMeta    = [
     'arrival'        => ['Vehicle Intake Protocol',   'fa-anchor',         '#0284c7'],
     'pre_delivery'   => ['Pre-Delivery',              'fa-flag-checkered', '#16a34a'],
+    'workshop'       => ['Mechanical Quality Check', 'fa-screwdriver-wrench', '#0f766e'],
     'client_service' => ['Client Service Assessment', 'fa-user-check',     '#7c3aed'],
     'yard'           => ['Showroom Assessment',       'fa-warehouse',      '#d97706'],
 ];
@@ -104,8 +114,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $db->commit();
+
+            /* Photographs, after the commit — see the same note in add.php.
+               Removals are deliberate: a record of a vehicle's condition is
+               evidence, so a photograph only goes when somebody ticks it and
+               saves, and the row and the file go together. */
+            $photoProblems = [];
+            $removeIds = array_values(array_filter(array_map('intval', (array)($_POST['photo_remove'] ?? []))));
+            if ($removeIds) {
+                try {
+                    $in = implode(',', array_fill(0, count($removeIds), '?'));
+                    // Scoped to this assessment, so a forged id cannot delete
+                    // another assessment's evidence.
+                    $sel = $db->prepare("SELECT id, file_path FROM assessment_images
+                                          WHERE assessment_id = ? AND id IN ($in)");
+                    $sel->execute(array_merge([$id], $removeIds));
+                    $gone = $sel->fetchAll(PDO::FETCH_ASSOC);
+
+                    if ($gone) {
+                        $del = $db->prepare("DELETE FROM assessment_images WHERE assessment_id = ? AND id = ?");
+                        foreach ($gone as $g) {
+                            $del->execute([$id, $g['id']]);
+                            // The master and every derivative size built from it.
+                            $base = BASE_PATH . '/uploads/assessments/';
+                            @unlink($base . $g['file_path']);
+                            @unlink($base . 'thumbs/' . $g['file_path']);
+                            foreach (['w480', 'w960', 'w1440'] as $w) {
+                                @unlink($base . $w . '/' . $g['file_path']);
+                                @unlink($base . $w . '/' . pathinfo($g['file_path'], PATHINFO_FILENAME) . '.webp');
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    $photoProblems[] = 'Some photographs could not be removed: ' . $e->getMessage();
+                }
+            }
+            if (!empty($_FILES['photos']['name'])) {
+                $photoProblems = array_merge($photoProblems, assessmentImagesSave(
+                    $db, $id, $_FILES['photos'],
+                    $_POST['photo_caption'] ?? [], $_POST['photo_source'] ?? [],
+                    (int)($user['id'] ?? 0) ?: null
+                ));
+            }
+
             logActivity('update', 'assessments', $id, "Updated assessment for {$assessment['make']} {$assessment['model']}");
-            setFlash('success', 'Assessment updated successfully.');
+            if ($photoProblems) {
+                setFlash('warning', 'Assessment updated, but: ' . implode('; ', array_slice($photoProblems, 0, 3)));
+            } else {
+                setFlash('success', 'Assessment updated successfully.');
+            }
             redirect(BASE_URL . '/modules/assessments/view.php?id=' . $id);
         } catch (\Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
@@ -168,7 +225,7 @@ include __DIR__ . '/../../includes/header.php';
 </div>
 <?php endif; ?>
 
-<form method="POST" id="assessmentForm">
+<form method="POST" id="assessmentForm" enctype="multipart/form-data">
 
 <!-- Vehicle & Assessment Details -->
 <div class="card mb-4">
@@ -338,6 +395,9 @@ foreach ($partsList as $category => $parts):
 <?php endforeach; ?>
 
 <div style="height:80px"></div>
+
+<?php /* Photographs already on this assessment, plus a way to add more. */ ?>
+<?php $existing = assessmentImages($db, $id); include __DIR__ . '/_photos.php'; ?>
 
 <div class="assess-footer no-print">
     <div class="d-flex align-items-center gap-4">

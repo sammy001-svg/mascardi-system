@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('quotations') || die('Access denied.');
 canWrite('quotations') || die('Permission denied.');
@@ -13,7 +14,27 @@ $preBookingId = (int)($_GET['booking_id'] ?? 0);
 $preClientId = ((int)($_GET['client_id'] ?? 0)) ?: null;
 
 if ($preBookingId) {
-    $sbCheck = $db->prepare("SELECT car_id, client_id, job_id FROM service_bookings WHERE id = ?");
+    // `service_bookings` has no job_id column and never has had one — this
+    // query used to select it, so the "Create Quotation" button on a service
+    // booking raised SQLSTATE[42S22] and the page died before it drew. The job
+    // is reached the way the booking page itself reaches it: through the quick
+    // assessment raised against the booking.
+    //
+    // MAX() over an unaggregated select would pick an arbitrary job when a
+    // booking has produced more than one. The newest is the one being worked
+    // on, so order and take one.
+    wfJobAssessmentMigrate($db);
+    $sbCheck = $db->prepare("
+        SELECT sb.car_id, sb.client_id,
+               (SELECT wj.id
+                  FROM quick_assessments qa
+                  JOIN workshop_jobs wj ON wj.quick_assessment_id = qa.id
+                 WHERE qa.service_booking_id = sb.id
+              ORDER BY wj.id DESC
+                 LIMIT 1) AS job_id
+          FROM service_bookings sb
+         WHERE sb.id = ?
+    ");
     $sbCheck->execute([$preBookingId]);
     $sbRow = $sbCheck->fetch();
     if ($sbRow) {
@@ -201,7 +222,7 @@ $serviceBookings = $db->query("
     LEFT JOIN clients cl ON cl.id = sb.client_id
     LEFT JOIN cars ca ON ca.id = sb.car_id
     LEFT JOIN quick_assessments qa ON qa.service_booking_id = sb.id
-    LEFT JOIN workshop_jobs wj ON wj.assessment_id = qa.id
+    LEFT JOIN workshop_jobs wj ON wj.quick_assessment_id = qa.id
     ORDER BY sb.booking_number DESC
 ")->fetchAll();
 
@@ -299,6 +320,16 @@ $vatRate = getSetting('vat_rate','16');
 include __DIR__ . '/../../includes/header.php';
 $extraJs = null; // all quotation JS runs in the post-footer script below
 ?>
+<?php /* The workshop's nine-step rail. Step 6 — the step the floor asked to be
+         reachable before invoicing, so a client can be quoted before being
+         billed rather than after. */
+wfRail(wfStepOf('quotations'), wfContext([
+    'job_id'           => $preJobId,
+    'car_id'           => $preCarId,
+    'client_id'        => (int)($preClientId ?? 0),
+    'booking_id'       => $preBookingId,
+    'parts_request_id' => $fromQrId,
+])); ?>
 <!-- Page Header -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>

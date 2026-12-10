@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../../includes/mailer.php';
 requireLogin();
@@ -138,6 +139,9 @@ $canSeeProfit    = hasRole(['admin','super_admin','general_manager','sales_manag
 $pageTitle = $client['name'];
 include __DIR__ . '/../../includes/header.php';
 ?>
+<?php /* Step 1 of the workshop's nine. From here the rail's forward button is
+         the service booking, which is how a client becomes a job. */
+wfRail(wfStepOf('clients'), wfContext(['client_id' => $id])); ?>
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h5 class="mb-1">
@@ -162,6 +166,15 @@ include __DIR__ . '/../../includes/header.php';
             <i class="fa fa-file-lines me-1"></i>Statement
         </a>
         <?php if (canEditDelete()): ?>
+        <?php /* Step 1 → step 2. The client is the start of the workshop's chain
+                 and this is the door out of it; without the button the clerk had
+                 to go to Bookings and find this client again by name. */ ?>
+        <?php if (canWrite('service_bookings')): ?>
+        <a href="<?= BASE_URL ?>/modules/service_bookings/add.php?client_id=<?= $id ?>"
+           class="btn btn-sm btn-primary">
+            <i class="fa fa-calendar-plus me-1"></i>Book Service
+        </a>
+        <?php endif; ?>
         <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
         <?php endif; ?>
         <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
@@ -414,7 +427,17 @@ include __DIR__ . '/../../includes/header.php';
                 <td><code><?= e($car['chassis_number']) ?></code></td>
                 <td><?= e($car['registration_number'] ?? '—') ?></td>
                 <td><?= statusBadge($car['status']) ?></td>
-                <td><a href="<?= BASE_URL ?>/modules/cars/view.php?id=<?= $car['id'] ?>" class="btn btn-xs btn-outline-primary"><i class="fa fa-eye"></i></a></td>
+                <td class="text-nowrap">
+                    <a href="<?= BASE_URL ?>/modules/cars/view.php?id=<?= $car['id'] ?>" class="btn btn-xs btn-outline-primary" title="View vehicle"><i class="fa fa-eye"></i></a>
+                    <?php /* Booking a named vehicle in, rather than the client and
+                             then picking the car again on the next screen. */ ?>
+                    <?php if (canWrite('service_bookings')): ?>
+                    <a href="<?= BASE_URL ?>/modules/service_bookings/add.php?client_id=<?= $id ?>&amp;car_id=<?= (int)$car['id'] ?>"
+                       class="btn btn-xs btn-outline-success" title="Book this vehicle in for service">
+                        <i class="fa fa-calendar-plus"></i>
+                    </a>
+                    <?php endif; ?>
+                </td>
             </tr>
             <?php endforeach; ?>
             </tbody>

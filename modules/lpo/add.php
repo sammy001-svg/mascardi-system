@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canWrite('lpo') || die('Permission denied.');
 $pageTitle = 'Create LPO';
@@ -17,6 +18,27 @@ $inventory     = $db->query("SELECT id, part_number, part_name, unit, unit_price
 $fromQrId = (int)($_GET['from_qr'] ?? 0);
 $fromQr   = null;
 $preItems = [];
+
+/* ── Several suppliers from one parts request ──────────────────────────────
+   One list of parts needed rarely comes from one supplier: the filters come
+   from one, the brake pads from another, the trim from a third. The workshop's
+   own note for this step reads "generate different LPO's to different
+   suppliers from one part needed", and until now the page could not do it —
+   ?from_qr= loaded every line of the request into a single order, with no way
+   to say which lines this supplier is being asked for, and no sign that a
+   previous order had already covered some of them.
+
+   Two things make the fan-out work:
+     - a supplier can be named in the link, so "Raise LPO → Supplier B" opens
+       the form already pointed at them;
+     - the lines already on an LPO for this request are counted, so the form
+       opens with those unticked and says which order took them.
+   Nothing is hidden: an already-ordered line is still listed and can be
+   re-ticked, because a part does sometimes have to be ordered twice. */
+$preSupplierId = (int)($_GET['supplier_id'] ?? 0);
+$preJobId      = (int)($_GET['job_id'] ?? 0);
+$qrSiblings    = [];     // LPOs already raised from this parts request
+$qrOrderedQty  = [];     // lower-cased part name => quantity already ordered
 
 if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
@@ -51,13 +73,73 @@ if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
         if (empty($preItems)) {
             $preItems[] = ['desc' => '', 'inv_id' => '', 'qty' => 1, 'unit' => 'piece', 'price' => 0];
         }
+
+        // Orders already raised against this request, and what they took.
+        try {
+            $sib = $db->prepare("
+                SELECT l.id, l.lpo_number, l.status, l.total,
+                       s.name AS supplier_name,
+                       (SELECT COUNT(*) FROM lpo_items li WHERE li.lpo_id = l.id) AS line_count
+                  FROM lpo l
+             LEFT JOIN suppliers s ON s.id = l.supplier_id
+                 WHERE l.parts_request_id = ?
+              ORDER BY l.id DESC
+            ");
+            $sib->execute([$fromQrId]);
+            $qrSiblings = $sib->fetchAll(PDO::FETCH_ASSOC);
+
+            // Matched on description because an LPO line need not come from
+            // inventory — a supplier's own part name is often all there is.
+            $ord = $db->prepare("
+                SELECT LOWER(TRIM(li.description)) AS k, SUM(li.quantity) AS q
+                  FROM lpo_items li
+                  JOIN lpo l ON l.id = li.lpo_id
+                 WHERE l.parts_request_id = ?
+                   AND l.status <> 'cancelled'
+              GROUP BY LOWER(TRIM(li.description))
+            ");
+            $ord->execute([$fromQrId]);
+            foreach ($ord->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $qrOrderedQty[$r['k']] = (float)$r['q'];
+            }
+        } catch (\Throwable $e) { $qrSiblings = []; $qrOrderedQty = []; }
+
+        // Mark each prefilled line with how much of it is already on an order.
+        foreach ($preItems as $i => $it) {
+            $k = strtolower(trim((string)$it['desc']));
+            $already = $k === '' ? 0.0 : (float)($qrOrderedQty[$k] ?? 0);
+            $preItems[$i]['ordered'] = $already;
+            // Outstanding, never negative — a line ordered twice over is done,
+            // not owed back.
+            $preItems[$i]['outstanding'] = max(0.0, (float)$it['qty'] - $already);
+        }
     }
+}
+
+/* A job card can also start an LPO directly — its "New LPO" button has always
+   passed ?job_id= and this page has never read it, so the order lost the link
+   to the work it was for. */
+$preJob = null;
+if ($preJobId) {
+    try {
+        $jq = $db->prepare("SELECT id, job_number, car_id FROM workshop_jobs WHERE id = ?");
+        $jq->execute([$preJobId]);
+        $preJob = $jq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { $preJob = null; }
+    if (!$preJob) $preJobId = 0;
 }
 $usePreFill = !empty($preItems) && !isset($_POST['item_desc']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $suppId = (int)($_POST['supplier_id'] ?? 0);
-    $prId   = $_POST['parts_request_id'] ? (int)$_POST['parts_request_id'] : null;
+    $prId   = (int)($_POST['parts_request_id'] ?? 0) ?: null;
+    // The job this order is for, when the order started from a job card.
+    $jobId  = (int)($_POST['job_id'] ?? 0) ?: null;
+    if ($jobId) {
+        $jv = $db->prepare("SELECT id FROM workshop_jobs WHERE id = ?");
+        $jv->execute([$jobId]);
+        if (!$jv->fetchColumn()) $jobId = null;
+    }
     $date     = $_POST['date'] ?? date('Y-m-d');
     $expDel   = $_POST['expected_delivery'] ?: null;
     $taxRate  = (float)($_POST['tax_rate'] ?? 16);
@@ -83,8 +165,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $total  = $subtotal + $taxAmt;
 
             $lpoNum = nextNumber('lpo','lpo_number', getSetting('lpo_prefix','LPO'));
-            $db->prepare("INSERT INTO lpo (lpo_number,supplier_id,parts_request_id,date,expected_delivery,tax_rate,subtotal,tax_amount,total,delivery_address,notes,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
-               ->execute([$lpoNum,$suppId,$prId,$date,$expDel,$taxRate,$subtotal,$taxAmt,$total,$delAddr,$notes,$approvedBy]);
+            $db->prepare("INSERT INTO lpo (lpo_number,supplier_id,parts_request_id,job_id,date,expected_delivery,tax_rate,subtotal,tax_amount,total,delivery_address,notes,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+               ->execute([$lpoNum,$suppId,$prId,$jobId,$date,$expDel,$taxRate,$subtotal,$taxAmt,$total,$delAddr,$notes,$approvedBy]);
             $lpoId = $db->lastInsertId();
 
             $iStmt = $db->prepare("INSERT INTO lpo_items (lpo_id,inventory_id,description,quantity,unit,unit_price,total) VALUES (?,?,?,?,?,?,?)");
@@ -105,6 +187,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $vatRate = getSetting('vat_rate','16');
 include __DIR__ . '/../../includes/header.php';
 ?>
+<?php
+/* Step 7 of the workshop's nine. */
+wfRail(wfStepOf('lpo'), wfContext([
+    'parts_request_id' => $fromQrId,
+    'job_id'           => $preJobId,
+    'car_id'           => (int)($preJob['car_id'] ?? 0),
+    'supplier_id'      => $preSupplierId,
+]));
+?>
+
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <nav aria-label="breadcrumb" class="mb-1">
@@ -157,6 +249,45 @@ include __DIR__ . '/../../includes/header.php';
 <?php endif; ?>
 
 <form method="POST">
+<?php /* Keeps the job this order was raised for across a failed submit. */ ?>
+<input type="hidden" name="job_id" value="<?= (int)($_POST['job_id'] ?? $preJobId) ?>">
+<?php if ($preJob): ?>
+<div class="alert alert-info d-flex align-items-center gap-2 py-2 mb-3">
+    <i class="fa fa-screwdriver-wrench"></i>
+    <span>Ordering for job card
+        <a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$preJob['id'] ?>" class="fw-semibold"><?= e($preJob['job_number']) ?></a>.
+    </span>
+</div>
+<?php endif; ?>
+<?php if ($qrSiblings): ?>
+<?php /* What this request has already been ordered against, so a second
+          supplier's order is raised knowing what the first one took. */ ?>
+<div class="card mb-3 border-warning border-opacity-50">
+    <div class="card-header bg-warning bg-opacity-10 fw-semibold py-2" style="font-size:13px">
+        <i class="fa fa-layer-group me-2 text-warning"></i>
+        Orders already raised from this quote request
+        <span class="badge bg-warning text-dark ms-1"><?= count($qrSiblings) ?></span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm mb-0 align-middle" style="font-size:12.5px">
+            <thead class="table-light">
+                <tr><th>LPO</th><th>Supplier</th><th class="text-center">Lines</th><th class="text-end">Total</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+            <?php foreach ($qrSiblings as $sb): ?>
+                <tr>
+                    <td><a href="<?= BASE_URL ?>/modules/lpo/view.php?id=<?= (int)$sb['id'] ?>" class="fw-semibold"><?= e($sb['lpo_number']) ?></a></td>
+                    <td><?= e($sb['supplier_name'] ?: '—') ?></td>
+                    <td class="text-center"><?= (int)$sb['line_count'] ?></td>
+                    <td class="text-end"><?= number_format((float)$sb['total'], 2) ?></td>
+                    <td><span class="badge bg-secondary bg-opacity-75"><?= e(ucfirst($sb['status'])) ?></span></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php endif; ?>
 <div class="row g-4">
     <div class="col-lg-8">
         <div class="card">
@@ -175,12 +306,42 @@ include __DIR__ . '/../../includes/header.php';
                                 $pre    = $usePreFill ? ($preItems[$i] ?? []) : [];
                                 $pDesc  = $_POST['item_desc'][$i]   ?? $pre['desc']   ?? '';
                                 $pInvId = $_POST['item_inv_id'][$i] ?? $pre['inv_id'] ?? '';
-                                $pQty   = $_POST['item_qty'][$i]    ?? $pre['qty']    ?? 1;
+                                $pOrd   = (float)($pre['ordered'] ?? 0);
+                                $pAsked = (float)($pre['qty'] ?? 0);
+                                /* Opens at what this request still has outstanding, so a
+                                   second supplier's order does not arrive pre-filled with
+                                   parts the first supplier is already bringing.
+
+                                   A line another order has taken in full opens EMPTY, not
+                                   at its original quantity: filling it back in would make
+                                   double-ordering the default and the warning beside it a
+                                   formality. Blank means somebody has to type the figure,
+                                   which is the deliberate act that re-ordering should be. */
+                                if (isset($_POST['item_qty'][$i])) {
+                                    $pQty = $_POST['item_qty'][$i];
+                                } elseif (isset($pre['outstanding'])) {
+                                    $pQty = $pre['outstanding'] > 0 ? $pre['outstanding'] : '';
+                                } else {
+                                    $pQty = $pre['qty'] ?? 1;
+                                }
                                 $pUnit  = $_POST['item_unit'][$i]   ?? $pre['unit']   ?? 'piece';
                                 $pPrice = $_POST['item_price'][$i]  ?? $pre['price']  ?? 0;
                             ?>
-                            <tr class="line-item-row">
-                                <td><input type="text" name="item_desc[]" class="form-control form-control-sm item-desc" value="<?= e($pDesc) ?>" placeholder="Item description..." required></td>
+                            <tr class="line-item-row<?= $pOrd > 0 ? ' table-warning' : '' ?>">
+                                <td>
+                                    <input type="text" name="item_desc[]" class="form-control form-control-sm item-desc" value="<?= e($pDesc) ?>" placeholder="Item description..." required>
+                                    <?php if ($pOrd > 0): ?>
+                                    <div class="form-text text-warning-emphasis" style="font-size:11px">
+                                        <i class="fa fa-triangle-exclamation me-1"></i>
+                                        <?= rtrim(rtrim(number_format($pOrd, 2, '.', ''), '0'), '.') ?>
+                                        of <?= rtrim(rtrim(number_format($pAsked, 2, '.', ''), '0'), '.') ?>
+                                        already on another order for this request<?php
+                                        if ($pOrd >= $pAsked && $pAsked > 0) {
+                                            echo ' — nothing outstanding, so the quantity is blank';
+                                        } ?>
+                                    </div>
+                                    <?php endif; ?>
+                                </td>
                                 <td>
                                     <select name="item_inv_id[]" class="form-select form-select-sm select2 inventory-select" style="min-width:150px">
                                         <option value="">Not in stock</option>
@@ -218,7 +379,7 @@ include __DIR__ . '/../../includes/header.php';
                 <div class="col-12"><label class="form-label">Supplier <span class="text-danger">*</span></label>
                     <select name="supplier_id" class="form-select select2" required>
                         <option value="">Select supplier...</option>
-                        <?php foreach($suppliers as $s): ?><option value="<?= $s['id'] ?>" <?= ($_POST['supplier_id']??'')==$s['id']?'selected':'' ?>><?= e($s['name']) ?></option><?php endforeach; ?>
+                        <?php foreach($suppliers as $s): ?><option value="<?= $s['id'] ?>" <?= (int)($_POST['supplier_id'] ?? $preSupplierId)===(int)$s['id']?'selected':'' ?>><?= e($s['name']) ?></option><?php endforeach; ?>
                     </select>
                 </div>
                 <div class="col-12"><label class="form-label">Linked Quote Request</label>

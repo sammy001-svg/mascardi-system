@@ -45,3 +45,182 @@ function assessmentTypesEnsure(PDO $db): void
         // kinds the column already holds, which is better than a blank page.
     }
 }
+
+/**
+ * Lets an assessment remember the service booking it was raised from.
+ *
+ * Step 2 of the workshop's nine is the service booking and step 3 is the
+ * assessment, but `car_assessments` had nowhere to record which booking sent
+ * the vehicle in. Without it the chain could only ever run forwards: a booking
+ * could offer a link to a new assessment, but the assessment could not say
+ * where it came from, and the booking could not show what the inspection
+ * found. One nullable column carries both directions.
+ *
+ * Guarded and additive, like assessmentTypesEnsure() above — a database user
+ * without ALTER rights must not take the assessment forms down over it.
+ */
+function assessmentBookingEnsure(PDO $db): void
+{
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    try {
+        $col = $db->query("SHOW COLUMNS FROM car_assessments LIKE 'booking_id'")
+                  ->fetch(PDO::FETCH_ASSOC);
+        if ($col) return;
+        $db->exec("ALTER TABLE car_assessments ADD COLUMN booking_id INT NULL AFTER car_id");
+        try { $db->exec("CREATE INDEX idx_ca_booking ON car_assessments (booking_id)"); }
+        catch (\Throwable $_e) {}
+    } catch (\Throwable $e) {
+        error_log('assessmentBookingEnsure: ' . $e->getMessage());
+    }
+}
+
+/**
+ * The table that holds photographs taken during an assessment.
+ *
+ * An assessment is a statement about the condition of somebody else's vehicle,
+ * and until now it was words only: "front bumper — minor damage" with nothing
+ * to show what that meant. When the customer disagrees weeks later there is
+ * nothing to point at. Photographs taken at the moment of inspection are the
+ * evidence, which is why the workshop asked for them to be uploaded *and*
+ * takeable on the spot with the device's own camera.
+ *
+ * Deliberately shaped like `car_images`, which the vehicle photographs already
+ * use: same column names, same uploads/ layout, same derivative sizes. That
+ * means includes/images.php works on these unchanged and there is one image
+ * pipeline in the system rather than two.
+ *
+ * `item_id` is nullable and points at an assessment_items row, so a photograph
+ * can be attached to the specific part it is evidence for rather than to the
+ * assessment at large.
+ */
+function assessmentImagesEnsure(PDO $db): void
+{
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    try {
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS assessment_images (
+                id            INT AUTO_INCREMENT PRIMARY KEY,
+                assessment_id INT NOT NULL,
+                item_id       INT NULL,
+                file_path     VARCHAR(255) NOT NULL,
+                caption       VARCHAR(255) NULL,
+                source        ENUM('upload','camera') NOT NULL DEFAULT 'upload',
+                sort_order    INT NOT NULL DEFAULT 0,
+                created_by    INT NULL,
+                created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                KEY idx_ai_assessment (assessment_id),
+                KEY idx_ai_item (item_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+    } catch (\Throwable $e) {
+        error_log('assessmentImagesEnsure: ' . $e->getMessage());
+    }
+}
+
+/** The order photographs are shown in, everywhere, so two pages never disagree. */
+const ASSESSMENT_IMAGE_ORDER = 'ORDER BY sort_order ASC, id ASC';
+
+/**
+ * The photographs attached to an assessment, oldest-first within sort order.
+ *
+ * Returns [] rather than throwing when the table is not there yet, so a page
+ * that shows photographs still renders on a database the migration has not
+ * reached.
+ */
+function assessmentImages(PDO $db, int $assessmentId): array
+{
+    if ($assessmentId <= 0) return [];
+    try {
+        $st = $db->prepare("SELECT id, item_id, file_path, caption, source, sort_order
+                              FROM assessment_images
+                             WHERE assessment_id = ? " . ASSESSMENT_IMAGE_ORDER);
+        $st->execute([$assessmentId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * Stores the photographs submitted with an assessment form.
+ *
+ * Takes the whole $_FILES entry for the field, so one call handles however many
+ * the inspector attached. Every file goes through handleUpload(), which is what
+ * already verifies that the bytes are really an image rather than trusting the
+ * extension — a photograph taken with the camera arrives by exactly the same
+ * route as one chosen from disk, so there is no second, laxer path into the
+ * uploads folder.
+ *
+ * A file that will not store does not lose the assessment: the failure is
+ * collected and returned, and the caller shows it alongside the saved record.
+ *
+ * @return string[] human-readable problems, empty when everything stored
+ */
+function assessmentImagesSave(PDO $db, int $assessmentId, array $files,
+                              array $captions = [], array $sources = [],
+                              ?int $userId = null): array
+{
+    $problems = [];
+    if ($assessmentId <= 0 || empty($files['name']) || !is_array($files['name'])) {
+        return $problems;
+    }
+
+    assessmentImagesEnsure($db);
+    $dir = BASE_PATH . '/uploads/assessments';
+
+    // Carry on from whatever is already attached, so photographs added on a
+    // later edit sit after the ones taken on the day rather than among them.
+    $next = 0;
+    try {
+        $st = $db->prepare("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM assessment_images WHERE assessment_id = ?");
+        $st->execute([$assessmentId]);
+        $next = (int)$st->fetchColumn();
+    } catch (\Throwable $e) {}
+
+    $ins = $db->prepare("INSERT INTO assessment_images
+                            (assessment_id, file_path, caption, source, sort_order, created_by)
+                         VALUES (?,?,?,?,?,?)");
+
+    foreach ($files['name'] as $i => $name) {
+        if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) continue;
+
+        $one = [
+            'name'     => $name,
+            'type'     => $files['type'][$i]     ?? '',
+            'tmp_name' => $files['tmp_name'][$i] ?? '',
+            'error'    => $files['error'][$i]    ?? UPLOAD_ERR_NO_FILE,
+            'size'     => $files['size'][$i]     ?? 0,
+        ];
+
+        try {
+            $stored = handleUpload($one, $dir, ['jpg', 'jpeg', 'png', 'webp']);
+
+            // The same derivative sizes the vehicle photographs use, so the
+            // gallery and the lightbox can ask for a width instead of pulling a
+            // 3‑megapixel original into a 160px box.
+            try {
+                require_once BASE_PATH . '/includes/images.php';
+                imgDerive('assessments', $stored, false);
+            } catch (\Throwable $e) {
+                error_log('assessment image derive: ' . $e->getMessage());
+            }
+
+            $src = ($sources[$i] ?? '') === 'camera' ? 'camera' : 'upload';
+            $cap = trim((string)($captions[$i] ?? ''));
+            $ins->execute([
+                $assessmentId, $stored, $cap !== '' ? mb_substr($cap, 0, 255) : null,
+                $src, $next++, $userId,
+            ]);
+        } catch (\Throwable $e) {
+            $problems[] = ($name !== '' ? $name . ': ' : '') . $e->getMessage();
+        }
+    }
+
+    return $problems;
+}

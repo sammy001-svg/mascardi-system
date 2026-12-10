@@ -1,0 +1,284 @@
+<?php
+/**
+ * The workshop's nine-step spine.
+ *
+ * The workshop is not nine independent modules — it is one job travelling
+ * through nine desks:
+ *
+ *   1 Client → 2 Service Booking → 3 Assessment → 4 Job Card →
+ *   5 Parts Needed → 6 Quotation → 7 LPO → 8 Invoice → 9 Reports
+ *
+ * Each desk already existed; what did not exist was the handrail between them.
+ * Pages linked forward but dropped the identifiers on the way (a "Request
+ * parts" button that passed ?job_id= to a page which never read it), so the
+ * next clerk retyped what the last one had already captured. This file holds
+ * the two things that fix that for every desk at once:
+ *
+ *   - wfRail()      the visible rail: where this record sits in the nine, and
+ *                   one click to the step that comes next, carrying the ids.
+ *   - wfContext()   the ids themselves, read once from the record at hand so
+ *                   every forward link is built from the same facts.
+ *
+ * It also owns one schema repair the chain cannot work without; see
+ * wfJobAssessmentMigrate() for why.
+ */
+
+/* ────────────────────────────────────────────────────────────────────────────
+   The assessment_id ambiguity
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Gives workshop_jobs its own column for a *quick* assessment.
+ *
+ * `workshop_jobs.assessment_id` was being written and read as two different
+ * things. The only writer — modules/jobs/add.php — puts a `car_assessments.id`
+ * in it, and modules/issues/* reads it that way. But five readers joined the
+ * very same column to `quick_assessments`:
+ *
+ *     LEFT JOIN workshop_jobs wj ON wj.assessment_id = qa.id
+ *
+ * in client/my_car.php, client/service_history.php, portal/service_history.php,
+ * modules/service_bookings/view.php and modules/quotations/add.php.
+ *
+ * Both tables number from 1, so the two meanings collide on every low id. A job
+ * card raised from detailed assessment #7 would be joined to quick assessment
+ * #7 — a different customer's vehicle — and three of those five readers are
+ * client-facing service history. The reason nobody has seen it is that no job
+ * yet carries an assessment_id at all: the "Create Job Card" button on an
+ * assessment has never been used, because until this change the rest of the
+ * chain gave nobody a reason to arrive there. Wiring the chain is exactly what
+ * would have turned a latent bug into a live one, so the column is split first.
+ *
+ * `assessment_id` keeps the meaning its only writer gives it (car_assessments),
+ * and the quick path gets `quick_assessment_id`. The backfill moves an id
+ * across only when it names a quick assessment and does *not* also name a
+ * detailed one — an ambiguous id is left alone rather than guessed at, because
+ * a blank service history is recoverable and the wrong customer's is not.
+ */
+function wfJobAssessmentMigrate(PDO $db): void
+{
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    try {
+        $have = [];
+        foreach ($db->query("SHOW COLUMNS FROM workshop_jobs")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $have[$c['Field']] = true;
+        }
+
+        if (!isset($have['quick_assessment_id'])) {
+            $db->exec("ALTER TABLE workshop_jobs
+                       ADD COLUMN quick_assessment_id INT NULL AFTER assessment_id");
+
+            // Only the unambiguous ones, and only where the vehicle agrees.
+            $db->exec("UPDATE workshop_jobs j
+                         JOIN quick_assessments q ON q.id = j.assessment_id
+                    LEFT JOIN car_assessments  a ON a.id = j.assessment_id
+                          SET j.quick_assessment_id = j.assessment_id,
+                              j.assessment_id       = NULL
+                        WHERE a.id IS NULL
+                          AND (j.car_id IS NULL OR q.car_id IS NULL OR q.car_id = j.car_id)");
+
+            try { $db->exec("CREATE INDEX idx_wj_qassess ON workshop_jobs (quick_assessment_id)"); }
+            catch (\Throwable $_e) {}
+        }
+
+        /* A job card raised from a service booking had nowhere to record which
+           booking it came from. The booking page therefore had to guess, by
+           looking for a quick assessment against the booking and then a job
+           against that assessment — a two-hop path that is empty for every job
+           raised the ordinary way, which is why a booking almost never showed
+           its job card even when one existed. One column replaces the guess. */
+        if (!isset($have['booking_id'])) {
+            $db->exec("ALTER TABLE workshop_jobs
+                       ADD COLUMN booking_id INT NULL AFTER car_id");
+            try { $db->exec("CREATE INDEX idx_wj_booking ON workshop_jobs (booking_id)"); }
+            catch (\Throwable $_e) {}
+        }
+    } catch (\Throwable $e) {
+        // A restricted database user must not bring the workshop down over a
+        // column it cannot add; the pages still read what is already there.
+        error_log('wfJobAssessmentMigrate: ' . $e->getMessage());
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   The steps
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * The nine steps, in order, as the workshop names them.
+ *
+ * 'key'    matches the permission module, so a step the user cannot reach is
+ *          shown as plain text rather than a link they will be refused at.
+ * 'needs'  the context keys a forward link must have before it is worth
+ *          offering — there is no point inviting someone to raise a quotation
+ *          for a vehicle we cannot name.
+ */
+function wfSteps(): array
+{
+    return [
+        ['n' => 1, 'key' => 'clients',          'short' => 'Client',    'label' => 'Client',
+         'icon' => 'fa-user-group',           'needs' => []],
+        ['n' => 2, 'key' => 'service_bookings', 'short' => 'Booking',   'label' => 'Service Booking',
+         'icon' => 'fa-calendar-check',       'needs' => []],
+        ['n' => 3, 'key' => 'assessments',      'short' => 'Assessment','label' => 'Assessment',
+         'icon' => 'fa-clipboard-check',      'needs' => ['car_id']],
+        ['n' => 4, 'key' => 'jobs',             'short' => 'Job Card',  'label' => 'Job Card',
+         'icon' => 'fa-screwdriver-wrench',   'needs' => ['car_id']],
+        ['n' => 5, 'key' => 'parts_requests',   'short' => 'Parts',     'label' => 'Parts Needed',
+         'icon' => 'fa-gears',                'needs' => []],
+        ['n' => 6, 'key' => 'quotations',       'short' => 'Quotation', 'label' => 'Quotation',
+         'icon' => 'fa-file-invoice',         'needs' => []],
+        ['n' => 7, 'key' => 'lpo',              'short' => 'LPO',       'label' => 'Purchase Order',
+         'icon' => 'fa-truck-ramp-box',       'needs' => []],
+        ['n' => 8, 'key' => 'invoices',         'short' => 'Invoice',   'label' => 'Invoice',
+         'icon' => 'fa-receipt',              'needs' => []],
+        ['n' => 9, 'key' => 'reports',          'short' => 'Reports',   'label' => 'Reports',
+         'icon' => 'fa-chart-column',         'needs' => []],
+    ];
+}
+
+/** The step number a module sits at, or 0 for a page outside the chain. */
+function wfStepOf(string $moduleKey): int
+{
+    foreach (wfSteps() as $s) if ($s['key'] === $moduleKey) return $s['n'];
+    return 0;
+}
+
+/**
+ * Normalises the ids a page knows about into the handful the chain cares about.
+ *
+ * Every page holds these under its own column names — a booking calls the
+ * vehicle `car_id`, a quotation calls the customer `client_id`, a parts request
+ * calls itself `request_number`. Passing the row through here once means the
+ * forward links are built from one shape, so a link cannot quietly carry the
+ * wrong key.
+ *
+ * Only positive integers survive. A 0 or a null would otherwise travel down the
+ * chain as `?car_id=0` and prefill a page with a vehicle that does not exist.
+ */
+function wfContext(array $ids): array
+{
+    $out = [];
+    foreach (['client_id', 'car_id', 'booking_id', 'assessment_id',
+              'quick_assessment_id', 'job_id', 'parts_request_id',
+              'quotation_id', 'supplier_id'] as $k) {
+        $v = (int)($ids[$k] ?? 0);
+        if ($v > 0) $out[$k] = $v;
+    }
+    return $out;
+}
+
+/**
+ * Where step $n starts, given what we know, and what to carry there.
+ *
+ * Returns null when the step cannot usefully be started from here — either the
+ * user has no write access to it, or the context is missing something the
+ * target page needs to be worth opening.
+ */
+function wfStepUrl(int $n, array $ctx): ?string
+{
+    $step = null;
+    foreach (wfSteps() as $s) if ($s['n'] === $n) { $step = $s; break; }
+    if (!$step) return null;
+
+    // Reports is a destination, not something you create.
+    if ($step['key'] === 'reports') {
+        return canAccess('reports') ? BASE_URL . '/modules/reports/workshop.php' : null;
+    }
+    if (!canWrite($step['key'])) return null;
+
+    foreach ($step['needs'] as $need) {
+        if (empty($ctx[$need])) return null;
+    }
+
+    // Which of the context ids each step's add page actually reads. Listing them
+    // here rather than passing everything keeps a stray id from being silently
+    // ignored — if a key is in this list, the target page honours it.
+    $carry = [
+        'clients'          => [],
+        'service_bookings' => ['client_id', 'car_id'],
+        'assessments'      => ['car_id', 'booking_id'],
+        'jobs'             => ['car_id', 'assessment_id', 'quick_assessment_id', 'booking_id'],
+        'parts_requests'   => ['job_id', 'car_id', 'quick_assessment_id'],
+        'quotations'       => ['job_id', 'car_id', 'client_id', 'booking_id', 'parts_request_id'],
+        'lpo'              => ['parts_request_id', 'job_id', 'supplier_id'],
+        'invoices'         => ['quotation_id', 'job_id', 'car_id', 'client_id'],
+    ][$step['key']] ?? [];
+
+    $qs = [];
+    foreach ($carry as $k) {
+        if (!empty($ctx[$k])) {
+            // The quotation and LPO pages have called a parts request `from_qr`
+            // since before it had a name; keep their spelling.
+            $param = ($k === 'parts_request_id' && in_array($step['key'], ['quotations', 'lpo'], true))
+                   ? 'from_qr' : $k;
+            $qs[$param] = $ctx[$k];
+        }
+    }
+
+    $dir = $step['key'] === 'clients' ? 'clients' : $step['key'];
+    return BASE_URL . '/modules/' . $dir . '/add.php'
+         . ($qs ? '?' . http_build_query($qs) : '');
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   The rail
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Renders the nine-step rail with step $current marked, and the next step
+ * offered as a button carrying $ctx.
+ *
+ * Steps behind the current one are shown as done, the current one is lit, and
+ * those ahead are dimmed but still clickable where the context allows it —
+ * a workshop does not always run in a straight line, and a quotation sometimes
+ * has to be raised before the parts are in.
+ *
+ * $current is a step number from wfStepOf(); 0 draws the rail with nothing lit.
+ */
+function wfRail(int $current, array $ctx = [], ?string $nextLabel = null): void
+{
+    $steps = wfSteps();
+    ?>
+    <nav class="wf-rail" aria-label="Workshop process">
+        <ol class="wf-rail-steps">
+            <?php foreach ($steps as $s):
+                $state = $s['n'] < $current ? 'done' : ($s['n'] === $current ? 'now' : 'next');
+                $url   = $s['n'] === $current ? null : wfStepUrl($s['n'], $ctx);
+                $tag   = $url ? 'a' : 'span';
+            ?>
+            <li class="wf-step is-<?= $state ?>">
+                <<?= $tag ?><?= $url ? ' href="' . e($url) . '"' : '' ?>
+                   class="wf-step-in"
+                   title="<?= e('Step ' . $s['n'] . ' — ' . $s['label']) ?>"
+                   <?= $s['n'] === $current ? 'aria-current="step"' : '' ?>>
+                    <span class="wf-step-dot"><?php if ($state === 'done'): ?><i class="fa fa-check"></i><?php else: ?><?= $s['n'] ?><?php endif; ?></span>
+                    <span class="wf-step-label"><?= e($s['short']) ?></span>
+                </<?= $tag ?>>
+            </li>
+            <?php endforeach; ?>
+        </ol>
+        <?php
+        // The one thing most likely to be wanted next. Offered only when the
+        // context can actually fill it in.
+        $nextUrl = null; $nextStep = null;
+        for ($n = $current + 1; $n <= 9; $n++) {
+            if ($u = wfStepUrl($n, $ctx)) {
+                $nextUrl = $u;
+                foreach ($steps as $s) if ($s['n'] === $n) $nextStep = $s;
+                break;
+            }
+        }
+        if ($nextUrl && $nextStep): ?>
+        <a href="<?= e($nextUrl) ?>" class="wf-rail-next">
+            <i class="fa <?= e($nextStep['icon']) ?>"></i>
+            <span><?= e($nextLabel ?: 'Next: ' . $nextStep['label']) ?></span>
+            <i class="fa fa-arrow-right wf-rail-arrow"></i>
+        </a>
+        <?php endif; ?>
+    </nav>
+    <?php
+}

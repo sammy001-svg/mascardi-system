@@ -3,9 +3,11 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/../includes/workflow.php';
 requireClientLogin();
 $cl  = clientAuth();
 $db  = getDB();
+wfJobAssessmentMigrate($db);
 $cid = $cl['id'];
 
 $carId = (int)($_GET['id'] ?? 0);
@@ -22,7 +24,7 @@ $bookings = $db->prepare("
     SELECT sb.*, wj.job_number
     FROM service_bookings sb
     LEFT JOIN quick_assessments qa ON qa.service_booking_id = sb.id
-    LEFT JOIN workshop_jobs wj     ON wj.assessment_id = qa.id
+    LEFT JOIN workshop_jobs wj     ON wj.quick_assessment_id = qa.id
     WHERE sb.car_id = ? AND sb.client_id = ?
     ORDER BY sb.created_at DESC
 ");

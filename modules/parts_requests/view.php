@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireLogin();
 canAccess('parts_requests') || die('Access denied.');
 $db   = getDB();
@@ -28,6 +29,33 @@ $stmt = $db->prepare("
     WHERE pr.id = ?
 ");
 $stmt->execute([$id]);
+
+/* ── Several suppliers from one parts request ──────────────────────────────
+   The workshop's note for this step asks to "generate different LPO's to
+   different suppliers from one part needed". Naming the supplier in the link
+   is what makes that one click rather than a form to re-find: each entry opens
+   the LPO form already pointed at that supplier, with the lines another order
+   has already taken shown as such. */
+$prSuppliers = [];
+$prLpos      = [];
+try {
+    $prSuppliers = $db->query(
+        "SELECT id, name FROM suppliers WHERE status = 'active' ORDER BY name"
+    )->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) { $prSuppliers = []; }
+try {
+    $lq = $db->prepare("
+        SELECT l.id, l.lpo_number, l.status, l.total, l.date,
+               s.name AS supplier_name,
+               (SELECT COUNT(*) FROM lpo_items li WHERE li.lpo_id = l.id) AS line_count
+          FROM lpo l
+     LEFT JOIN suppliers s ON s.id = l.supplier_id
+         WHERE l.parts_request_id = ?
+      ORDER BY l.id DESC
+    ");
+    $lq->execute([$id]);
+    $prLpos = $lq->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) { $prLpos = []; }
 $req = $stmt->fetch();
 if (!$req) { setFlash('error', 'Request not found.'); redirect(BASE_URL . '/modules/parts_requests/index.php'); }
 
@@ -120,6 +148,17 @@ $pageTitle = 'Quote Request ' . $req['request_number'];
 include __DIR__ . '/../../includes/header.php';
 ?>
 
+<?php
+/* Step 5 of nine. The context is read from the request itself, so the forward
+   links carry the job and vehicle this request was raised against. */
+wfRail(wfStepOf('parts_requests'), wfContext([
+    'parts_request_id'    => $id,
+    'job_id'              => (int)($req['job_id'] ?? 0),
+    'car_id'              => (int)($req['linked_car_id'] ?? 0),
+    'quick_assessment_id' => (int)($req['quick_assessment_id'] ?? 0),
+]));
+?>
+
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h5 class="mb-1">
@@ -141,10 +180,40 @@ include __DIR__ . '/../../includes/header.php';
         </a>
         <?php endif; ?>
         <?php if (canAccess('lpo') && canWrite('lpo') && $req['status'] !== 'rejected'): ?>
-        <a href="<?= BASE_URL ?>/modules/lpo/add.php?from_qr=<?= $id ?>"
-           class="btn btn-sm btn-warning text-dark">
-            <i class="fa fa-file-contract me-1"></i>Generate LPO
-        </a>
+        <?php /* A split button: the left half behaves as it always did and
+                 opens a blank-supplier LPO; the right half names a supplier so
+                 one request can be fanned out to several of them. */ ?>
+        <div class="btn-group btn-group-sm">
+            <a href="<?= BASE_URL ?>/modules/lpo/add.php?from_qr=<?= $id ?>"
+               class="btn btn-warning text-dark">
+                <i class="fa fa-file-contract me-1"></i>Generate LPO
+            </a>
+            <?php if ($prSuppliers): ?>
+            <button type="button" class="btn btn-warning text-dark dropdown-toggle dropdown-toggle-split"
+                    data-bs-toggle="dropdown" aria-expanded="false">
+                <span class="visually-hidden">Choose a supplier</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" style="max-height:340px;overflow-y:auto">
+                <li><h6 class="dropdown-header">Raise an order to…</h6></li>
+                <?php foreach ($prSuppliers as $sp): ?>
+                <li>
+                    <a class="dropdown-item d-flex align-items-center justify-content-between gap-3"
+                       href="<?= BASE_URL ?>/modules/lpo/add.php?from_qr=<?= $id ?>&amp;supplier_id=<?= (int)$sp['id'] ?>">
+                        <span><?= e($sp['name']) ?></span>
+                        <?php
+                        // How many orders this request has already sent them —
+                        // so nobody double-orders without meaning to.
+                        $sent = 0;
+                        foreach ($prLpos as $pl) if ($pl['supplier_name'] === $sp['name']) $sent++;
+                        if ($sent): ?>
+                            <span class="badge bg-secondary bg-opacity-75" title="Orders already raised to this supplier"><?= $sent ?></span>
+                        <?php endif; ?>
+                    </a>
+                </li>
+                <?php endforeach; ?>
+            </ul>
+            <?php endif; ?>
+        </div>
         <?php endif; ?>
         <?php if (canWrite('parts_requests') && $req['status'] === 'pending'): ?>
         <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-warning">
@@ -374,6 +443,42 @@ include __DIR__ . '/../../includes/header.php';
                 </button>
             </div>
         </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php /* ── Orders raised from this request ───────────────────────────────────
+         One parts request can become several orders, one per supplier. Listing
+         them here is what makes the fan-out legible: without it, the only way
+         to know whether the brake pads had already been ordered was to open
+         every LPO in the system. */ ?>
+<?php if ($prLpos && canAccess('lpo')): ?>
+<div class="card mt-4">
+    <div class="card-header fw-semibold d-flex align-items-center justify-content-between">
+        <span><i class="fa fa-truck-ramp-box me-2 text-warning"></i>Purchase Orders from this request</span>
+        <span class="badge bg-warning text-dark"><?= count($prLpos) ?></span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>LPO</th><th>Supplier</th><th>Date</th>
+                    <th class="text-center">Lines</th><th class="text-end">Total</th><th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($prLpos as $pl): ?>
+                <tr>
+                    <td><a href="<?= BASE_URL ?>/modules/lpo/view.php?id=<?= (int)$pl['id'] ?>" class="fw-semibold text-decoration-none"><?= e($pl['lpo_number']) ?></a></td>
+                    <td><?= e($pl['supplier_name'] ?: '—') ?></td>
+                    <td class="small text-muted"><?= fmtDate($pl['date']) ?></td>
+                    <td class="text-center"><?= (int)$pl['line_count'] ?></td>
+                    <td class="text-end"><?= number_format((float)$pl['total'], 2) ?></td>
+                    <td><span class="badge bg-secondary bg-opacity-75"><?= e(ucfirst($pl['status'])) ?></span></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
     </div>
 </div>
 <?php endif; ?>

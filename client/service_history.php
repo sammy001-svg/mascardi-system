@@ -3,10 +3,12 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/../includes/workflow.php';
 $pageTitle = 'Service History';
 requireClientLogin();
 $cl  = clientAuth();
 $db  = getDB();
+wfJobAssessmentMigrate($db);
 $cid = $cl['id'];
 
 // Client cars for filter
@@ -31,7 +33,7 @@ $bookings = $db->prepare("
     FROM service_bookings sb
     LEFT JOIN cars ca         ON ca.id = sb.car_id
     LEFT JOIN quick_assessments qa ON qa.service_booking_id = sb.id
-    LEFT JOIN workshop_jobs wj     ON wj.assessment_id = qa.id
+    LEFT JOIN workshop_jobs wj     ON wj.quick_assessment_id = qa.id
     LEFT JOIN invoices i           ON i.car_id = sb.car_id AND i.status != 'cancelled'
                                    AND DATE(i.created_at) BETWEEN DATE(sb.created_at) AND DATE_ADD(sb.created_at, INTERVAL 30 DAY)
     WHERE {$where}

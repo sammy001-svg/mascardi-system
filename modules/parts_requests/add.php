@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
 requireWrite('parts_requests');
 $pageTitle = 'New Quote Request';
 $db   = getDB();
@@ -70,6 +71,94 @@ if (getSetting('parts_requests_car_link_version', '') !== '1') {
 
 $errors = [];
 
+/* ── Arriving from a job card ──────────────────────────────────────────────
+   The job card's "Request parts" button has always passed ?job_id=, and this
+   page has always ignored it: the mechanic had to find the vehicle and retype
+   the client in front of a screen that already knew both. Worse, job_id was
+   never written to the row either, so a parts request could not be traced back
+   to the work that needed the parts — which is why the job card's own parts
+   list could only ever show requests somebody had linked by hand.
+
+   Reading it here closes both halves: the form opens filled in, and the saved
+   row remembers which job it belongs to. Everything is taken from the job's
+   own vehicle record rather than from the URL, so a tampered-with query string
+   cannot put one client's details on another's paperwork. */
+wfJobAssessmentMigrate($db);
+
+$preJobId   = (int)($_GET['job_id'] ?? 0);
+$preCarId   = (int)($_GET['car_id'] ?? 0);
+$preQaId    = (int)($_GET['quick_assessment_id'] ?? 0);
+$preJob     = null;
+$pre        = ['client_name' => '', 'client_phone' => '', 'client_email' => '',
+               'car_make' => '', 'car_model' => '', 'car_registration' => '',
+               'car_chassis' => '', 'car_id' => '', 'assessment_id' => ''];
+
+if ($preJobId) {
+    try {
+        $jq = $db->prepare("
+            SELECT j.id, j.job_number, j.car_id, j.quick_assessment_id,
+                   c.make, c.model, c.registration_number, c.chassis_number,
+                   cl.id AS client_id, cl.name AS client_name,
+                   cl.phone AS client_phone, cl.email AS client_email
+              FROM workshop_jobs j
+         LEFT JOIN cars    c  ON c.id  = j.car_id
+         LEFT JOIN clients cl ON cl.id = c.client_id
+             WHERE j.id = ?
+        ");
+        $jq->execute([$preJobId]);
+        $preJob = $jq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { $preJob = null; }
+
+    if (!$preJob) {
+        $preJobId = 0;   // a job that is not there carries nothing
+    } else {
+        $pre['car_id']           = $preJob['car_id'] ?: '';
+        $pre['car_make']         = $preJob['make'] ?? '';
+        $pre['car_model']        = $preJob['model'] ?? '';
+        $pre['car_registration'] = $preJob['registration_number'] ?? '';
+        $pre['car_chassis']      = $preJob['chassis_number'] ?? '';
+        $pre['client_name']      = $preJob['client_name'] ?? '';
+        $pre['client_phone']     = $preJob['client_phone'] ?? '';
+        $pre['client_email']     = $preJob['client_email'] ?? '';
+        if (!$preQaId && $preJob['quick_assessment_id']) {
+            $preQaId = (int)$preJob['quick_assessment_id'];
+        }
+    }
+}
+
+/* A vehicle may also be named on its own, when the request starts from the
+   vehicle page rather than from a job card. */
+if (!$pre['car_id'] && $preCarId) {
+    try {
+        $cq = $db->prepare("
+            SELECT c.id, c.make, c.model, c.registration_number, c.chassis_number,
+                   cl.name AS client_name, cl.phone AS client_phone, cl.email AS client_email
+              FROM cars c
+         LEFT JOIN clients cl ON cl.id = c.client_id
+             WHERE c.id = ?
+        ");
+        $cq->execute([$preCarId]);
+        if ($cr = $cq->fetch(PDO::FETCH_ASSOC)) {
+            $pre['car_id']           = $cr['id'];
+            $pre['car_make']         = $cr['make'] ?? '';
+            $pre['car_model']        = $cr['model'] ?? '';
+            $pre['car_registration'] = $cr['registration_number'] ?? '';
+            $pre['car_chassis']      = $cr['chassis_number'] ?? '';
+            $pre['client_name']      = $pre['client_name'] ?: ($cr['client_name']  ?? '');
+            $pre['client_phone']     = $pre['client_phone'] ?: ($cr['client_phone'] ?? '');
+            $pre['client_email']     = $pre['client_email'] ?: ($cr['client_email'] ?? '');
+        }
+    } catch (\Throwable $e) {}
+}
+if ($preQaId) $pre['assessment_id'] = $preQaId;
+
+/** What a field should show: what was just typed wins over what we prefilled. */
+$fieldVal = function (string $k) use ($pre): string {
+    if (isset($_POST[$k]) && $_POST[$k] !== '') return (string)$_POST[$k];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') return '';   // cleared on purpose
+    return (string)($pre[$k] ?? '');
+};
+
 // Quick Assessments for the selector
 $assessments = [];
 try {
@@ -106,6 +195,14 @@ try {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $assessmentId = (int)($_POST['assessment_id'] ?? 0) ?: null;
+    // The job this request belongs to, carried through the form as a hidden
+    // field so it survives a validation bounce.
+    $jobId        = (int)($_POST['job_id'] ?? 0) ?: null;
+    if ($jobId) {
+        $jv = $db->prepare("SELECT id FROM workshop_jobs WHERE id = ?");
+        $jv->execute([$jobId]);
+        if (!$jv->fetchColumn()) $jobId = null;
+    }
     $clientName   = trim($_POST['client_name']    ?? '');
     $clientPhone  = trim($_POST['client_phone']   ?? '');
     $clientEmail  = trim($_POST['client_email']   ?? '');
@@ -159,12 +256,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $reqNum = nextNumber('parts_requests', 'request_number', 'QR');
             $db->prepare("
                 INSERT INTO parts_requests
-                    (request_number, quick_assessment_id, mechanic_id, requested_by,
+                    (request_number, quick_assessment_id, job_id, mechanic_id, requested_by,
                      client_name, client_phone, client_email,
                      car_make, car_model, car_registration, car_chassis, car_id, notes)
-                VALUES (?,?,?,?, ?,?,?, ?,?,?,?,?,?)
+                VALUES (?,?,?,?,?, ?,?,?, ?,?,?,?,?,?)
             ")->execute([
-                $reqNum, $assessmentId, null, $user['id'],
+                $reqNum, $assessmentId, $jobId, null, $user['id'],
                 $clientName ?: null, $clientPhone ?: null, $clientEmail ?: null,
                 $carMake ?: null, $carModel ?: null, $carReg ?: null, $carChassis ?: null, $carId,
                 $notes ?: null,
@@ -194,6 +291,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 include __DIR__ . '/../../includes/header.php';
 ?>
 
+<?php
+/* Step 5 of the workshop's nine. The rail is what makes the chain visible:
+   whoever is at this desk can see the parts request sits between the job card
+   and the quotation, and reach either without going back to a menu. */
+wfRail(wfStepOf('parts_requests'), wfContext([
+    'job_id' => $preJobId,
+    'car_id' => (int)($pre['car_id'] ?: 0),
+    'quick_assessment_id' => $preQaId,
+]));
+?>
+
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0"><i class="fa fa-file-invoice me-2 text-primary"></i>New Quote Request</h5>
     <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
@@ -205,7 +313,23 @@ include __DIR__ . '/../../includes/header.php';
 </div>
 <?php endif; ?>
 
+<?php if ($preJob): ?>
+<div class="alert alert-info d-flex align-items-center gap-2 py-2 mb-3">
+    <i class="fa fa-screwdriver-wrench"></i>
+    <span>
+        Raising parts for job card
+        <a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$preJob['id'] ?>" class="fw-semibold"><?= e($preJob['job_number']) ?></a>
+        <?php if ($preJob['make']): ?>
+            — <?= e(trim($preJob['make'] . ' ' . $preJob['model'])) ?><?= $preJob['registration_number'] ? ' · ' . e($preJob['registration_number']) : '' ?>
+        <?php endif; ?>.
+        Client and vehicle below came from that job.
+    </span>
+</div>
+<?php endif; ?>
+
 <form method="POST" id="qrForm">
+<?php /* Keeps the job this request was raised against across a failed submit. */ ?>
+<input type="hidden" name="job_id" value="<?= (int)($_POST['job_id'] ?? $preJobId) ?>">
 
     <!-- ── Quick Assessment (top, full width) ─────────────────────────────── -->
     <div class="card mb-4 border-primary border-opacity-50">
@@ -225,7 +349,7 @@ include __DIR__ . '/../../includes/header.php';
                         data-car-model="<?= e($qa['car_model']      ?? '') ?>"
                         data-car-reg="<?= e($qa['car_registration'] ?? '') ?>"
                         data-chassis="<?= e($qa['chassis_number']  ?? '') ?>"
-                        <?= (($_POST['assessment_id'] ?? 0) == $qa['id']) ? 'selected' : '' ?>>
+                        <?= $fieldVal('assessment_id') === (string)$qa['id'] ? 'selected' : '' ?>>
                     <?= e($qa['assessment_number']) ?>
                     — <?= e($qa['client_name'] ?: 'No name') ?>
                     <?php if ($qa['car_make']): ?>
@@ -251,19 +375,19 @@ include __DIR__ . '/../../includes/header.php';
                         <label class="form-label small fw-semibold">Client Name</label>
                         <input type="text" name="client_name" id="clientName" class="form-control"
                                placeholder="Auto-filled from assessment"
-                               value="<?= e($_POST['client_name'] ?? '') ?>">
+                               value="<?= e($fieldVal('client_name')) ?>">
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Phone</label>
                         <input type="text" name="client_phone" id="clientPhone" class="form-control"
                                placeholder="Auto-filled from assessment"
-                               value="<?= e($_POST['client_phone'] ?? '') ?>">
+                               value="<?= e($fieldVal('client_phone')) ?>">
                     </div>
                     <div>
                         <label class="form-label small fw-semibold">Email</label>
                         <input type="email" name="client_email" id="clientEmail" class="form-control"
                                placeholder="Auto-filled from assessment"
-                               value="<?= e($_POST['client_email'] ?? '') ?>">
+                               value="<?= e($fieldVal('client_email')) ?>">
                     </div>
                 </div>
             </div>
@@ -290,7 +414,7 @@ include __DIR__ . '/../../includes/header.php';
                                             data-model="<?= e($fc['model']) ?>"
                                             data-reg="<?= e($fc['registration_number'] ?? '') ?>"
                                             data-chassis="<?= e($fc['chassis_number'] ?? '') ?>"
-                                            <?= (string)($_POST['car_id'] ?? '') === (string)$fc['id'] ? 'selected' : '' ?>>
+                                            <?= $fieldVal('car_id') === (string)$fc['id'] ? 'selected' : '' ?>>
                                         <?= e(trim(($fc['year'] ? $fc['year'] . ' ' : '') . $fc['make'] . ' ' . $fc['model'])) ?>
                                         <?= $fc['registration_number'] ? ' — ' . e($fc['registration_number']) : '' ?>
                                         <?= $fc['chassis_number'] ? ' · ' . e($fc['chassis_number']) : '' ?>
