@@ -22,8 +22,21 @@ $message = trim($_POST['message'] ?? '');
 // Validate
 if (!$carId)  { echo json_encode(['success' => false, 'error' => 'Invalid request.']);         exit; }
 if (!$name)   { echo json_encode(['success' => false, 'error' => 'Your name is required.']);   exit; }
-if (!$phone && !$email) {
-    echo json_encode(['success' => false, 'error' => 'Please provide a phone number or email.']);
+
+/* A phone number, not "a phone number or an email".
+   An enquiry is worked by ringing the person back, and one that arrived
+   without a number could not be followed up at all -- the notification simply
+   had no Phone line in it, so nobody could see what was missing.
+   Checked with the same function the SMS gateway uses to decide whether a
+   number can be dialled, so "0712 345 678", "+254 712 345 678" and a foreign
+   number all pass, and "n/a" does not. */
+require_once __DIR__ . '/../includes/sms.php';
+if (!$phone) {
+    echo json_encode(['success' => false, 'error' => 'A phone number is required so we can call you back.']);
+    exit;
+}
+if (!smsNormalizePhone($phone)) {
+    echo json_encode(['success' => false, 'error' => 'That phone number does not look right. Please check it.']);
     exit;
 }
 if ($email && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -97,9 +110,18 @@ try {
             $viewUrl    = BASE_URL . '/modules/showroom/index.php';
             $body  = "<p>A new inquiry has been received for the <strong>{$carLabel}</strong>.</p>";
             $body .= "<table style='font-family:sans-serif;font-size:14px;border-collapse:collapse'>";
+            /* Escaped: every one of these was typed by a stranger and arrives
+               in somebody's inbox as HTML. */
+            $ePhone = htmlspecialchars($phone, ENT_QUOTES);
+            $eEmail = htmlspecialchars($email, ENT_QUOTES);
             $body .= "<tr><td style='padding:6px 16px 6px 0;color:#64748b;font-weight:600'>Name</td><td>" . htmlspecialchars($name) . "</td></tr>";
-            if ($phone) $body .= "<tr><td style='padding:6px 16px 6px 0;color:#64748b;font-weight:600'>Phone</td><td><a href='tel:{$phone}'>{$phone}</a></td></tr>";
-            if ($email) $body .= "<tr><td style='padding:6px 16px 6px 0;color:#64748b;font-weight:600'>Email</td><td><a href='mailto:{$email}'>{$email}</a></td></tr>";
+            /* Always drawn. It used to appear only when there was a number, so
+               an enquiry with none looked like any other -- with nothing to
+               ring, and no sign that anything was absent. */
+            $body .= "<tr><td style='padding:6px 16px 6px 0;color:#64748b;font-weight:600'>Phone</td><td>"
+                   . ($phone !== '' ? "<a href='tel:{$ePhone}'>{$ePhone}</a>"
+                                    : "<span style='color:#b45309'>not given</span>") . "</td></tr>";
+            if ($email) $body .= "<tr><td style='padding:6px 16px 6px 0;color:#64748b;font-weight:600'>Email</td><td><a href='mailto:{$eEmail}'>{$eEmail}</a></td></tr>";
             if ($message) $body .= "<tr><td style='padding:6px 16px 6px 0;color:#64748b;font-weight:600;vertical-align:top'>Message</td><td>" . nl2br(htmlspecialchars($message)) . "</td></tr>";
             $body .= "</table>";
             $body .= "<p style='margin-top:20px'><a href='{$viewUrl}' style='background:#2563eb;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:700'>View All Inquiries</a></p>";

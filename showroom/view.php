@@ -618,8 +618,8 @@ include __DIR__ . '/header.php';
                                 <input type="text" name="name" placeholder="e.g. John Kamau" required class="lx-input">
                             </div>
                             <div class="dv-field">
-                                <label class="lx-flabel">Phone Number</label>
-                                <input type="tel" name="phone" placeholder="+254 7XX XXX XXX" class="lx-input">
+                                <label class="lx-flabel">Phone Number *</label>
+                                <input type="tel" name="phone" placeholder="+254 7XX XXX XXX" required class="lx-input">
                             </div>
                             <div class="dv-field">
                                 <label class="lx-flabel">Email Address</label>
@@ -1076,8 +1076,22 @@ document.getElementById('inquiryForm') && document.getElementById('inquiryForm')
     e.preventDefault();
     var form = this;
     var btn  = document.getElementById('inquiryBtn');
+    /* novalidate is on the form, so the browser's own `required` never fires
+       and these are the checks that actually run. The phone number is asked
+       for because an enquiry is followed up by ringing the person. */
+    function inquiryStop(sel, why) {
+        var el = form.querySelector(sel);
+        var box = document.getElementById('inquiryError');
+        box.textContent = why;
+        box.style.display = '';
+        el.focus();
+    }
     if (!form.querySelector('[name="name"]').value.trim()) {
-        form.querySelector('[name="name"]').focus();
+        inquiryStop('[name="name"]', 'Please tell us your name.');
+        return;
+    }
+    if (!form.querySelector('[name="phone"]').value.trim()) {
+        inquiryStop('[name="phone"]', 'Please give us a phone number so we can call you back.');
         return;
     }
     document.getElementById('inquiryBtnText').style.display    = 'none';

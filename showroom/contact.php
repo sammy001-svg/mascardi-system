@@ -23,8 +23,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $d[$k] = trim($_POST[$k] ?? '');
     }
 
+    require_once __DIR__ . '/../includes/sms.php';
     if (!$d['name'])    $errors[] = 'Your name is required.';
-    if (!$d['phone'] && !$d['email']) $errors[] = 'Please provide a phone number or email address.';
+    /* A number, same as the vehicle enquiry: this message becomes a lead in
+       the CRM and somebody has to be able to ring back. */
+    if (!$d['phone'])   $errors[] = 'A phone number is required so we can call you back.';
+    elseif (!smsNormalizePhone($d['phone'])) {
+        $errors[] = 'That phone number does not look right. Please check it.';
+    }
     if (!$d['message']) $errors[] = 'Please write a message.';
     if ($d['email'] && !filter_var($d['email'], FILTER_VALIDATE_EMAIL)) {
         $errors[] = 'Please enter a valid email address.';
@@ -86,8 +92,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $body = "<p>A new contact message was received from <strong>" . e($d['name']) . "</strong>.</p>
                          <table style='font-family:sans-serif;font-size:14px;border-collapse:collapse'>
                              <tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Name</td><td>" . e($d['name']) . "</td></tr>"
-                       . ($d['phone']   ? "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Phone</td><td><a href='tel:{$d['phone']}'>{$d['phone']}</a></td></tr>" : "")
-                       . ($d['email']   ? "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Email</td><td><a href='mailto:{$d['email']}'>{$d['email']}</a></td></tr>" : "")
+                       /* Escaped, and the phone line always drawn: both were
+                          pasted in raw, and a missing number showed as nothing
+                          at all rather than as something missing. */
+                       . "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Phone</td><td>"
+                       . ($d['phone'] !== '' ? "<a href='tel:" . e($d['phone']) . "'>" . e($d['phone']) . "</a>"
+                                             : "<span style='color:#b45309'>not given</span>") . "</td></tr>"
+                       . ($d['email']   ? "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Email</td><td><a href='mailto:" . e($d['email']) . "'>" . e($d['email']) . "</a></td></tr>" : "")
                        . ($d['subject'] ? "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Subject</td><td>" . e($d['subject']) . "</td></tr>" : "")
                        . "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600;vertical-align:top'>Message</td><td>" . nl2br(e($d['message'])) . "</td></tr>
                          </table>";
@@ -324,8 +335,8 @@ include __DIR__ . '/header.php';
                                        value="<?= e($d['name']) ?>" placeholder="Your full name">
                             </div>
                             <div>
-                                <label class="ct-label">Phone Number</label>
-                                <input type="tel" name="phone" class="ct-input"
+                                <label class="ct-label">Phone Number <span style="color:#dc2626">*</span></label>
+                                <input type="tel" name="phone" class="ct-input" required
                                        value="<?= e($d['phone']) ?>" placeholder="e.g. 0712 345 678">
                             </div>
                         </div>
