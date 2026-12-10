@@ -241,7 +241,25 @@ $condColor = fn($v) => match($v) {
             <button class="btn btn-warning"><i class="fa fa-right-from-bracket me-1"></i>Check Out from Workshop</button>
         </form>
         <?php endif; ?>
-        <a href="view.php?id=<?= $id ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-eye me-1"></i>Full History</a>
+        <?php /* A vehicle in the workshop was a vehicle nobody could correct. This
+                 page is where you land once a car is checked in — view.php sends
+                 you here — and it had no way back to the record, so a wrong
+                 mileage or a wrong colour had to wait for the car to be checked
+                 out before anybody could touch it.
+
+                 canWrite('cars'), which is the same test edit.php itself
+                 applies: admins, super admins and the general manager, plus
+                 anybody granted cars-write by hand. Deleting is a separate and
+                 stricter question and is not asked here. */ ?>
+        <?php if (canWrite('cars')): ?>
+        <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-primary">
+            <i class="fa fa-pen me-1"></i>Edit Vehicle
+        </a>
+        <?php endif; ?>
+        <?php /* full=1, or view.php reads the status, sees in_workshop and sends
+                 the visitor straight back here — which is what this button did
+                 for every car on this page: nothing at all. */ ?>
+        <a href="view.php?id=<?= $id ?>&amp;full=1" class="btn btn-sm btn-outline-secondary"><i class="fa fa-eye me-1"></i>Full History</a>
         <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
     </div>
 </div>

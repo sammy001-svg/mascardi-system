@@ -10,6 +10,23 @@ $stmt->execute([$id]); $car = $stmt->fetch();
 if (!$car) { setFlash('error','Car not found.'); redirect(BASE_URL.'/modules/cars/index.php'); }
 $errors = [];
 
+/* Is the workshop currently holding this vehicle?
+   Status is normally the workshop's to set — a job card moves a car to
+   in_workshop and back, and nothing else does. This form can set it by hand,
+   which is right (somebody has to be able to correct a mistake) and quiet,
+   which is not: change it to 'arrived' with a job card still open and the car
+   leaves the floor while a mechanic is still under it, with the job card left
+   pointing at a vehicle that is no longer there. So the field says so.
+   Guarded, because workshop_jobs is not on every install. */
+$openJob = null;
+try {
+    $oj = $db->prepare("SELECT id, job_number FROM workshop_jobs
+                         WHERE car_id = ? AND status NOT IN ('completed','cancelled')
+                      ORDER BY id DESC LIMIT 1");
+    $oj->execute([$id]);
+    $openJob = $oj->fetch() ?: null;
+} catch (\Throwable $_) {}
+
 // Inline migrations — silent no-op if columns already exist
 // The vehicle-type dropdown offers Sale on Behalf / Trade-In, but those values
 // only exist in the car_type ENUM once the Trade-In module has been opened
@@ -258,6 +275,16 @@ include __DIR__ . '/../../includes/header.php';
                         <option value="<?= $s ?>" <?= $car['status']===$s?'selected':'' ?>><?= ucwords(str_replace('_',' ',$s)) ?></option>
                         <?php endforeach; ?>
                     </select>
+                    <?php if ($openJob): ?>
+                    <div class="form-text text-warning-emphasis">
+                        <i class="fa fa-screwdriver-wrench me-1"></i>The workshop is holding this
+                        vehicle on job card
+                        <a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$openJob['id'] ?>">
+                            <?= e($openJob['job_number'] ?: ('#' . $openJob['id'])) ?></a>.
+                        Moving it off <em>In Workshop</em> here takes it off the floor without
+                        closing the job.
+                    </div>
+                    <?php endif; ?>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Vehicle Type <span class="text-danger">*</span></label>

@@ -41,8 +41,16 @@ $car->execute([$id]);
 $car = $car->fetch();
 if (!$car) { setFlash('error','Car not found.'); redirect(BASE_URL.'/modules/cars/index.php'); }
 
-// In-workshop vehicles have their own dedicated progress page
-if ($car['status'] === 'in_workshop') {
+/* In-workshop vehicles have their own dedicated progress page, and that is
+   the right place to land by default — somebody opening a car that is on the
+   ramp wants to know how far along it is.
+
+   Unless they have said otherwise. ?full=1 is how the workshop page's own
+   "Full History" button asks for the record instead, and without it that
+   button was a loop: it sent you to this file, which sent you straight back.
+   The same redirect also hid this page's "Workshop Progress" button, which
+   could only ever have been drawn for a car that never reaches it. */
+if ($car['status'] === 'in_workshop' && empty($_GET['full'])) {
     redirect(BASE_URL . '/modules/cars/workshop.php?id=' . $id);
 }
 
@@ -153,7 +161,15 @@ include __DIR__ . '/../../includes/header.php';
             <i class="fa fa-screwdriver-wrench me-1"></i>Workshop Progress
         </a>
         <?php endif; ?>
-        <?php if (canEditDelete()): ?>
+        <?php /* canWrite('cars'), not canEditDelete(). edit.php has always let in
+                 whoever may write to cars — admins, super admins and the general
+                 manager, who was given that right precisely so a price or a
+                 mileage could be corrected without going up a level — but this
+                 button asked the stricter admin-only question, so the general
+                 manager held the right and was never shown the door.
+                 canEditDelete() still guards deleting, which is a different
+                 question and is not asked here. */ ?>
+        <?php if (canWrite('cars')): ?>
         <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
         <?php endif; ?>
         <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
