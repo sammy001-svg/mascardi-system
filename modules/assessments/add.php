@@ -1,9 +1,11 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
 requireLogin();
 
 $pageTitle = 'New Assessment';
 $db   = getDB();
+assessmentTypesEnsure($db);
 $user = authUser();
 $role = $user['role'];
 $linkedId = (int)($user['linked_id'] ?? 0);

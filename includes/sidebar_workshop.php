@@ -59,6 +59,12 @@ $__openQuote = $__badge("SELECT COUNT(*) FROM quotations WHERE status IN ('draft
         <div class="nav-section">The Floor</div>
 
         <?php if (canAccess('jobs')): ?>
+        <a href="<?= BASE_URL ?>/modules/workshop/index.php"
+           class="nav-item <?= $__is('/modules/workshop/') ?>"
+           data-label="Workshop Dashboard">
+            <i class="fa fa-chart-pie"></i><span>Workshop Dashboard</span>
+        </a>
+
         <a href="<?= BASE_URL ?>/modules/jobs/dashboard.php"
            class="nav-item <?= $__isFloor ? 'active' : '' ?>"
            data-label="Workshop Floor">

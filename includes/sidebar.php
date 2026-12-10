@@ -340,6 +340,12 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
 
         <?php // authRole(), not hasRole() — see modules/jobs/dashboard.php. ?>
         <?php if (canAccess('jobs') && authRole() !== 'mechanic'): ?>
+        <a href="<?= BASE_URL ?>/modules/workshop/index.php"
+           class="nav-item <?= isActive('/modules/workshop/') ?>"
+           data-label="Workshop Dashboard">
+            <i class="fa fa-chart-pie"></i><span>Workshop Dashboard</span>
+        </a>
+
         <a href="<?= BASE_URL ?>/modules/jobs/dashboard.php"
            class="nav-item <?= isActive('/modules/jobs/dashboard.php') ?>"
            data-label="Workshop Floor">

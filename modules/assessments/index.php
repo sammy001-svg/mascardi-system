@@ -5,17 +5,6 @@ $pageTitle = 'Assessments';
 $db   = getDB();
 $user = authUser();
 
-// ── Build query based on role ───────────────────────────────────────────────
-$stmt = $db->query("
-    SELECT ca.*, c.chassis_number, c.make, c.model, m.name AS mechanic_name
-    FROM car_assessments ca
-    JOIN cars c ON c.id = ca.car_id
-    LEFT JOIN mechanics m ON m.id = ca.mechanic_id
-    ORDER BY ca.assessment_date DESC, ca.id DESC
-");
-
-$assessments = $stmt->fetchAll();
-
 $typeMeta = [
     'arrival'        => ['Vehicle Intake Protocol',   'bg-info text-dark'],
     'pre_delivery'   => ['Pre-Delivery',              'bg-success'],
@@ -24,12 +13,43 @@ $typeMeta = [
     'workshop'       => ['Workshop',                  'bg-secondary'],
 ];
 
+// ── One kind at a time, when asked for ──────────────────────────────────────
+// The workshop menu links straight to a single kind, so ?type= has to narrow
+// the list rather than be ignored. Only a key of $typeMeta is honoured; it
+// still goes in as a bound parameter, since the day somebody adds a key with
+// a quote in it should not be the day this becomes an injection.
+$filterType = (string)($_GET['type'] ?? '');
+if (!isset($typeMeta[$filterType])) $filterType = '';
+
+$where = $filterType !== '' ? 'WHERE ca.assessment_type = ?' : '';
+$stmt  = $db->prepare("
+    SELECT ca.*, c.chassis_number, c.make, c.model, m.name AS mechanic_name
+    FROM car_assessments ca
+    JOIN cars c ON c.id = ca.car_id
+    LEFT JOIN mechanics m ON m.id = ca.mechanic_id
+    {$where}
+    ORDER BY ca.assessment_date DESC, ca.id DESC
+");
+$stmt->execute($filterType !== '' ? [$filterType] : []);
+$assessments = $stmt->fetchAll();
+
 include __DIR__ . '/../../includes/header.php';
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h5 class="mb-0">Assessments <span class="badge bg-secondary ms-2"><?= count($assessments) ?></span></h5>
+    <h5 class="mb-0">
+        <?= $filterType !== '' ? e($typeMeta[$filterType][0]) : 'Assessments' ?>
+        <span class="badge bg-secondary ms-2"><?= count($assessments) ?></span>
+    </h5>
     <a href="add.php" class="btn btn-primary btn-sm"><i class="fa fa-plus me-1"></i>New Assessment</a>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <a href="index.php" class="btn btn-sm <?= $filterType === '' ? 'btn-primary' : 'btn-outline-secondary' ?>">All</a>
+    <?php foreach ($typeMeta as $tKey => [$tLabel, $tCls]): ?>
+    <a href="index.php?type=<?= urlencode($tKey) ?>"
+       class="btn btn-sm <?= $filterType === $tKey ? 'btn-primary' : 'btn-outline-secondary' ?>"><?= e($tLabel) ?></a>
+    <?php endforeach; ?>
 </div>
 
 

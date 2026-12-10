@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
 requireLogin();
 canAccess('assessments') || die('Access denied.');
 canWrite('assessments') || die('Permission denied.');
@@ -7,6 +8,7 @@ canWrite('assessments') || die('Permission denied.');
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 $db   = getDB();
+assessmentTypesEnsure($db);
 $user = authUser();
 
 $assessment = $db->prepare("SELECT ca.*, c.make, c.model, c.year, c.chassis_number FROM car_assessments ca JOIN cars c ON c.id=ca.car_id WHERE ca.id=?");

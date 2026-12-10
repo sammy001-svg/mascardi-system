@@ -48,7 +48,7 @@ if ($role === 'hr_manager') {
 // super admin's dashboard — total fleet, revenue month to date, cars sold — none
 // of which tells them what to do next.
 if ($role === 'workshop_manager') {
-    header('Location: ' . BASE_URL . '/modules/jobs/dashboard.php');
+    header('Location: ' . BASE_URL . '/modules/workshop/index.php');
     exit;
 }
 
