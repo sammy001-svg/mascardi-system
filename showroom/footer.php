@@ -98,13 +98,22 @@
     </div>
 
     <!-- Bottom bar -->
+    <?php /* "Delete my data" lives here rather than in a column above because
+             this is the row people look in for it, and because Meta is given
+             this exact address as the app's data-deletion instructions URL --
+             a reviewer who cannot find the link treats the integration as
+             having no way to ask. Kept at the copyright's own contrast for the
+             same reason: a legal link nobody can read is not a link. */ ?>
     <div style="border-top:1px solid rgba(255,255,255,.08);padding:24px 0">
-        <div class="lx-wrap d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="lx-wrap d-flex justify-content-between align-items-center flex-wrap gap-3">
             <div style="font-size:12px;color:rgba(255,255,255,.3);letter-spacing:.04em">
                 &copy; <?= date('Y') ?> <?= htmlspecialchars($__companyName) ?>. All rights reserved.
             </div>
-            <div style="font-size:11px;color:rgba(255,255,255,.2);letter-spacing:.1em;text-transform:uppercase">
-                Powered by Mascardi System
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+                <a href="<?= BASE_URL ?>/showroom/data-deletion.php" class="ft-legal">Delete My Data</a>
+                <span style="font-size:11px;color:rgba(255,255,255,.2);letter-spacing:.1em;text-transform:uppercase">
+                    Powered by Mascardi System
+                </span>
             </div>
         </div>
     </div>
@@ -120,6 +129,11 @@
     padding: 5px 0; transition: color .25s var(--ease);
 }
 .ft-link:hover { color: #fff; }
+.ft-legal {
+    font-size: 12px; color: rgba(255,255,255,.45); letter-spacing: .04em;
+    text-decoration: none; transition: color .25s var(--ease);
+}
+.ft-legal:hover { color: #fff; text-decoration: underline; }
 .ft-icon {
     width: 40px; height: 40px; border: 1px solid rgba(255,255,255,.2); border-radius: var(--r);
     display: flex; align-items: center; justify-content: center;
