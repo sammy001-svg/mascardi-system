@@ -88,6 +88,10 @@
        channels so the gradient can ask for it at eight different opacities
        without the theme repeating itself. */
     --wk-veil-rgb:    232,240,255;
+    /* A flat tint over the whole photograph, on top of the gradient. A picture
+       left at full strength beside these muted cards reads as a window cut in
+       the page rather than as its background. */
+    --wk-veil-wash:   rgba(232,240,255,.12);
 
     --wk-r:           16px;
     --wk-r-sm:        10px;
@@ -158,6 +162,9 @@
     --wk-hero-p:      #93a7c8;
     --wk-hero-art:    rgba(150,185,255,.26);
     --wk-veil-rgb:    22,41,79;
+    /* Heavier in the dark theme: a daylight photograph is the brightest thing
+       on a near-black page by a wide margin. */
+    --wk-veil-wash:   rgba(16,26,48,.40);
 
     --wk-shadow:      0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.30);
 
@@ -389,15 +396,19 @@
             rgb(var(--wk-veil-rgb))        0,
             rgb(var(--wk-veil-rgb))        max(36%, 500px),
             rgba(var(--wk-veil-rgb), .88)  max(50%, 600px),
-            rgba(var(--wk-veil-rgb), .22)  max(80%, 820px),
-            rgba(var(--wk-veil-rgb), .08)  100%),
+            rgba(var(--wk-veil-rgb), .24)  max(80%, 820px),
+            rgba(var(--wk-veil-rgb), .12)  93%,
+            /* Lifting again at the very edge, so the photograph is set into
+               the card rather than cut off by it. */
+            rgba(var(--wk-veil-rgb), .30)  100%),
         /* A whisper top and bottom, so the photograph meets the card's rounded
            edge instead of being cut off by it. */
         linear-gradient(180deg,
             rgba(var(--wk-veil-rgb), .26)  0,
             rgba(var(--wk-veil-rgb), 0)    34%,
             rgba(var(--wk-veil-rgb), 0)    64%,
-            rgba(var(--wk-veil-rgb), .30)  100%);
+            rgba(var(--wk-veil-rgb), .30)  100%),
+        linear-gradient(var(--wk-veil-wash), var(--wk-veil-wash));
 }
 
 /* ── Stat tiles ──────────────────────────────────────────────────────────── */

@@ -291,9 +291,17 @@ $add($aUnbilled, 'fa-file-invoice-dollar', 'info',
 
    One photograph per vehicle, so the reel is never the same car twice running,
    and vehicles on the workshop floor come first because that is the room this
-   screen is about. Every file is checked on disk before it is offered: a row
-   pointing at a photograph that is not there would be a blank frame sitting in
-   the middle of the reel for seven seconds. */
+   screen is about.
+
+   Every file is opened before it is offered, not merely found. is_file() was
+   the first guard here and it was not enough: a half-finished upload leaves a
+   file on disk with a JPEG header and nothing behind it, which the browser
+   cannot decode — and the system's own broken-image handler then greys it to
+   a quarter opacity, so the reel shows a washed-out rectangle for a full dwell.
+   getimagesize() reads the header and says so for the price of a few hundred
+   bytes. The width floor is for the same reason from the other end: a 64px
+   tracking pixel stretched across a wall screen is not a photograph of a car.
+   The loop stops at six, so on a healthy yard it opens six files, not sixteen. */
 require_once __DIR__ . '/../../includes/images.php';
 
 /* $order is written here, never passed in — it names columns, which no bound
@@ -316,7 +324,9 @@ if (!$heroRows) $heroRows = $heroPick('ORDER BY ci2.is_primary DESC, ci2.id ASC'
 
 $heroCars = [];
 foreach ($heroRows as $r) {
-    if (!$r['file_path'] || !is_file(BASE_PATH . '/uploads/cars/' . $r['file_path'])) continue;
+    if (!$r['file_path']) continue;
+    $size = @getimagesize(BASE_PATH . '/uploads/cars/' . $r['file_path']);
+    if (!$size || (int)$size[0] < 640) continue;
     $heroCars[] = $r;
     if (count($heroCars) === 6) break;
 }
