@@ -223,7 +223,13 @@ $quick = array_values(array_filter([
     canAccess('parts_requests')   ? ['Request parts',     'fa-gears', BASE_URL . '/modules/parts_requests/add.php'] : null,
 ]));
 
-wkHead('Dashboard');
+/* The dashboard goes through the same chrome as every other page. It used to
+   build its own document, which meant the workshop had two sets of screen
+   furniture that had to be kept looking alike by hand — and the dashboard was
+   the one missing the notification bell, the toasts and the CSRF stamping that
+   the rest of the system gets for free. */
+$pageTitle = 'Dashboard';
+include __DIR__ . '/../../includes/header.php';
 ?>
 
 <!-- ── Welcome ─────────────────────────────────────────────────────────── -->
@@ -521,7 +527,8 @@ wkHead('Dashboard');
 <?php
 /* The chart colours are read off the stylesheet rather than repeated here, so
    the legend swatches beside them can never drift out of step. */
-ob_start(); ?>
+?>
+<script src="<?= BASE_URL ?>/assets/vendor/chartjs/chart.umd.min.js?v=4.4.0"></script>
 <script>
 (function () {
     'use strict';
@@ -644,4 +651,4 @@ ob_start(); ?>
 }());
 </script>
 <?php
-wkFoot(ob_get_clean());
+include __DIR__ . '/../../includes/footer.php';

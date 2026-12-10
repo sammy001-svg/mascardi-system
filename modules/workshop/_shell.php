@@ -26,7 +26,22 @@
 if (!function_exists('wkNav')) {
 
 /**
- * The menu, in workflow order.
+ * Does this request wear the workshop interface?
+ *
+ * True for the workshop manager, whose whole working day is the workshop, and
+ * on the workshop's own pages whoever is looking — so an administrator opening
+ * the dashboard sees the thing as it was designed, without their own menu
+ * being rearranged underneath them for the rest of the session.
+ */
+function wkChromeActive(): bool
+{
+    static $yes = null;
+    if ($yes !== null) return $yes;
+    if (function_exists('authRole') && authRole() === 'workshop_manager') return $yes = true;
+    return $yes = str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/workshop/');
+}
+
+/** The menu, in workflow order.
  *
  * @return array<int, array{key:string, label:string, icon:string, url:string,
  *                          match:string, children?:array}>
@@ -96,56 +111,21 @@ function wkAssessmentKinds(): array
     ];
 }
 
-/** Initials for the avatar, from however much of a name there is. */
-function wkInitials(string $name): string
-{
-    $parts = preg_split('/\s+/', trim($name)) ?: [];
-    $parts = array_values(array_filter($parts));
-    if (!$parts) return '?';
-    $first = mb_substr($parts[0], 0, 1);
-    $last  = count($parts) > 1 ? mb_substr($parts[count($parts) - 1], 0, 1) : '';
-    return mb_strtoupper($first . $last);
-}
-
 /**
- * Opens the document and everything above the page content.
+ * The workshop sidebar, on its own.
  *
- * @param string $title what goes in the tab and the top bar
+ * Pulled out of wkHead() so the shared chrome in includes/header.php can render
+ * exactly the same menu. One menu, one place it is written down — otherwise the
+ * two drift and the workshop ends up with two different answers to "what is in
+ * the workshop".
  */
-function wkHead(string $title): void
+function wkSidebar(): void
 {
-    $user    = authUser() ?? ['name' => '', 'role' => ''];
     $company = getSetting('company_name', 'Mascardi');
-    $uri     = $_SERVER['REQUEST_URI'] ?? '';
     $support = getSetting('company_phone', '');
-    $v       = (int)@filemtime(BASE_PATH . '/assets/css/workshop.css');
+    $uri     = $_SERVER['REQUEST_URI'] ?? '';
     $b       = BASE_URL;
     ?>
-<!DOCTYPE html>
-<html lang="en" data-theme="light">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title><?= e($title) ?> — <?= e($company) ?> Workshop</title>
-<meta name="csrf-token" content="<?= csrfToken() ?>">
-<meta name="theme-color" content="#2563eb">
-<meta name="color-scheme" content="light">
-<link rel="icon" href="<?= $b ?>/assets/images/icons/favicon.ico" sizes="any">
-<?php /* The same files the rest of the system serves, from this site rather
-         than a CDN — a floor panel on a workshop connection should not wait on
-         three strangers before it can paint. */ ?>
-<link rel="preload" as="font" type="font/woff2" crossorigin href="<?= $b ?>/assets/vendor/inter/inter-latin.woff2">
-<link href="<?= $b ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
-<link href="<?= $b ?>/assets/vendor/bootstrap/bootstrap.min.css?v=5.3.3" rel="stylesheet">
-<link href="<?= $b ?>/assets/vendor/fontawesome/css/all.min.css?v=6.5.0" rel="stylesheet">
-<link href="<?= $b ?>/assets/css/workshop.css?v=<?= $v ?>" rel="stylesheet">
-</head>
-<body class="wk">
-
-<a class="wk-skip" href="#wkMain">Skip to content</a>
-
-<div class="wk-shell">
-
   <!-- ── Sidebar ─────────────────────────────────────────── -->
   <div class="wk-scrim" id="wkScrim" hidden></div>
   <aside class="wk-side" id="wkSide">
@@ -205,88 +185,51 @@ function wkHead(string $title): void
         </svg>
     </div>
   </aside>
-
-  <!-- ── Main ────────────────────────────────────────────── -->
-  <div class="wk-main">
-    <header class="wk-top">
-        <button class="wk-burger" id="wkBurger" type="button" aria-label="Open the menu" aria-expanded="false" aria-controls="wkSide">
-            <i class="fa fa-bars" aria-hidden="true"></i>
-        </button>
-
-        <form class="wk-search" role="search" action="<?= $b ?>/modules/jobs/index.php" method="get">
-            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
-            <input type="search" name="q" placeholder="Search job cards, vehicles, registrations…"
-                   aria-label="Search job cards" value="<?= e((string)($_GET['q'] ?? '')) ?>">
-        </form>
-
-        <div class="wk-top-right">
-            <a class="wk-bell" href="<?= $b ?>/modules/notifications/index.php" aria-label="Notifications">
-                <i class="fa fa-bell" aria-hidden="true"></i>
-                <?php
-                $unread = 0;
-                try {
-                    $st = getDB()->prepare("SELECT COUNT(*) FROM notifications
-                                            WHERE user_id = ? AND is_read = 0");
-                    $st->execute([(int)($user['id'] ?? 0)]);
-                    $unread = (int)$st->fetchColumn();
-                } catch (\Throwable $e) { $unread = 0; }
-                if ($unread > 0): ?>
-                <span class="wk-bell-dot"><?= $unread > 9 ? '9+' : (int)$unread ?></span>
-                <?php endif; ?>
-            </a>
-            <a class="wk-who" href="<?= $b ?>/profile.php">
-                <span class="wk-avatar"><?= e(wkInitials((string)($user['name'] ?? ''))) ?></span>
-                <span class="wk-who-text">
-                    <strong><?= e($user['name'] ?? '') ?></strong>
-                    <span><?= e(ucwords(str_replace('_', ' ', (string)($user['role'] ?? '')))) ?></span>
-                </span>
-            </a>
-        </div>
-    </header>
-
-    <main class="wk-body" id="wkMain">
-    <?php $flash = getFlash(); if ($flash): ?>
-        <div class="wk-flash wk-flash-<?= e($flash['type'] === 'error' ? 'danger' : $flash['type']) ?>">
-            <i class="fa fa-<?= $flash['type'] === 'success' ? 'circle-check' : 'circle-exclamation' ?>" aria-hidden="true"></i>
-            <?= e($flash['message']) ?>
-        </div>
-    <?php endif; ?>
-<?php
+    <?php
 }
 
-/** Closes everything wkHead opened. */
-function wkFoot(string $extraJs = ''): void
+/**
+ * What makes the menu a drawer on a small screen.
+ *
+ * Shared for the same reason the sidebar is: the markup and the behaviour that
+ * drives it have to stay in step, and they only do that if they live together.
+ */
+function wkDrawerJs(): void
 {
-    $b = BASE_URL;
     ?>
-    </main>
-  </div>
-</div>
-
 <script>
 (function () {
     'use strict';
     /* The menu is a drawer below 1100px. The scrim is what closes it — a tap
        anywhere off the menu, which is what a thumb does without being told. */
     var side = document.getElementById('wkSide');
-    var burger = document.getElementById('wkBurger');
     var scrim = document.getElementById('wkScrim');
+    if (!side || !scrim) return;
+    /* Two buttons can open this menu: the workshop's own, and the one the
+       shared chrome already puts in its top bar. Whichever the page has. */
+    var burgers = ['wkBurger', 'sidebarToggle']
+        .map(function (id) { return document.getElementById(id); })
+        .filter(Boolean);
     function open(yes) {
         side.classList.toggle('open', yes);
         scrim.hidden = !yes;
-        burger.setAttribute('aria-expanded', yes ? 'true' : 'false');
+        burgers.forEach(function (b) { b.setAttribute('aria-expanded', yes ? 'true' : 'false'); });
         document.body.classList.toggle('wk-locked', yes);
     }
-    burger && burger.addEventListener('click', function () { open(!side.classList.contains('open')); });
-    scrim && scrim.addEventListener('click', function () { open(false); });
+    burgers.forEach(function (b) {
+        b.addEventListener('click', function () { open(!side.classList.contains('open')); });
+    });
+    scrim.addEventListener('click', function () { open(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') open(false); });
 }());
 </script>
-<script src="<?= $b ?>/assets/vendor/chartjs/chart.umd.min.js?v=4.4.0"></script>
-<?= $extraJs ?>
-</body>
-</html>
-<?php
+    <?php
 }
+
+/* wkHead() and wkFoot() used to live here: a second, standalone document for
+   the dashboard alone. They are gone. The dashboard goes through
+   includes/header.php like every other page, and the two pieces that make the
+   workshop look like the workshop — wkSidebar() and wkDrawerJs() above — are
+   called from there. One set of furniture, one place it is written down. */
 
 } // function_exists

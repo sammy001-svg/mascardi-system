@@ -65,7 +65,13 @@
 .wk.wk-locked { overflow: hidden; }
 
 .wk *, .wk *::before, .wk *::after { box-sizing: border-box; }
-.wk a { text-decoration: none; color: inherit; }
+/* Scoped to the furniture and to this page's own components, never to `.wk a`.
+   The workshop skin is worn by ordinary module pages too, and a blanket
+   `color: inherit` on every anchor would strip the colour off every link in
+   every list and form in the system. */
+.wk-side a, .wk-top a, .wk-card a, .wk-hero a, .wk-cal a, .wk-flash a, .wk-skip {
+    text-decoration: none; color: inherit;
+}
 
 .wk-skip {
     position: absolute; left: -9999px; top: 0; z-index: 100;
@@ -417,3 +423,108 @@
 
 /* A period or scope that belongs to the panel's title rather than to a control. */
 .wk-sub-note { font-size: 11px; font-weight: 400; color: var(--wk-ink-3); }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   The skin, worn by an ordinary page
+
+   Everything above dresses the workshop's own dashboard, which builds its own
+   document. The nine modules behind the menu do not: they are shared with the
+   rest of the system and go through includes/header.php like everything else.
+
+   So rather than duplicate nine pages, the shared chrome swaps in this
+   sidebar and this surface, and the rules below teach the existing wrappers —
+   #appShell, .main-wrap, .page-body, .app-topbar — to behave like the ones the
+   dashboard uses. Same furniture, same light, one implementation.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+body.wk-embed #appShell { display: flex; min-height: 100vh; background: var(--wk-plane); }
+body.wk-embed .main-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+body.wk-embed .page-body { padding: 14px 22px 26px; flex: 1; }
+
+/* The top bar keeps its contents — Karl, the bell, the account menu all still
+   work — and only changes what it looks like. */
+body.wk-embed .app-topbar {
+    background: transparent; border: 0; box-shadow: none;
+    padding: 14px 22px 4px; min-height: 0; position: static;
+}
+body.wk-embed .topbar-title { font-size: 17px; font-weight: 650; color: var(--wk-ink); }
+body.wk-embed .topbar-left { gap: 12px; }
+body.wk-embed .topbar-icon-btn, body.wk-embed .toggle-btn {
+    background: var(--wk-surface); border: 1px solid var(--wk-line); color: var(--wk-ink);
+    border-radius: 11px;
+}
+body.wk-embed .topbar-icon-btn:hover, body.wk-embed .toggle-btn:hover { border-color: #bed4fb; color: var(--wk-blue); }
+body.wk-embed .topbar-user { background: transparent; border: 0; }
+body.wk-embed .topbar-avatar { background: var(--wk-blue); color: #fff; }
+body.wk-embed .topbar-username { color: var(--wk-ink); }
+body.wk-embed .topbar-userrole, body.wk-embed .topbar-date { color: var(--wk-ink-2); }
+
+/* Panels inside a module page, matched to the dashboard's. */
+body.wk-embed .card {
+    background: var(--wk-surface); border: 1px solid var(--wk-line);
+    border-radius: var(--wk-r); box-shadow: var(--wk-shadow);
+}
+/* The house table header is a slab of #1e293b, set with !important in both
+   themes. It is deliberate everywhere else and it is kept everywhere else —
+   but under workshop lighting a dark bar across a light page is the one thing
+   that glares, so here it becomes a hairline like the rest of the furniture.
+   Same selector and same weight, or the original simply wins. */
+body.wk-embed .table > thead > tr > th {
+    background: var(--wk-surface-2) !important;
+    color: var(--wk-ink-2) !important;
+    border-bottom: 1px solid var(--wk-line) !important;
+    text-transform: none !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    letter-spacing: .01em !important;
+}
+body.wk-embed .table > tbody td { border-color: var(--wk-line-soft); }
+
+/* Status badges, in the dashboard's register rather than six saturated
+   rectangles. The colour still carries the meaning; it just stops shouting. */
+body.wk-embed .badge {
+    font-weight: 600; font-size: 11px; letter-spacing: 0;
+    padding: 5px 10px; border-radius: 999px;
+}
+/* The same six pairs the dashboard's own chips use, so a status reads the
+   same whichever screen it is on. */
+body.wk-embed .badge.bg-success  { background: #e9f9ee !important; color: #0a5c1c !important; }
+body.wk-embed .badge.bg-primary  { background: #eaf1ff !important; color: #1c3f9c !important; }
+body.wk-embed .badge.bg-info     { background: #e4f3fd !important; color: #0b5e94 !important; }
+body.wk-embed .badge.bg-warning  { background: #fff5e0 !important; color: #7a4d00 !important; }
+body.wk-embed .badge.bg-danger   { background: #fdeceb !important; color: #8f1f1f !important; }
+body.wk-embed .badge.bg-secondary{ background: #f1f3f7 !important; color: #475467 !important; }
+body.wk-embed .badge.bg-dark     { background: #eceff4 !important; color: #344054 !important; }
+body.wk-embed .badge.text-dark   { color: inherit !important; }
+
+/* The workshop's own search, dropped into the shared top bar. */
+.wk-top-search { position: relative; flex: 1; max-width: 380px; margin: 0 0 0 4px; }
+.wk-top-search i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    color: var(--wk-ink-3); font-size: 13px; pointer-events: none; }
+.wk-top-search input {
+    width: 100%; border: 1px solid var(--wk-line); background: var(--wk-surface);
+    border-radius: 13px; padding: 9px 14px 9px 36px; font-size: 13px;
+    color: var(--wk-ink); font-family: inherit;
+}
+.wk-top-search input::placeholder { color: var(--wk-ink-3); }
+.wk-top-search input:focus { outline: 0; border-color: #b9d0fb; box-shadow: 0 0 0 4px rgba(37,99,235,.1); }
+@media (max-width: 820px) {
+    body.wk-embed .page-body, body.wk-embed .app-topbar { padding-left: 14px; padding-right: 14px; }
+    .wk-top-search { display: none; }
+}
+
+/* Bootstrap paints <code> crimson. On a parts list or a job card, a chassis
+   number in alarm-pink reads as an error rather than as an identifier. */
+body.wk-embed code, body.wk-embed .font-monospace {
+    color: var(--wk-ink-2); background: var(--wk-surface-2);
+    padding: 2px 6px; border-radius: 6px; font-size: 12px;
+}
+body.wk-embed .form-control, body.wk-embed .form-select {
+    border-radius: 11px; border-color: var(--wk-line);
+}
+body.wk-embed .form-control:focus, body.wk-embed .form-select:focus {
+    border-color: #b9d0fb; box-shadow: 0 0 0 4px rgba(37,99,235,.1);
+}
+body.wk-embed .btn { border-radius: 11px; }
+body.wk-embed .nav-section { color: inherit; }
+body.wk-embed .badge.bg-purple  { background: #f1ebfd !important; color: #5b2bb8 !important; }

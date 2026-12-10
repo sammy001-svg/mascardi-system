@@ -19,15 +19,19 @@ function isActive(string $path): string {
 // sidebar_admin.php is left in place: nothing includes it now, but it is the
 // cut-down menu itself and is worth keeping should a reduced role be wanted.
 
-// Customer Relations Managers get a lean, focused sidebar
-if (authRole() === 'customer_relations') {
-    include __DIR__ . '/sidebar_crm.php';
+// The workshop interface comes with the workshop menu. This is checked before
+// the role branches below because it is not only about the role: an
+// administrator on a workshop page gets the workshop's screen, menu included,
+// rather than a light-skinned page with the office menu down the side.
+require_once __DIR__ . '/../modules/workshop/_shell.php';
+if (wkChromeActive()) {
+    include __DIR__ . '/sidebar_workshop.php';
     return;
 }
 
-// The workshop manager gets the workshop, and only the workshop
-if (authRole() === 'workshop_manager') {
-    include __DIR__ . '/sidebar_workshop.php';
+// Customer Relations Managers get a lean, focused sidebar
+if (authRole() === 'customer_relations') {
+    include __DIR__ . '/sidebar_crm.php';
     return;
 }
 

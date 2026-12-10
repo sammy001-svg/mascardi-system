@@ -1,4 +1,11 @@
-<?php ob_start(); ?><!DOCTYPE html>
+<?php
+ob_start();
+/* The workshop wears its own interface — a light surface and the workshop's
+   own menu — and it wears it on ordinary module pages too, not only on its
+   dashboard. wkChromeActive() decides; everything below just asks. */
+require_once __DIR__ . '/../modules/workshop/_shell.php';
+$__wk = wkChromeActive();
+?><!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -6,7 +13,14 @@
 <title><?= isset($pageTitle) ? e($pageTitle) . ' — ' : '' ?><?= e(getSetting('company_name', APP_NAME)) ?></title>
 
 <!-- Theme — applied before first paint. Dark is the default;
-     light only when the user explicitly switched to it. -->
+     light only when the user explicitly switched to it.
+
+     The workshop is the exception and is always light. It is a floor screen as
+     much as a desk screen, often wall-mounted under workshop lighting, where a
+     dark interface goes to mirror and glare. -->
+<?php if ($__wk): ?>
+<script>window.mascardiForceLight = true;</script>
+<?php else: ?>
 <script>
 (function () {
     try {
@@ -18,6 +32,7 @@
     }
 }());
 </script>
+<?php endif; ?>
 
 <!-- PWA — Web App Manifest -->
 <link rel="manifest" href="<?= BASE_URL ?>/manifest.php">
@@ -96,6 +111,9 @@
       href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
 <link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(BASE_PATH . '/assets/css/style.css') ?: time() ?>" rel="stylesheet">
+<?php if ($__wk): ?>
+<link href="<?= BASE_URL ?>/assets/css/workshop.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/workshop.css') ?>" rel="stylesheet">
+<?php endif; ?>
 <meta name="csrf-token" content="<?= csrfToken() ?>">
 
 <!-- PWA — capture install prompt BEFORE any other scripts load -->
@@ -110,7 +128,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 });
 </script>
 </head>
-<body>
+<body<?= $__wk ? ' class="wk wk-embed"' : '' ?>>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->
@@ -332,6 +350,13 @@ window.addEventListener('beforeinstallprompt', function(e) {
             <i class="fa fa-bars"></i>
         </button>
         <span class="topbar-title"><?= isset($pageTitle) ? e($pageTitle) : 'Dashboard' ?></span>
+        <?php if ($__wk): ?>
+        <form class="wk-top-search" role="search" action="<?= BASE_URL ?>/modules/jobs/index.php" method="get">
+            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" name="q" placeholder="Search job cards, vehicles, registrations…"
+                   aria-label="Search job cards" value="<?= e((string)($_GET['q'] ?? '')) ?>">
+        </form>
+        <?php endif; ?>
     </div>
 
     <div class="topbar-right">
@@ -399,9 +424,13 @@ window.addEventListener('beforeinstallprompt', function(e) {
         <span id="networkStatusDot" class="network-dot network-online" title="Online"></span>
 
         <!-- Dark mode toggle -->
+        <?php /* The workshop is always light, so a switch that cannot switch
+                 anything does not belong in its top bar. */
+        if (!$__wk): ?>
         <button class="topbar-icon-btn" id="themeToggle" title="Toggle dark mode">
             <i class="fa fa-moon" id="themeIcon"></i>
         </button>
+        <?php endif; ?>
 
         <?php
         // Fetch profile image for topbar (add column silently if missing)

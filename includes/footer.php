@@ -1,5 +1,8 @@
 </div><!-- /page-body -->
 </div><!-- /main-wrap -->
+<?php /* The workshop menu is a drawer below 1100px. Its markup went in with
+         wkSidebar(); this is the behaviour that goes with it. */
+if (!empty($__wk)) wkDrawerJs(); ?>
 </div><!-- /appShell -->
 
 <!-- Toast notification stack -->
