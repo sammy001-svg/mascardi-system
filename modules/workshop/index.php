@@ -284,6 +284,43 @@ $add($aUnbilled, 'fa-file-invoice-dollar', 'info',
      fn($n) => $n === 1 ? 'finished job has not been invoiced' : 'finished jobs have not been invoiced',
      BASE_URL . '/modules/jobs/index.php?status=completed', canAccess('jobs'));
 
+/* ── The vehicles behind the welcome ─────────────────────────────────────── */
+/* The hero carried a drawing of a car on a lift. Photographs of the yard's own
+   stock say more than a drawing can, and they stay current by themselves — the
+   reel changes as the stock changes, with nobody maintaining it.
+
+   One photograph per vehicle, so the reel is never the same car twice running,
+   and vehicles on the workshop floor come first because that is the room this
+   screen is about. Every file is checked on disk before it is offered: a row
+   pointing at a photograph that is not there would be a blank frame sitting in
+   the middle of the reel for seven seconds. */
+require_once __DIR__ . '/../../includes/images.php';
+
+/* $order is written here, never passed in — it names columns, which no bound
+   parameter can do. */
+$heroPick = function (string $order) use ($db): array {
+    return wkRows($db, "SELECT c.id, c.make, c.model, c.year, c.registration_number, ci.file_path
+                          FROM cars c
+                          JOIN car_images ci ON ci.id = (SELECT ci2.id FROM car_images ci2
+                                                          WHERE ci2.car_id = c.id
+                                                          {$order} LIMIT 1)
+                         WHERE COALESCE(c.status, '') NOT IN ('sold', 'archived')
+                      ORDER BY (c.status = 'in_workshop') DESC, c.id DESC
+                         LIMIT 16");
+};
+$heroRows = $heroPick('ORDER BY ci2.sort_order ASC, ci2.is_primary DESC, ci2.id ASC');
+/* sort_order arrived with the gallery reordering, and it is added by a
+   migration a dashboard has no business running. Where it is not there yet,
+   fall back to the ordering every query used before it existed. */
+if (!$heroRows) $heroRows = $heroPick('ORDER BY ci2.is_primary DESC, ci2.id ASC');
+
+$heroCars = [];
+foreach ($heroRows as $r) {
+    if (!$r['file_path'] || !is_file(BASE_PATH . '/uploads/cars/' . $r['file_path'])) continue;
+    $heroCars[] = $r;
+    if (count($heroCars) === 6) break;
+}
+
 /* The dashboard goes through the same chrome as every other page. It used to
    build its own document, which meant the workshop had two sets of screen
    furniture that had to be kept looking alike by hand — and the dashboard was
@@ -294,7 +331,26 @@ include __DIR__ . '/../../includes/header.php';
 ?>
 
 <!-- ── Welcome ─────────────────────────────────────────────────────────── -->
-<section class="wk-hero">
+<section class="wk-hero<?= $heroCars ? ' has-reel' : '' ?>">
+    <?php if ($heroCars): ?>
+    <?php /* Decorative, so no alt text and no place in the reading order: the
+             welcome beside it already says where you are, and a screen reader
+             announcing six vehicle photographs before the first figure would be
+             six interruptions that tell nobody anything. */ ?>
+    <div class="wk-hero-reel" id="wkReel" aria-hidden="true">
+        <?php foreach ($heroCars as $i => $hc): $set = imgSrcset('cars', $hc['file_path']); ?>
+        <div class="wk-hero-frame<?= $i === 0 ? ' on' : '' ?>">
+            <img src="<?= BASE_URL ?>/uploads/cars/<?= e($hc['file_path']) ?>" alt=""
+                 <?php if ($set): ?>srcset="<?= e($set) ?>" sizes="(max-width: 1100px) 100vw, 62vw"<?php endif; ?>
+                 loading="<?= $i === 0 ? 'eager' : 'lazy' ?>" decoding="async">
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <?php /* The photographs sit under a veil that is solid where the words are
+             and clears to the right, so the welcome is read against the hero's
+             own colour whatever the next picture turns out to be. */ ?>
+    <div class="wk-hero-veil" aria-hidden="true"></div>
+    <?php endif; ?>
     <div class="wk-hero-text">
         <div class="k">Welcome to the</div>
         <h1><?= e(getSetting('company_name', 'Mascardi')) ?> Workshop</h1>
@@ -310,6 +366,9 @@ include __DIR__ . '/../../includes/header.php';
         </a>
         <?php endif; ?>
     </div>
+    <?php /* The drawing is the understudy: it appears only when the yard has no
+             photographs on file, so the hero is never an empty block. */ ?>
+    <?php if (!$heroCars): ?>
     <div class="wk-hero-art" aria-hidden="true">
         <svg viewBox="0 0 420 180" fill="none" xmlns="http://www.w3.org/2000/svg">
             <circle cx="330" cy="54" r="76" fill="currentColor" fill-opacity=".12"/>
@@ -333,6 +392,7 @@ include __DIR__ . '/../../includes/header.php';
             </g>
         </svg>
     </div>
+    <?php endif; ?>
 </section>
 
 <!-- ── The four figures ────────────────────────────────────────────────── -->
@@ -616,6 +676,47 @@ include __DIR__ . '/../../includes/header.php';
 </div>
 
 <?php
+/* The hero's reel is driven here rather than inside the chart script below,
+   because it must not stop working on a day the chart library does not load. */
+?>
+<script>
+(function () {
+    'use strict';
+    /* ── The reel ────────────────────────────────────────────────────────────
+       One photograph at a time, the next sliding in from the right. */
+    var reel = document.getElementById('wkReel');
+    var frames = reel ? [].slice.call(reel.children) : [];
+    /* One photograph is a picture, not a reel — and somebody who has asked
+       their machine to stop moving things has asked this to stop too. It still
+       shows the first vehicle; it just stays on it. */
+    if (frames.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        var at = 0, timer = null;
+        var step = function () {
+            var from = frames[at];
+            at = (at + 1) % frames.length;
+            var to = frames[at];
+            from.classList.remove('on');
+            from.classList.add('out');
+            to.classList.add('on');
+            /* Parked back on the right, ready to come round again. Done after
+               the slide rather than at once, or the outgoing photograph would
+               jump across the hero on its way to the starting line. */
+            window.setTimeout(function () { from.classList.remove('out'); }, 1300);
+        };
+        var start = function () { if (!timer) timer = window.setInterval(step, 6500); };
+        var stop  = function () { window.clearInterval(timer); timer = null; };
+        /* A hidden tab is often a wall screen on a dimmed monitor or a window
+           behind another. Browsers throttle the timer there rather than stop
+           it, which leaves the reel to catch up in a rush when it comes back. */
+        document.addEventListener('visibilitychange', function () {
+            document.hidden ? stop() : start();
+        });
+        if (!document.hidden) start();
+    }
+}());
+</script>
+
+<?php
 /* The chart colours are read off the stylesheet rather than repeated here, so
    the legend swatches beside them can never drift out of step. */
 ?>
@@ -775,7 +876,6 @@ include __DIR__ . '/../../includes/header.php';
     new MutationObserver(paint).observe(document.documentElement, {
         attributes: true, attributeFilter: ['data-theme']
     });
-
     /* Table twins. The chart is the quick read; the table is the one that
        survives colour blindness, printing and a screen reader. */
     [].forEach.call(document.querySelectorAll('[data-tv]'), function (btn) {

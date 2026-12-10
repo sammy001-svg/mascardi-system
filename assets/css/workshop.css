@@ -84,6 +84,10 @@
     --wk-hero-k:      #3a5a9b;
     --wk-hero-p:      #44608f;
     --wk-hero-art:    rgba(23,64,184,.30);
+    /* The veil over the photographs: the hero's own left-hand colour, given as
+       channels so the gradient can ask for it at eight different opacities
+       without the theme repeating itself. */
+    --wk-veil-rgb:    232,240,255;
 
     --wk-r:           16px;
     --wk-r-sm:        10px;
@@ -153,6 +157,7 @@
     --wk-hero-k:      #9fb6e0;
     --wk-hero-p:      #93a7c8;
     --wk-hero-art:    rgba(150,185,255,.26);
+    --wk-veil-rgb:    22,41,79;
 
     --wk-shadow:      0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.30);
 
@@ -342,6 +347,58 @@
 /* The illustration draws itself in currentColor so one token re-lights the
    whole thing, rather than seven fills each needing a dark twin. */
 .wk-hero-art { color: var(--wk-hero-art); }
+
+/* ── The reel: the yard's own stock behind the welcome ───────────────────── */
+/* A little more room when there are photographs to show, so the reel is a
+   picture rather than a strip. */
+.wk-hero.has-reel { min-height: 206px; }
+.wk-hero-reel { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+
+/* Two elements, two jobs. The frame slides, the photograph inside it drifts.
+   One element cannot do both: an animated transform overrides a transitioned
+   one, and the slide-in would be eaten by the drift. */
+.wk-hero-frame {
+    position: absolute; inset: 0; opacity: 0;
+    transform: translateX(7%);
+    transition: opacity .9s ease, transform 1.25s cubic-bezier(.22,.61,.36,1);
+}
+.wk-hero-frame.on  { opacity: 1; transform: none; }
+.wk-hero-frame.out { opacity: 0; transform: translateX(-7%); }
+.wk-hero-frame img {
+    width: 100%; height: 100%; display: block;
+    object-fit: cover;
+    /* Below centre: number plates, sills and tarmac live in the lower half of
+       a yard photograph, and the roof is rarely the part worth showing. */
+    object-position: center 58%;
+    transform: scale(1.08);
+}
+.wk-hero-frame.on img { animation: wk-pan 9.5s linear forwards; }
+@keyframes wk-pan {
+    from { transform: scale(1.08) translateX(0); }
+    to   { transform: scale(1.16) translateX(-1.6%); }
+}
+
+/* Solid where the words are, clearing to the right. max() rather than a plain
+   percentage because the hero is narrower on a laptop than on a wall screen,
+   and the text does not shrink with it — a percentage alone would let the
+   photograph creep under the last line of a sentence. */
+.wk-hero-veil {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background:
+        linear-gradient(98deg,
+            rgb(var(--wk-veil-rgb))        0,
+            rgb(var(--wk-veil-rgb))        max(36%, 500px),
+            rgba(var(--wk-veil-rgb), .88)  max(50%, 600px),
+            rgba(var(--wk-veil-rgb), .22)  max(80%, 820px),
+            rgba(var(--wk-veil-rgb), .08)  100%),
+        /* A whisper top and bottom, so the photograph meets the card's rounded
+           edge instead of being cut off by it. */
+        linear-gradient(180deg,
+            rgba(var(--wk-veil-rgb), .26)  0,
+            rgba(var(--wk-veil-rgb), 0)    34%,
+            rgba(var(--wk-veil-rgb), 0)    64%,
+            rgba(var(--wk-veil-rgb), .30)  100%);
+}
 
 /* ── Stat tiles ──────────────────────────────────────────────────────────── */
 .wk-grid { display: grid; gap: 16px; }
@@ -562,8 +619,16 @@
     .wk-body, .wk-top { padding-left: 14px; padding-right: 14px; }
     .wk-row-a, .wk-row-b { grid-template-columns: minmax(0, 1fr); }
     .wk-row-a > :nth-child(3), .wk-row-b > :nth-child(3) { grid-column: auto; }
-    .wk-hero { min-height: 0; }
+    .wk-hero, .wk-hero.has-reel { min-height: 0; }
     .wk-hero-art { display: none; }
+    /* The words take the whole width here, so the veil does too — the reel
+       stays, as a suggestion of the yard rather than a picture of it. */
+    .wk-hero-veil {
+        background: linear-gradient(180deg,
+            rgba(var(--wk-veil-rgb), .96) 0,
+            rgba(var(--wk-veil-rgb), .94) 58%,
+            rgba(var(--wk-veil-rgb), .80) 100%);
+    }
     .wk-hero-text { padding: 22px; max-width: none; }
     .wk-hero-text h1 { font-size: 23px; }
     .wk-who-text { display: none; }
@@ -577,7 +642,7 @@
     .wk *, .wk *::before, .wk *::after { transition: none !important; animation: none !important; }
 }
 @media print {
-    .wk-side, .wk-top, .wk-scrim, .wk-quick { display: none !important; }
+    .wk-side, .wk-top, .wk-scrim, .wk-quick, .wk-hero-reel { display: none !important; }
     .wk-card { break-inside: avoid; box-shadow: none; }
 }
 
