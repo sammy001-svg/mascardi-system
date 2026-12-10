@@ -66,8 +66,23 @@
             <div class="col-sm-6 col-lg-4">
                 <div class="ft-head">Visit Us</div>
                 <div style="display:flex;flex-direction:column;gap:16px;font-size:13.5px">
-                    <?php if ($__address): ?>
-                    <div style="line-height:1.7;color:rgba(255,255,255,.7)"><?= htmlspecialchars($__address) ?></div>
+                    <?php
+                    /* Two showrooms now, so each address carries a pin: without one
+                       they stack into what reads as a single run-on address. The
+                       pair sits closer together than the gap to the opening hours,
+                       which belong to both. */
+                    $__branches = array_values(array_filter([$__address, $__address2 ?? '']));
+                    ?>
+                    <?php if ($__branches): ?>
+                    <div style="display:flex;flex-direction:column;gap:10px">
+                        <?php foreach ($__branches as $__b): ?>
+                        <div style="display:flex;gap:10px;line-height:1.7;color:rgba(255,255,255,.7)">
+                            <i class="fa fa-location-dot" aria-hidden="true"
+                               style="color:rgba(255,255,255,.35);font-size:12px;margin-top:5px;flex-shrink:0"></i>
+                            <span><?= htmlspecialchars($__b) ?></span>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
                     <?php endif; ?>
                     <div style="color:rgba(255,255,255,.45)">Mon – Sat · 8:00 AM – 6:00 PM</div>
                     <?php if ($__companyPhone): ?>

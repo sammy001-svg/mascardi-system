@@ -8,6 +8,7 @@ $db = getDB();
 $defaults = [
     'company_name'      => 'Mascardi Showroom',
     'company_address'   => 'Nairobi, Kenya',
+    'company_address_2' => 'Westlands, Spring Valley',
     'company_phone'     => '+254 717 277777',
     'company_email'     => 'sales@mascardi.co',
     'company_pin'       => 'P051234567X',
@@ -119,6 +120,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
         $updates = [
             'company_name'    => trim($_POST['company_name'] ?? ''),
             'company_address' => trim($_POST['company_address'] ?? ''),
+            // Website only -- never reaches a printed document.
+            'company_address_2' => trim($_POST['company_address_2'] ?? ''),
             'company_phone'   => trim($_POST['company_phone'] ?? ''),
             'company_email'   => trim($_POST['company_email'] ?? ''),
             'company_pin'     => trim($_POST['company_pin'] ?? ''),
@@ -365,6 +368,16 @@ include __DIR__ . '/../../includes/header.php';
                 <div class="mb-3">
                     <label class="form-label">Address</label>
                     <textarea name="company_address" class="form-control" rows="2"><?= e($settings['company_address'] ?? '') ?></textarea>
+                    <div class="form-text">The registered address. It is printed on invoices,
+                        quotations, job cards, payslips and every other document, and it is the
+                        first address shown on the website.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Second showroom</label>
+                    <textarea name="company_address_2" class="form-control" rows="2" placeholder="e.g. Westlands, Spring Valley"><?= e($settings['company_address_2'] ?? '') ?></textarea>
+                    <div class="form-text">Shown under <strong>Visit Us</strong> in the website
+                        footer and on the Contact page. It never appears on a printed document.
+                        Leave it empty to show one address only.</div>
                 </div>
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">

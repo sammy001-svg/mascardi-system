@@ -11,6 +11,7 @@ $__companyPhone = getSetting('company_phone',   '');
 $__companyEmail = getSetting('company_email',   '');
 $__whatsapp     = getSetting('whatsapp_number', $__companyPhone);
 $__address      = getSetting('company_address', '');
+$__address2     = getSetting('company_address_2', 'Westlands, Spring Valley');
 $__waClean      = preg_replace('/[^0-9]/', '', $__whatsapp);
 
 $success = false;
@@ -210,8 +211,13 @@ include __DIR__ . '/header.php';
                         preg_replace('/[^0-9]/', '', $__waClean),
                         'https://wa.me/' . $__waClean, 'Chat now', '_blank'];
                 }
-                if ($__address) {
-                    $contactCards[] = ['fa-location-dot', '#d97706', '#fff7ed', 'Address', $__address, null, null, null];
+                /* One address is "Address"; two are showrooms, and the label has
+                   to say so or the second card reads like a correction of the
+                   first. Which is which is in the text -- Lavington, Westlands. */
+                $__places = array_values(array_filter([$__address, $__address2]));
+                $__placeLabel = count($__places) > 1 ? 'Showroom' : 'Address';
+                foreach ($__places as $__place) {
+                    $contactCards[] = ['fa-location-dot', '#d97706', '#fff7ed', $__placeLabel, $__place, null, null, null];
                 }
                 ?>
 

@@ -14,6 +14,11 @@ $__companyPhone = getSetting('company_phone',   '');
 $__companyEmail = getSetting('company_email',   '');
 $__whatsapp     = getSetting('whatsapp_number', $__companyPhone);
 $__address      = getSetting('company_address', '');
+/* The second showroom. company_address is the registered address and goes on
+   every invoice, job card and payslip, so a branch cannot be bolted onto it --
+   it would end up in the letterhead of every document the business prints.
+   This one belongs to the website alone. Saved empty, the footer drops it. */
+$__address2     = getSetting('company_address_2', 'Westlands, Spring Valley');
 $__logo         = getSetting('company_logo',    '');
 $__logoSrc      = ($__logo && file_exists(BASE_PATH . '/assets/images/' . $__logo))
                 ? BASE_URL . '/assets/images/' . $__logo
