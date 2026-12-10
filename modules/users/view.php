@@ -130,10 +130,32 @@ $roleLabels = [
                     </tr>
                 </table>
 
-                <div class="mt-4 pt-3 border-top">
+                <div class="mt-4 pt-3 border-top d-flex flex-wrap gap-2">
                     <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-primary">
                         <i class="fa fa-pen me-1"></i>Edit Full Profile
                     </a>
+                    <?php
+                    /* The same power as the icon on the list, spelled out. The
+                       list has room for a symbol and nothing else, and an
+                       unlabelled icon among four other unlabelled icons is a
+                       feature nobody finds. When it is refused, the reason is
+                       said rather than the button silently going missing. */
+                    $__imp = mayImpersonate($db, $id);
+                    if ($__imp['ok']): ?>
+                    <form method="POST" action="impersonate.php" class="d-inline m-0"
+                          data-confirm="Open <?= e($user['name']) ?>'s account?&#10;&#10;You will see the system exactly as they do. Everything you do will be recorded under your own name, and a band at the top of every page will say whose account you are in.">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="action" value="start">
+                        <input type="hidden" name="user_id" value="<?= $id ?>">
+                        <button type="submit" class="btn btn-sm btn-warning">
+                            <i class="fa fa-user-secret me-1"></i>Log in as <?= e(explode(' ', trim($user['name']))[0] ?: $user['username']) ?>
+                        </button>
+                    </form>
+                    <?php elseif (in_array(authRole(), ['super_admin', 'admin'], true)): ?>
+                    <span class="text-muted small align-self-center">
+                        <i class="fa fa-circle-info me-1"></i><?= e($__imp['error']) ?>
+                    </span>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

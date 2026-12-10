@@ -2,12 +2,25 @@
 /**
  * Signing in as somebody else.
  *
- * A super administrator can open any staff account without that person's
- * password — to see what they see when they report something, and to put
- * right what they cannot. It is an ordinary support tool and it is also the
- * most dangerous button in the system, because every action taken while it is
- * on looks, to every other part of the application, exactly like that person
- * acting for themselves.
+ * An administrator can open a staff account without that person's password —
+ * to see what they see when they report something, and to put right what they
+ * cannot. It is an ordinary support tool and it is also the most dangerous
+ * button in the system, because every action taken while it is on looks, to
+ * every other part of the application, exactly like that person acting for
+ * themselves.
+ *
+ * Who may open whom:
+ *
+ *   Super Admin  →  anybody active, except another Super Admin.
+ *   Admin        →  anybody active below the administration tier.
+ *   Anyone else  →  nobody.
+ *
+ * An Admin is included deliberately, and it widens nothing. An Admin already
+ * reaches the user editor and can set anybody's password, which is a way into
+ * the same account by a worse road: it locks the real person out, and the log
+ * records a password change rather than who was sitting in the account and
+ * what they did. Given the choice between the two routes, the auditable one
+ * should be the one that is there.
  *
  * So the whole design is about keeping that from being true:
  *
@@ -22,10 +35,11 @@
  *   · A band across the top of every page says whose account this is. The
  *     single thing most likely to go wrong is somebody forgetting.
  *   · Starting and stopping are both recorded, against the real person.
- *   · A super administrator cannot be acted as. There is nothing to be gained
- *     — the role already holds every key — and it would put one top-level
- *     account's actions under another's name, which is the one thing an audit
- *     log must never allow.
+ *   · Nobody at the top of the tree can be acted as by a peer. A Super Admin
+ *     cannot be opened at all, and an Admin cannot be opened by another Admin.
+ *     There is nothing to be gained — both roles already hold every key — and
+ *     it would put one administrator's actions under another's name, which is
+ *     the one thing an audit log must never allow.
  *   · Passwords cannot be changed while it is on. A super administrator may
  *     already set a password through the user editor, under their own name;
  *     doing it from inside somebody's account would record the victim as
@@ -64,9 +78,11 @@ function mayImpersonate(PDO $db, int $targetId): array
                                         . 'Return to your own account first.'];
     }
     // Deliberately the role itself, not hasRole(): hasRole() answers true for
-    // an admin as well, and this is the one power an admin does not have.
-    if (($me['role'] ?? '') !== 'super_admin') {
-        return ['ok' => false, 'error' => 'Only a Super Admin can open another account.'];
+    // every role the permissions table happens to let through, and this is
+    // decided by the administration tier alone.
+    $myRole = (string)($me['role'] ?? '');
+    if ($myRole !== 'super_admin' && $myRole !== 'admin') {
+        return ['ok' => false, 'error' => 'Only an administrator can open another account.'];
     }
     if ((int)$me['id'] === $targetId) {
         return ['ok' => false, 'error' => 'That is your own account.'];
@@ -85,6 +101,11 @@ function mayImpersonate(PDO $db, int $targetId): array
         return ['ok' => false, 'error' => 'A Super Admin cannot be acted as. The role already '
                                         . 'holds every key, and it would put one top-level '
                                         . 'account\'s actions under another\'s name.'];
+    }
+    if ($t['role'] === 'admin' && $myRole !== 'super_admin') {
+        return ['ok' => false, 'error' => 'An Admin cannot open another Admin\'s account. '
+                                        . 'Two peers wearing each other\'s names is exactly '
+                                        . 'what the audit log cannot survive. A Super Admin can.'];
     }
     return ['ok' => true, 'error' => '', 'user' => $t];
 }
