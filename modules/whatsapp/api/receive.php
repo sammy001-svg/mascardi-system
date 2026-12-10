@@ -109,6 +109,57 @@ if (!is_array($payload)) {
     exit;
 }
 
+/**
+ * Write down that the provider called, and what about.
+ *
+ * This is the only unarguable fact on the setup page. Everything else there is
+ * a reading of somebody's settings, and settings can be right while delivery
+ * is broken; a timestamp written by this file means the provider reached us.
+ *
+ * The kind matters as much as the time. The official API is subscribed to
+ * webhook fields one at a time, and an account subscribed to delivery receipts
+ * but not to `messages` calls this endpoint all day long without ever
+ * delivering a customer's words -- a fault that is invisible if all that is
+ * recorded is "something arrived".
+ *
+ * Throttled to a minute. A busy day is thousands of delivery receipts, and the
+ * page cannot tell 10:31:02 from 10:31:48.
+ */
+$waTouchCallback = function (array $payload): void {
+    try {
+        $kind = 'other';
+        // Meta: entry[].changes[].value carries one or the other.
+        $val = $payload['entry'][0]['changes'][0]['value'] ?? null;
+        if (is_array($val)) {
+            if (!empty($val['messages']))      $kind = 'message';
+            elseif (!empty($val['statuses']))  $kind = 'receipt';
+        } elseif (isset($payload['typeWebhook'])) {
+            $t = (string)$payload['typeWebhook'];
+            if (str_contains($t, 'incomingMessage'))      $kind = 'message';
+            elseif (str_contains($t, 'MessageStatus'))    $kind = 'receipt';
+        }
+
+        $db   = getDB();
+        $prev = trim((string)getSetting('wa_last_callback_at', ''));
+        $prevKind = trim((string)getSetting('wa_last_callback_kind', ''));
+        // A real message always gets written, even inside the throttle window:
+        // it is the one the page most wants to be able to report.
+        if ($kind !== 'message' && $prev !== '' && strtotime($prev) > time() - 60) return;
+
+        $st = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?,?)
+                            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        $st->execute(['wa_last_callback_at', date('Y-m-d H:i:s')]);
+        // "other" never overwrites a known kind: a stray payload should not
+        // erase the knowledge that messages were arriving an hour ago.
+        if ($kind !== 'other' || $prevKind === '') {
+            $st->execute(['wa_last_callback_kind', $kind]);
+        }
+    } catch (\Throwable $e) {
+        error_log('wa receive callback mark: ' . $e->getMessage());
+    }
+};
+$waTouchCallback($payload);
+
 try {
     $db = getDB();
     waMigrate($db);

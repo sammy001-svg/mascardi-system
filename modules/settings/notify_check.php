@@ -166,16 +166,27 @@ if (waConfigured()) {
     try {
         $st = waDriverStatus(false);
         $live = ($st['state'] ?? '') === 'connected';
-        $add('The phone is linked', $live ? 'pass' : 'fail',
+        // The official API has no phone to link: the equivalent question is
+        // whether Meta will accept a message from the number, which it refuses
+        // outright until the display name has been approved.
+        $label = waProvider() === 'cloud' ? 'The number may send' : 'The phone is linked';
+        // The provider's own sentence, not just its one-word state. For the
+        // display-name refusal that sentence IS the answer, and reducing it to
+        // "Cannot send" would throw away the only part worth reading.
+        $said  = trim((string)($st['detail'] ?? '')) !== ''
+                    ? (string)$st['detail']
+                    : (string)($st['label'] ?? $st['state'] ?? 'unknown');
+        $add($label, $live ? 'pass' : 'fail',
             $live
               ? 'The provider reports the number as connected'
                 . (!empty($st['phone']) ? ' (' . e($st['phone']) . ').' : '.')
-              : 'The provider says: ' . e($st['label'] ?? $st['state'] ?? 'unknown')
-                . '. Saved credentials are not the same as a linked phone — this is the '
+              : e($said)
+                . ' Saved credentials are not the same as a working number — this is the '
                 . 'one that stops messages even when everything else looks right.',
-            $live ? '' : BASE_URL . '/modules/whatsapp/connect.php');
+            $live ? '' : BASE_URL . '/modules/whatsapp/connect.php'
+                       . (waProvider() === 'cloud' ? '#sending' : ''));
     } catch (\Throwable $e) {
-        $add('The phone is linked', 'warn',
+        $add(waProvider() === 'cloud' ? 'The number may send' : 'The phone is linked', 'warn',
             'Could not reach the provider to ask: ' . e($e->getMessage()));
     }
 }
@@ -209,10 +220,56 @@ try {
 
 // 3. Where customers' replies come back to
 try {
-    $hook   = waConfigured() ? waDriverWebhook() : ['known' => false, 'url' => '', 'incoming' => false, 'error' => ''];
+    $hook   = waConfigured() ? waDriverWebhook()
+                             : ['known' => false, 'url' => '', 'incoming' => false, 'error' => '',
+                                'cloud' => false, 'subscribed' => false, 'verified_at' => '',
+                                'last_callback_at' => ''];
     $expect = rtrim(BASE_URL, '/') . '/modules/whatsapp/api/receive.php';
 
-    if (!$hook['known']) {
+    if (!empty($hook['cloud'])) {
+        /* The official API never publishes the address it was given, so there is
+           nothing to compare it against. What can be established is whether Meta
+           is subscribed to the business account at all -- without which it
+           delivers nothing -- and whether it has in fact called us. That is a
+           firmer answer than the URL comparison below, not a weaker one: a
+           timestamp written by our own webhook cannot be wrong. */
+        $called = trim((string)$hook['last_callback_at']);
+        $knd    = $called !== '' ? trim((string)getSetting('wa_last_callback_kind', '')) : '';
+
+        if (!$hook['known']) {
+            $add('Replies come back to us', 'warn',
+                'Meta would not say whether anything is subscribed to the business account'
+                . (!empty($hook['error']) ? ': ' . e($hook['error']) : '.')
+                . ' Notifications will still go OUT; this only governs what comes back.',
+                BASE_URL . '/modules/whatsapp/connect.php#receiving');
+        } elseif (empty($hook['subscribed'])) {
+            $add('Replies come back to us', 'fail',
+                'No app is subscribed to the WhatsApp business account, so Meta delivers '
+                . 'nothing at all &mdash; not a customer message, not a delivery receipt. '
+                . 'The connection page can fix this with one button.',
+                BASE_URL . '/modules/whatsapp/connect.php#receiving');
+        } elseif ($knd === 'message') {
+            $add('Replies come back to us', 'pass',
+                'Meta last delivered a customer message on ' . e((string)$called) . '.');
+        } elseif ($knd === 'receipt') {
+            $add('Replies come back to us', 'warn',
+                'Meta is calling this system (last on ' . e((string)$called) . ') but has only '
+                . 'ever sent delivery receipts. If customers are writing and not appearing, the '
+                . '<code>messages</code> field is not ticked under Configuration &rarr; Webhooks '
+                . '&rarr; Manage.',
+                BASE_URL . '/modules/whatsapp/connect.php#receiving');
+        } elseif (trim((string)$hook['verified_at']) !== '') {
+            $add('Replies come back to us', 'pass',
+                'Meta is subscribed and verified this address on '
+                . e((string)$hook['verified_at']) . '. Nobody has written in yet.');
+        } else {
+            $add('Replies come back to us', 'warn',
+                'The app is subscribed, but Meta has never called this address. Paste the '
+                . 'callback from the connection page into WhatsApp &rarr; Configuration &rarr; '
+                . 'Webhooks and press <em>Verify and save</em>.',
+                BASE_URL . '/modules/whatsapp/connect.php#receiving');
+        }
+    } elseif (!$hook['known']) {
         $add('Replies come back to us', 'warn',
             'Could not read the setting from the provider'
             . (!empty($hook['error']) ? ': ' . e($hook['error']) : '.')

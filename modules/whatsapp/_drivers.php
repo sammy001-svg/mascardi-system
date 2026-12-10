@@ -379,19 +379,49 @@ function waDriverStatus(bool $wantQr = false): array
 
     if (waProvider() === 'cloud') {
         // There is no QR and nothing to scan: the number is either verified with
-        // Meta or it is not, and the only way to find out is to ask.
-        $c = waConfig();
-        $r = waHttp('GET', 'https://graph.facebook.com/v21.0/' . $c['phone_id']
-                         . '?fields=display_phone_number,verified_name,quality_rating',
-                    ['headers' => ['Authorization: Bearer ' . $c['token']]]);
-        if (!$r['ok']) {
+        // Meta or it is not, and the only way to find out is to ask. The same
+        // request carries the display-name state, which decides whether a
+        // message can leave at all -- so a number that cannot send is never
+        // shown here as simply "Connected".
+        $n = waCloudNumberInfo();
+        if (!$n['ok']) {
             return ['state' => 'error', 'label' => 'Not connected', 'qr' => null,
-                    'phone' => '', 'detail' => $r['error']];
+                    'phone' => '', 'detail' => $n['error']];
         }
+
+        $who = $n['name'] !== '' ? $n['name'] : 'this business';
+
+        if (!$n['can_send']) {
+            return [
+                'state'  => 'blocked',
+                'label'  => $n['name_status'] === 'PENDING_REVIEW' ? 'Waiting on Meta' : 'Cannot send',
+                'qr'     => null,
+                'phone'  => $n['display_number'],
+                'detail' => match ($n['name_status']) {
+                    'PENDING_REVIEW' => 'Meta is reviewing the display name "' . $who . '". '
+                                      . 'Messages will be refused until it is approved — usually '
+                                      . 'a few hours, up to two working days.',
+                    'DECLINED'       => 'Meta declined the display name "' . $who . '", so no '
+                                      . 'message will send. Submit a different one in WhatsApp '
+                                      . 'Manager — it has to match the business name customers know.',
+                    'EXPIRED'        => 'The approval of the display name "' . $who . '" has '
+                                      . 'expired. Submit it again in WhatsApp Manager.',
+                    'NONE'           => 'The display name has never been submitted for approval, '
+                                      . 'so Meta refuses every message. Submit it in WhatsApp '
+                                      . 'Manager and sending starts working by itself.',
+                    default          => 'Meta will not accept messages from this number yet: the '
+                                      . 'display name is ' . $n['name_label'] . '.',
+                },
+            ];
+        }
+
         return ['state' => 'connected', 'label' => 'Connected',
                 'qr' => null,
-                'phone' => (string)($r['data']['display_phone_number'] ?? ''),
-                'detail' => trim('Verified as ' . (string)($r['data']['verified_name'] ?? 'this business'))];
+                'phone' => $n['display_number'],
+                'detail' => 'Verified as ' . $who
+                          . ($n['quality'] !== '' && strtoupper($n['quality']) !== 'UNKNOWN'
+                                ? '. Meta rates the number\'s quality ' . strtolower($n['quality']) . '.'
+                                : '.')];
     }
 
     $r = waHttp('GET', waGreenUrl('getStateInstance'));
@@ -439,6 +469,177 @@ function waDriverStatus(bool $wantQr = false): array
             'detail' => 'WhatsApp reported an unexpected state: ' . ($state ?: 'none') . '.'];
 }
 
+/* ────────────────────────────────────────────────────────────────────────────
+   The official API, asked about itself
+   ────────────────────────────────────────────────────────────────────────────
+   Two faults account for almost every "WhatsApp is connected but nothing
+   happens", and both were invisible from inside this system until now:
+
+     · The app is not subscribed to the business account. Meta delivers nothing
+       at all in that state — not a message, not a delivery receipt — and the
+       phone number still looks perfectly healthy on every screen.
+     · The number's display name has not been approved. Sending is refused with
+       error 131037 and nothing about the message will change it.
+
+   Neither is guessed at here. Both are read from Meta with the token the
+   system already holds.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/** The Graph version every call in this file speaks, in one place. */
+function waCloudApi(): string
+{
+    return 'https://graph.facebook.com/v21.0/';
+}
+
+/** A Graph call carrying the stored token. */
+function waCloudGraph(string $method, string $path, array $query = [], array $json = []): array
+{
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud' || $c['token'] === '') {
+        return ['ok' => false, 'code' => 0, 'data' => [],
+                'error' => 'The official WhatsApp API is not configured.'];
+    }
+    $url = waCloudApi() . ltrim($path, '/');
+    if ($query) $url .= (str_contains($url, '?') ? '&' : '?') . http_build_query($query);
+
+    $opts = ['headers' => ['Authorization: Bearer ' . $c['token']]];
+    if ($json) $opts['json'] = $json;
+    return waHttp($method, $url, $opts);
+}
+
+/**
+ * What Meta says about this phone number — in particular its display name.
+ *
+ * `name_status` is the field behind error 131037. A number can be verified,
+ * registered, healthy and completely unable to send because the name customers
+ * would see has never been approved. The dashboard does not put that anywhere
+ * obvious, so the first anybody knows of it is a failed send.
+ *
+ * Cached for the request: the connect page asks more than once.
+ *
+ * @return array{ok:bool, error:string, name:string, name_status:string,
+ *                name_label:string, can_send:bool, verified:bool,
+ *                quality:string, display_number:string}
+ */
+function waCloudNumberInfo(bool $fresh = false): array
+{
+    static $cache = null;
+    if ($cache !== null && !$fresh) return $cache;
+
+    $out = ['ok' => false, 'error' => '', 'name' => '', 'name_status' => '',
+            'name_label' => '', 'can_send' => false, 'verified' => false,
+            'quality' => '', 'display_number' => ''];
+
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud' || $c['phone_id'] === '') {
+        return $cache = array_merge($out, ['error' => 'No phone number id is set.']);
+    }
+
+    $r = waCloudGraph('GET', $c['phone_id'], ['fields' =>
+        'verified_name,name_status,code_verification_status,quality_rating,display_phone_number']);
+    if (!$r['ok']) {
+        return $cache = array_merge($out, ['error' => $r['error']]);
+    }
+
+    $d      = $r['data'];
+    $status = strtoupper(trim((string)($d['name_status'] ?? '')));
+
+    /* Meta's own words for each state, and whether it lets a message out.
+       AVAILABLE_WITHOUT_REVIEW is the one worth spelling out: the name is
+       usable now and no approval is pending, which looks alarming written as
+       a bare constant but is a perfectly good state to be in. */
+    $map = [
+        'APPROVED'                 => ['Approved', true],
+        'AVAILABLE_WITHOUT_REVIEW' => ['Usable — no review needed', true],
+        'PENDING_REVIEW'           => ['Waiting for Meta to review it', false],
+        'DECLINED'                 => ['Declined by Meta', false],
+        'EXPIRED'                  => ['Expired', false],
+        'NONE'                     => ['Never submitted', false],
+    ];
+    [$label, $canSend] = $map[$status] ?? [($status !== '' ? ucfirst(strtolower(str_replace('_', ' ', $status))) : 'Unknown'), $status === ''];
+
+    return $cache = [
+        'ok'             => true,
+        'error'          => '',
+        'name'           => (string)($d['verified_name'] ?? ''),
+        'name_status'    => $status,
+        'name_label'     => $label,
+        'can_send'       => $canSend,
+        'verified'       => strtoupper((string)($d['code_verification_status'] ?? '')) === 'VERIFIED',
+        'quality'        => (string)($d['quality_rating'] ?? ''),
+        'display_number' => (string)($d['display_phone_number'] ?? ''),
+    ];
+}
+
+/**
+ * Whether any app is subscribed to the business account.
+ *
+ * This is the switch that decides whether Meta calls us at all. It is not the
+ * callback URL — that lives on the app — but without the subscription the
+ * callback is never reached, no matter how correct it is. It is also the step
+ * most often missed, because the Meta dashboard treats it as a checkbox on a
+ * different page from the one where the callback is typed.
+ *
+ * @return array{ok:bool, error:string, subscribed:bool, apps:array<int,string>}
+ */
+function waCloudSubscribedApps(bool $fresh = false): array
+{
+    static $cache = null;
+    if ($cache !== null && !$fresh) return $cache;
+
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud' || ($c['waba_id'] ?? '') === '') {
+        return $cache = ['ok' => false, 'subscribed' => false, 'apps' => [],
+                         'error' => 'No business account id (WABA) is set, so the subscription '
+                                  . 'cannot be checked. It is on the same Meta page as the '
+                                  . 'phone number id.'];
+    }
+
+    $r = waCloudGraph('GET', $c['waba_id'] . '/subscribed_apps');
+    if (!$r['ok']) {
+        return $cache = ['ok' => false, 'subscribed' => false, 'apps' => [], 'error' => $r['error']];
+    }
+
+    $apps = [];
+    foreach ((array)($r['data']['data'] ?? []) as $row) {
+        $name = trim((string)($row['whatsapp_business_api_data']['name'] ?? ''));
+        $id   = trim((string)($row['whatsapp_business_api_data']['id'] ?? ''));
+        if ($name === '' && $id === '') continue;
+        $apps[] = $name !== '' ? $name : ('App ' . $id);
+    }
+
+    return $cache = ['ok' => true, 'error' => '', 'subscribed' => $apps !== [], 'apps' => $apps];
+}
+
+/**
+ * Subscribe this app to the business account, so Meta starts calling us.
+ *
+ * One request, and it is the whole of the step people are sent to the Meta
+ * dashboard to perform by hand.
+ */
+function waCloudSubscribeApp(): array
+{
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud')      return ['ok' => false, 'error' => 'Not using the official API.'];
+    if (($c['waba_id'] ?? '') === '')    return ['ok' => false, 'error' => 'Set the business account id (WABA) first.'];
+
+    $r = waCloudGraph('POST', $c['waba_id'] . '/subscribed_apps');
+    if (!$r['ok']) {
+        $code = (int)($r['data']['error']['code'] ?? 0);
+        if ($code === 200 || $code === 10 || $r['code'] === 403) {
+            return ['ok' => false, 'error' => 'Meta refused: this token may not manage the business '
+                                            . 'account. A system-user token with the '
+                                            . 'whatsapp_business_management permission can do it.'];
+        }
+        return ['ok' => false, 'error' => $r['error']];
+    }
+    if (empty($r['data']['success'])) {
+        return ['ok' => false, 'error' => 'Meta did not confirm the subscription.'];
+    }
+    waCloudSubscribedApps(true);   // so the page redraws from the truth
+    return ['ok' => true, 'error' => ''];
+}
+
 /**
  * What the provider has been told to call, and whether it matches us.
  *
@@ -448,18 +649,53 @@ function waDriverStatus(bool $wantQr = false): array
  * Receiving is a separate setting on the provider's side, pointing at a URL on
  * this server, and nothing on this server can see it unless it asks.
  *
- * @return array{known:bool, url:string, token_set:bool, incoming:bool, error:string}
+ * For the official API the callback address itself genuinely cannot be read
+ * back -- Meta keeps it against the app. That used to be the end of the
+ * answer, and the panel said so, which was true and useless: it reported
+ * "messages are NOT reaching this system" forever, whether they were or not.
+ *
+ * So ask the three questions that can be answered instead, which between them
+ * cover every way receiving fails:
+ *
+ *   · Is an app subscribed to the business account? Meta delivers nothing at
+ *     all otherwise. This is readable, and it is the usual culprit.
+ *   · Has Meta ever completed the verification handshake against our address?
+ *     The webhook writes that down the moment it happens.
+ *   · Has Meta called us since? The webhook writes that down too, which makes
+ *     it the only piece of ground truth on the page.
+ *
+ * @return array{known:bool, url:string, token_set:bool, incoming:bool, error:string,
+ *                cloud:bool, subscribed:bool, apps:array<int,string>,
+ *                verified_at:string, last_callback_at:string}
  */
 function waDriverWebhook(): array
 {
-    $none = ['known' => false, 'url' => '', 'token_set' => false, 'incoming' => false, 'error' => ''];
+    $none = ['known' => false, 'url' => '', 'token_set' => false, 'incoming' => false,
+             'error' => '', 'cloud' => false, 'subscribed' => false, 'apps' => [],
+             'verified_at' => '', 'last_callback_at' => ''];
     if (!waConfigured()) return $none;
 
     if (waProvider() === 'cloud') {
-        // Meta keeps the callback against the app, not the phone number, and it
-        // is not readable with a phone-number token. Nothing to compare.
-        return ['known' => false, 'url' => '', 'token_set' => false, 'incoming' => true,
-                'error' => 'Meta holds the callback against the app, so it cannot be read from here.'];
+        $subs     = waCloudSubscribedApps();
+        $verified = trim((string)getSetting('wa_cloud_verified_at', ''));
+        $called   = trim((string)getSetting('wa_last_callback_at', ''));
+
+        return [
+            // Meta answered, so the state below is a reading rather than a shrug.
+            'known'            => $subs['ok'],
+            // Not readable by design, and nothing here pretends otherwise.
+            'url'              => '',
+            // The handshake standing in for "the address is ours and proved it".
+            'token_set'        => $verified !== '',
+            // The subscription is what "incoming is switched on" means here.
+            'incoming'         => $subs['subscribed'],
+            'error'            => $subs['ok'] ? '' : $subs['error'],
+            'cloud'            => true,
+            'subscribed'       => $subs['subscribed'],
+            'apps'             => $subs['apps'],
+            'verified_at'      => $verified,
+            'last_callback_at' => $called,
+        ];
     }
 
     $r = waGreenSettings();
@@ -468,13 +704,13 @@ function waDriverWebhook(): array
     // and the panel reported "the provider would not say" for every fault.
     if (!$r['ok']) return array_merge($none, ['error' => $r['error']]);
 
-    return [
+    return array_merge($none, [
         'known'     => true,
         'url'       => (string)($r['data']['webhookUrl'] ?? ''),
         'token_set' => trim((string)($r['data']['webhookUrlToken'] ?? '')) !== '',
         'incoming'  => in_array(strtolower((string)($r['data']['incomingWebhook'] ?? '')), ['yes', 'on'], true),
         'error'     => '',
-    ];
+    ]);
 }
 
 /**
@@ -568,6 +804,27 @@ function waCloudSendError(array $r): string
             return 'Meta has stopped accepting the access token. A token taken from the '
                  . 'API setup page lasts 24 hours; connecting properly needs a permanent '
                  . 'system-user token, set under WhatsApp Setup.';
+        case 131037:
+            // The one error on this list that is not about the message, the
+            // number, or the token. The account is in perfect order and Meta
+            // still refuses every send, because the name customers would see
+            // has never been approved. Nothing in this system can change it,
+            // and no amount of retrying will, so say where the switch is.
+            return 'Meta will not let this number send until its display name is approved. '
+                 . 'This is a one-off review on Meta\'s side, not a fault here: open '
+                 . 'WhatsApp Manager, go to Account tools → Phone numbers, press '
+                 . 'Settings on this number, and submit the display name under '
+                 . 'Profile → Business profile. Review usually takes a few hours '
+                 . 'and up to two working days, after which sending starts working with '
+                 . 'no change needed here.';
+        case 131031:
+            return 'Meta has restricted this WhatsApp business account, so nothing will '
+                 . 'send to anybody. Open WhatsApp Manager → Account overview; the '
+                 . 'reason and the appeal are there.';
+        case 131042:
+            return 'Meta is refusing to bill this account: the business has no working '
+                 . 'payment method. Add or fix the card in WhatsApp Manager → '
+                 . 'Billing and payments, then send again.';
         case 80007:
         case 130429:
             return 'Meta is rate limiting this account. The message was not sent; try '

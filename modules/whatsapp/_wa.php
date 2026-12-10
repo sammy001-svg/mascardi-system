@@ -620,13 +620,25 @@ function waImportChat(PDO $db, string $chatId, string $name = '', int $count = 1
  * the provider and been carried out, and retrying that would send a customer
  * the same message twice. So those are left alone, and a person can resend by
  * hand if they want to.
+ *
+ * The display-name refusal belongs on this list for the same reason, and it is
+ * the most useful entry on it. Meta refuses every message from a number whose
+ * display name is not approved, so a yard that is waiting on that review
+ * accumulates a day or two of perfectly good notifications marked failed. The
+ * approval is account-level and arrives at a moment nobody is watching;
+ * treating those as retryable means the backlog goes out in one press
+ * afterwards instead of being typed again or quietly lost.
  */
 function waRetryable(string $error): bool
 {
     $e = strtolower($error);
     return str_contains($e, 'stopped accepting messages on this account')
         || str_contains($e, 'quota')
-        || str_contains($e, 'rate limiting');
+        || str_contains($e, 'rate limiting')
+        || str_contains($e, 'display name')
+        || str_contains($e, '131037')
+        || str_contains($e, 'payment method')
+        || str_contains($e, 'restricted this whatsapp business account');
 }
 
 /** How many refused messages are waiting to be tried again. */

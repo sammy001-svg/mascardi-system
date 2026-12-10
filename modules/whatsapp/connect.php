@@ -125,6 +125,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back . '#receiving');
     }
 
+    if ($action === 'cloud_subscribe') {
+        // The step everyone is sent to the Meta dashboard to click. It is one
+        // request, the system already holds the credentials for it, and until
+        // it is done Meta delivers absolutely nothing -- not a message, not a
+        // receipt -- while every other screen says the number is healthy.
+        $r = waCloudSubscribeApp();
+        logActivity('update', 'settings', 0,
+            'WhatsApp: app subscribed to the business account by ' . $me['name']
+            . ($r['ok'] ? '.' : ' — failed: ' . $r['error']));
+        setFlash($r['ok'] ? 'success' : 'error',
+            $r['ok'] ? 'Done. Meta will now deliver customers\' messages to this system.'
+                     : ($r['error'] ?: 'Meta would not accept the subscription.'));
+        redirect($back . '#receiving');
+    }
+
     if ($action === 'auto') {
         $days = array_values(array_filter(array_map('intval', (array)($_POST['days'] ?? []))));
         $hhmm = function (string $v, string $fallback): string {
@@ -209,10 +224,43 @@ $templates = waTemplates($db);
 // from the status band above. This is the other half.
 $hook = waConfigured() ? waDriverWebhook()
                        : ['known' => false, 'url' => '', 'token_set' => false,
-                          'incoming' => false, 'error' => ''];
-$hookPointsHere = $hook['known'] && $hook['url'] !== ''
-    && str_starts_with(rtrim($hook['url'], '/'), rtrim($plainHook, '/'));
-$hookOk = $hookPointsHere && $hook['incoming'] && ($hook['token_set'] || str_contains($hook['url'], 'k='));
+                          'incoming' => false, 'error' => '', 'cloud' => false,
+                          'subscribed' => false, 'apps' => [], 'verified_at' => '',
+                          'last_callback_at' => ''];
+
+/**
+ * Whether receiving works — asked differently of each provider, because the
+ * two fail in different places.
+ *
+ * The bridge publishes the address it was given, so it can simply be compared.
+ * Meta does not, which used to end the enquiry: the panel reported "messages
+ * are NOT reaching this system" permanently, on every Meta connection, working
+ * or not. That is worse than no light at all — a warning that is always on
+ * teaches everyone to ignore it, and the day receiving really breaks it says
+ * exactly what it said the day before.
+ *
+ * So for Meta the question becomes the one that can be answered: is an app
+ * subscribed to the business account (without which nothing is delivered), and
+ * has Meta in fact called us.
+ */
+$waCalledAt  = $hook['cloud'] ? trim((string)$hook['last_callback_at']) : '';
+$waCalledKnd = $waCalledAt !== '' ? trim((string)getSetting('wa_last_callback_kind', '')) : '';
+
+if (!empty($hook['cloud'])) {
+    $hookPointsHere = $hook['known'] && !empty($hook['subscribed']);
+    // A real customer message having landed is proof; the handshake alone is
+    // good evidence. Either will do, and both beat reading settings.
+    $hookOk   = $hookPointsHere && ($waCalledKnd === 'message' || $hook['verified_at'] !== '');
+    // Subscribed and verified but nothing has ever arrived is not a failure —
+    // it is a connection nobody has written to yet, and saying "broken" would
+    // be a lie an hour after setup.
+    $hookWait = $hookPointsHere && !$hookOk;
+} else {
+    $hookPointsHere = $hook['known'] && $hook['url'] !== ''
+        && str_starts_with(rtrim($hook['url'], '/'), rtrim($plainHook, '/'));
+    $hookOk   = $hookPointsHere && $hook['incoming'] && ($hook['token_set'] || str_contains($hook['url'], 'k='));
+    $hookWait = false;
+}
 
 $lastIn = null;
 try {
@@ -220,9 +268,18 @@ try {
                             ORDER BY id DESC LIMIT 1")->fetchColumn() ?: null;
 } catch (\Throwable $_) {}
 
+// The display name is the whole of error 131037, and it has nothing to do with
+// the message that trips it. Read once here so the page can warn before
+// anybody writes to a customer and watches it bounce.
+$cloudNum = ($provider === 'cloud' && waConfigured()) ? waCloudNumberInfo() : null;
+
 $tone = match ($status['state']) {
     'connected' => 'ok',
     'scan', 'starting' => 'wait',
+    // A display name under review is a queue, not a breakage: there is nothing
+    // to fix and it clears itself. Amber says that; red would send somebody
+    // looking for a fault that does not exist.
+    'blocked'   => (($cloudNum['name_status'] ?? '') === 'PENDING_REVIEW') ? 'wait' : 'bad',
     default     => 'bad',
 };
 
@@ -376,14 +433,59 @@ include __DIR__ . '/../../includes/header.php';
         <?php // Being linked is what lets the yard SEND. Receiving is a separate
               // setting on the provider's side, and a connection can look perfect
               // while every incoming message is thrown away. ?>
-        <div class="wc-state <?= $hookOk ? 'ok' : 'bad' ?>" style="margin-bottom:14px">
+        <div class="wc-state <?= $hookOk ? 'ok' : ($hookWait ? 'wait' : 'bad') ?>" style="margin-bottom:14px">
             <span class="dot"></span>
             <div>
-                <b><?= $hookOk ? 'Messages are being delivered here'
-                               : 'Messages are NOT reaching this system' ?></b>
+                <b><?= $hookOk   ? 'Messages are being delivered here'
+                     : ($hookWait ? 'Set up correctly — nothing has arrived yet'
+                                  : 'Messages are NOT reaching this system') ?></b>
                 <span>
                 <?php if (!waConfigured()): ?>
                     Set the connection up first.
+
+                <?php elseif (!empty($hook['cloud'])): ?>
+                    <?php /* Meta's own callback address is held against the app and
+                             cannot be read back. Everything stated here is read from
+                             Meta or written down by this system's own webhook, so the
+                             panel is never guessing and never permanently wrong. */ ?>
+                    <?php if (!$hook['known']): ?>
+                        Meta would not answer when asked whether anything is subscribed to
+                        the business account: <?= e($hook['error'] ?: 'no reason given.') ?>
+                    <?php elseif (!$hook['subscribed']): ?>
+                        <strong>No app is subscribed to the business account</strong>, so Meta
+                        delivers nothing at all — not a customer's message, not a delivery
+                        receipt. The number itself is fine; this one switch is the whole fault,
+                        and the button below throws it.
+                    <?php elseif ($waCalledKnd === 'message'): ?>
+                        Meta is subscribed via
+                        <strong><?= e($hook['apps'] ? implode(', ', $hook['apps']) : 'this app') ?></strong>
+                        and last delivered a customer's message on
+                        <strong><?= e(date('j M Y, H:i', strtotime($waCalledAt))) ?></strong>.
+                    <?php elseif ($hook['verified_at'] !== ''): ?>
+                        Meta is subscribed via
+                        <strong><?= e($hook['apps'] ? implode(', ', $hook['apps']) : 'this app') ?></strong>
+                        and verified this address on
+                        <?= e(date('j M Y, H:i', strtotime($hook['verified_at']))) ?>.
+                        <?= $waCalledAt !== ''
+                              ? 'It last called on ' . e(date('j M Y, H:i', strtotime($waCalledAt)))
+                                . ($waCalledKnd === 'receipt'
+                                     ? ', though only with delivery receipts so far — if customers are '
+                                       . 'writing and not appearing, the messages field is not ticked '
+                                       . 'under Configuration → Webhooks → Manage.'
+                                     : '.')
+                              : 'No customer has written yet.' ?>
+                    <?php elseif ($waCalledAt !== ''): ?>
+                        Meta has called this address — last on
+                        <strong><?= e(date('j M Y, H:i', strtotime($waCalledAt))) ?></strong> —
+                        but the verification handshake was never recorded here. Press
+                        <em>Verify and save</em> once in the app dashboard so this is certain
+                        rather than inferred.
+                    <?php else: ?>
+                        The app is subscribed, but Meta has never called this address. Paste the
+                        callback below into <em>WhatsApp → Configuration → Webhooks</em>
+                        and press <em>Verify and save</em>.
+                    <?php endif; ?>
+
                 <?php elseif (!$hook['known']): ?>
                     <?= e($hook['error'] ?: 'The provider would not say where it is sending.') ?>
                 <?php elseif ($hook['url'] === ''): ?>
@@ -413,6 +515,21 @@ include __DIR__ . '/../../includes/header.php';
         </form>
         <?php endif; ?>
 
+        <?php /* The one repair that can be made from here for the official API.
+                 Meta's dashboard puts this on a different page from the callback,
+                 which is why it is the step that gets missed. */ ?>
+        <?php if (waConfigured() && !empty($hook['cloud']) && $hook['known'] && !$hook['subscribed']): ?>
+        <form method="post" class="d-flex gap-2 align-items-center flex-wrap">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="cloud_subscribe">
+            <button class="btn btn-primary btn-sm">
+                <i class="fa fa-bolt me-1"></i>Subscribe this app to the business account</button>
+            <span style="font-size:12px;color:var(--text-2)">
+                One request to Meta. Nothing about the number changes and no customer
+                notices. The token needs <code>whatsapp_business_management</code>.</span>
+        </form>
+        <?php endif; ?>
+
         <div style="margin-top:14px">
             <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px">
                 The address to set by hand, if you prefer</label>
@@ -428,6 +545,114 @@ include __DIR__ . '/../../includes/header.php';
         </div>
     </div>
 </div>
+<?php /* ─────────────────────────────────────────────────────────────────────────
+         Sending, for the official API only.
+
+         Error 131037 — "WhatsApp provided number needs display name approval
+         before message can be sent" — arrives at the worst possible moment: a
+         member of staff types a reply to a customer, presses send, and gets a
+         parenthesised number back. Nothing about the message is wrong and no
+         retry will ever work, because the gate is a one-off review on Meta's
+         side of a field nobody on this side has looked at.
+
+         It is readable in advance, so it is read in advance, and it is stated
+         here next to what to do about it rather than discovered by failing.
+         ───────────────────────────────────────────────────────────────────── */ ?>
+<?php if ($provider === 'cloud' && waConfigured() && $cloudNum !== null): ?>
+<div class="wc-card" id="sending">
+    <header>
+        <h2><i class="fa fa-paper-plane" style="color:#16a34a"></i>Sending</h2>
+        <?php if ($cloudNum['ok'] && $cloudNum['display_number'] !== ''): ?>
+        <span style="font-size:11.5px;color:var(--text-3)">
+            From <?= e($cloudNum['display_number']) ?></span>
+        <?php endif; ?>
+    </header>
+    <div class="wc-body">
+        <?php
+            $snd = !$cloudNum['ok'] ? 'bad'
+                 : ($cloudNum['can_send'] ? 'ok'
+                 : ($cloudNum['name_status'] === 'PENDING_REVIEW' ? 'wait' : 'bad'));
+        ?>
+        <div class="wc-state <?= $snd ?>" style="margin-bottom:14px">
+            <span class="dot"></span>
+            <div>
+                <b><?php
+                    if (!$cloudNum['ok'])                                 echo 'Meta would not say whether this number can send';
+                    elseif ($cloudNum['can_send'])                        echo 'This number can send messages';
+                    elseif ($cloudNum['name_status'] === 'PENDING_REVIEW') echo 'Waiting on Meta to approve the display name';
+                    else                                                   echo 'Meta is refusing every message from this number';
+                ?></b>
+                <span>
+                <?php if (!$cloudNum['ok']): ?>
+                    <?= e($cloudNum['error']) ?>
+                <?php elseif ($cloudNum['can_send']): ?>
+                    Approved as <strong><?= e($cloudNum['name'] ?: 'this business') ?></strong><?php
+                        if ($cloudNum['name_status'] === 'AVAILABLE_WITHOUT_REVIEW')
+                            echo ' — Meta does not require a review for this name'; ?>.
+                    <?php if ($cloudNum['quality'] !== '' && strtoupper($cloudNum['quality']) !== 'UNKNOWN'): ?>
+                        Meta rates the number's quality
+                        <strong><?= e(strtolower($cloudNum['quality'])) ?></strong>.
+                    <?php endif; ?>
+                <?php else: ?>
+                    This is error <code>131037</code>, and it is not a fault in this system:
+                    the display name
+                    <?= $cloudNum['name'] !== '' ? '<strong>' . e($cloudNum['name']) . '</strong> ' : '' ?>is
+                    <strong><?= e(strtolower($cloudNum['name_label'])) ?></strong>.
+                    <?php if ($cloudNum['name_status'] === 'PENDING_REVIEW'): ?>
+                        There is nothing left to do but wait — usually a few hours, up to two
+                        working days. Sending will start working by itself, with no change here.
+                    <?php else: ?>
+                        Until it is approved, Meta refuses every message, to everybody,
+                        whatever it says. Submit it once and that is the end of it.
+                    <?php endif; ?>
+                <?php endif; ?>
+                </span>
+            </div>
+        </div>
+
+        <?php if ($cloudNum['ok'] && !$cloudNum['can_send']): ?>
+        <h3 class="wc-h3" style="margin-top:0">Getting the display name approved</h3>
+        <ol class="wc-steps">
+            <li>Open <strong>WhatsApp Manager</strong> and go to
+                <strong>Account tools &rarr; Phone numbers</strong>.</li>
+            <li>Press <strong>Settings</strong> against
+                <?= $cloudNum['display_number'] !== ''
+                        ? '<code>' . e($cloudNum['display_number']) . '</code>'
+                        : 'this number' ?>, then
+                <strong>Profile &rarr; Business profile</strong>.</li>
+            <li>Put the business name customers would recognise in
+                <strong>Display name</strong> and submit it for review.
+                <?php if ($cloudNum['name_status'] === 'DECLINED'): ?>
+                    Meta declined the last one, so it has to be different: a name that
+                    matches the business as the public knows it, with no slogans, no
+                    URLs and no "official" or "support" bolted on.
+                <?php endif; ?></li>
+            <li>Nothing else here needs changing. This page reads the answer from Meta
+                each time it loads, so reload it to see the review land.</li>
+        </ol>
+        <a href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noopener"
+           class="btn btn-sm btn-primary" style="margin-top:12px">
+            <i class="fa fa-arrow-up-right-from-square me-1"></i>Open WhatsApp Manager</a>
+        <?php endif; ?>
+
+        <?php if ($cloudNum['ok'] && $cloudNum['can_send']): ?>
+        <?php /* The second limit on sending, and the one that surprises people who
+                 have just got past the first. Stated here while it is cheap to
+                 read, not at the moment a reply bounces. */ ?>
+        <div class="wc-step-note" style="margin-top:0">
+            <strong>One rule still applies to every message.</strong>
+            The official API carries a freely-typed message only to somebody who has
+            written in the <strong>last 24 hours</strong>. Outside that window it takes
+            only a message template Meta approved in advance — so a reply in a live
+            conversation always goes, while an unprompted first approach needs a
+            template. Replies from the
+            <a href="<?= BASE_URL ?>/modules/whatsapp/index.php">inbox</a> are almost
+            always inside the window.
+        </div>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
 <?php /* The official API needs two values that do not come from Meta: they come
          from here. Nothing on screen used to show them, which left the callback
          impossible to fill in without guessing. Shown only for the official API,
@@ -471,6 +696,9 @@ include __DIR__ . '/../../includes/header.php';
             <span>
             <?php if ($cloudVerifiedAt !== ''): ?>
                 Meta verified this callback on <strong><?= e(date('j M Y, H:i', strtotime($cloudVerifiedAt))) ?></strong>.
+                <?= $waCalledAt !== ''
+                        ? 'It last called on ' . e(date('j M Y, H:i', strtotime($waCalledAt))) . '.'
+                        : 'It has not called since.' ?>
             <?php else: ?>
                 Meta has not called this address yet. Press <strong>Verify and save</strong> in the
                 app dashboard &mdash; this line changes by itself once it goes through.
@@ -485,7 +713,9 @@ include __DIR__ . '/../../includes/header.php';
             <li><strong>Still on Configuration, press <em>Manage</em> and tick
                 <code>messages</code>.</strong> This is the step that is usually missed:
                 a verified callback that is not subscribed to anything is called for
-                nothing, which looks connected and behaves exactly like broken.</li>
+                nothing, which looks connected and behaves exactly like broken. The
+                <a href="#receiving">Receiving</a> panel above reads this back from Meta
+                and will subscribe the app for you.</li>
             <li><strong>Publish the app.</strong> While it is unpublished Meta delivers
                 only test messages sent from the dashboard &mdash; no real customer
                 message reaches here, including from your own staff.</li>
@@ -497,7 +727,9 @@ include __DIR__ . '/../../includes/header.php';
                 <em>From</em>. It is the long number beneath the phone number, not the
                 phone number itself.</li>
             <li><strong>Business account ID</strong> &mdash; on that same API setup page,
-                labelled <em>WhatsApp Business Account ID</em>.</li>
+                labelled <em>WhatsApp Business Account ID</em>. It is what lets the
+                <a href="#receiving">Receiving</a> panel read back whether Meta is actually
+                delivering, so it is worth having even though sending works without it.</li>
             <li><strong>Permanent access token</strong> &mdash; Business settings &rarr;
                 Users &rarr; <em>System users</em>. Add a system user, give it the
                 WhatsApp account under <em>Add assets</em>, then <em>Generate new token</em>
@@ -580,7 +812,9 @@ include __DIR__ . '/../../includes/header.php';
                         <label>Business account ID</label>
                         <input type="text" name="cloud_waba_id" class="form-control"
                                value="<?= e($cfg['waba_id'] ?? '') ?>">
-                        <div class="hint">On the same API setup page, as <em>WhatsApp Business Account ID</em>. Optional — used for message templates.</div>
+                        <div class="hint">On the same API setup page, as <em>WhatsApp Business Account ID</em>.
+                            Fill this in: without it the system cannot tell whether Meta is set to
+                            deliver anything, and cannot switch it on for you.</div>
                     </div>
                 </div>
             </div>
