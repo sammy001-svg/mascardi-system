@@ -8,6 +8,7 @@ $pageTitle = 'New Assessment';
 $db   = getDB();
 assessmentTypesEnsure($db);
 assessmentBookingEnsure($db);
+assessmentPartyEnsure($db);
 assessmentImagesEnsure($db);
 $user = authUser();
 $role = $user['role'];
@@ -23,7 +24,67 @@ $linkedId = (int)($user['linked_id'] ?? 0);
    was silently rewritten to 'arrival'. */
 $allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'yard'];
 $defaultType  = 'arrival';
-$cars = $db->query("SELECT id, chassis_number, make, model, year, car_type, owner_name FROM cars WHERE status NOT IN ('delivered') ORDER BY make, model")->fetchAll();
+/* ── The two kinds of vehicle on the ramp ──────────────────────────────────
+   A workshop assesses two quite different things and the form used to show
+   them as one list. A customer's car is inspected for the customer: their name
+   goes on the document, their details are already on file from the day they
+   were registered, and the work is billed to them. A yard car is inspected for
+   the yard: it is stock, and the bill is internal.
+
+   Reading them as one list meant whoever was assessing had to know, from the
+   registration alone, which of those two situations they were in -- and the
+   printed document could not say either way, because nothing recorded it. */
+$cars = $db->query("
+    SELECT c.id, c.chassis_number, c.registration_number, c.make, c.model, c.year,
+           c.color, c.car_type, c.owner_name, c.owner_phone, c.owner_email,
+           c.mileage, c.engine_number, c.fuel_type, c.transmission,
+           c.client_id, c.service_client_id,
+           COALESCE(cl.name, scl.name) AS linked_client_name
+      FROM cars c
+ LEFT JOIN clients cl  ON cl.id  = c.client_id
+ LEFT JOIN clients scl ON scl.id = c.service_client_id
+     WHERE c.status NOT IN ('delivered')
+  ORDER BY c.make, c.model")->fetchAll(PDO::FETCH_ASSOC);
+
+/* 'client' and 'sale_on_behalf' are both somebody else's vehicle; 'inventory'
+   and 'trade_in' are both the yard's. A trade-in has been bought, so work on
+   it is work on stock. */
+$clientCarTypes = ['client', 'sale_on_behalf'];
+$carsByClient   = [];   // client id => their vehicles
+$carsInventory  = [];
+$carOwnerOf     = [];   // car id => the client id it belongs to, where there is one
+foreach ($cars as $c) {
+    if (in_array($c['car_type'], $clientCarTypes, true)) {
+        $owner = (int)($c['client_id'] ?: $c['service_client_id']);
+        $carOwnerOf[(int)$c['id']] = $owner;
+        $carsByClient[$owner][] = $c;
+    } else {
+        $carsInventory[] = $c;
+    }
+}
+
+/* Only clients with a vehicle on the premises. A picker listing every client
+   the yard has ever had, most of them with nothing to assess, is a list you
+   scroll past rather than one you choose from. */
+$clients = [];
+if ($carsByClient) {
+    $ids = array_values(array_filter(array_keys($carsByClient)));
+    if ($ids) {
+        $in = implode(',', array_map('intval', $ids));
+        $clients = $db->query("SELECT id, name, phone, email, kra_pin, id_number
+                                 FROM clients WHERE id IN ($in) ORDER BY name")
+                      ->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+/* The yard's own details, for the internal case. An assessment of stock is
+   still billed to somebody. */
+$houseParty = [
+    'name'  => getSetting('company_name',  'Mascardi Ventures Limited'),
+    'phone' => getSetting('company_phone', ''),
+    'email' => getSetting('company_email', ''),
+    'kra'   => getSetting('company_pin',   ''),
+];
 
 $mechanics = $db->query("SELECT id, name FROM mechanics WHERE status='active' ORDER BY name")->fetchAll();
 $partsList = getPartsList();
@@ -67,7 +128,16 @@ if ($preBookingId) {
 
 // ── POST handler ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $carId    = (int)($_POST['car_id'] ?? 0);
+    /* Which of the two the assessor said they were doing. The vehicle is still
+       the thing that decides -- a car cannot be a client's and the yard's at
+       once -- so the claim is checked against it rather than trusted, and the
+       vehicle wins. Taking the submitted value at face value would let a
+       mistyped radio bill a customer's repair to the yard. */
+    $assessFor = ($_POST['assessment_for'] ?? '') === 'client' ? 'client' : 'internal';
+    $carId     = (int)($_POST['car_id'] ?? 0);
+    /* The client picker is only consulted in client mode; in inventory mode
+       the form does not submit one and a stale value must not survive. */
+    $clientId  = $assessFor === 'client' ? ((int)($_POST['client_id'] ?? 0) ?: null) : null;
     // The booking that sent the vehicle in, carried as a hidden field so it
     // survives a validation bounce. Checked against the table: a booking id
     // that is not there is stored as nothing rather than as a dangling link.
@@ -94,11 +164,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$carId) $errors[] = 'Please select a vehicle.';
     if (!$date)  $errors[] = 'Assessment date is required.';
 
+    /* What the vehicle itself says, which is what gets recorded. */
+    if ($carId) {
+        $cv = $db->prepare("SELECT car_type, client_id, service_client_id FROM cars WHERE id = ?");
+        $cv->execute([$carId]);
+        $cr = $cv->fetch(PDO::FETCH_ASSOC);
+        if (!$cr) {
+            $errors[] = 'That vehicle is no longer on file.';
+        } else {
+            $isClientCar = in_array($cr['car_type'], ['client', 'sale_on_behalf'], true);
+            $ownerId     = (int)($cr['client_id'] ?: $cr['service_client_id']);
+
+            if ($assessFor === 'client' && !$isClientCar) {
+                $errors[] = 'That vehicle is Mascardi stock, so the assessment cannot be billed to a client. '
+                          . 'Choose Mascardi Inventory, or pick a client vehicle.';
+            } elseif ($assessFor === 'internal' && $isClientCar) {
+                $errors[] = 'That vehicle belongs to a client, so the assessment cannot be billed internally. '
+                          . 'Choose Client, or pick a vehicle from stock.';
+            } elseif ($assessFor === 'client') {
+                /* A client car whose owner was detached can still be assessed:
+                   the vehicle carries the owner's name. What is refused is
+                   naming a *different* client than the one it belongs to. */
+                if ($clientId && $ownerId && $clientId !== $ownerId) {
+                    $errors[] = 'That vehicle is registered to a different client. '
+                              . 'Pick the client first and the list will show only their vehicles.';
+                } elseif (!$ownerId) {
+                    /* Nobody is on file for this vehicle. Whoever happened to
+                       be selected in the picker is not evidence that the car is
+                       theirs, so nothing is recorded and the document falls back
+                       to the owner's name carried on the vehicle itself.
+                       Attaching it here would be a guess wearing the clothes of
+                       a fact. */
+                    $clientId = null;
+                } elseif (!$clientId) {
+                    $clientId = $ownerId;
+                }
+            }
+        }
+    }
+
     if (empty($errors)) {
         $db->beginTransaction();
         try {
-            $db->prepare("INSERT INTO car_assessments (car_id, booking_id, mechanic_id, assessment_date, assessment_type, overall_status, mileage, fuel_level, notes) VALUES (?,?,?,?,?,?,?,?,?)")
-               ->execute([$carId, $bookingId, $mechId, $date, $type, $status, $mileage, $fuel, $notes]);
+            $db->prepare("INSERT INTO car_assessments (car_id, client_id, bill_to, booking_id, mechanic_id, assessment_date, assessment_type, overall_status, mileage, fuel_level, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+               ->execute([$carId, $clientId, $assessFor, $bookingId, $mechId, $date, $type, $status, $mileage, $fuel, $notes]);
             $assessmentId = (int)$db->lastInsertId();
 
             // Save part-level checklist
@@ -159,6 +268,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $postConditions = $_POST['part_condition'] ?? [];
 $postNotes      = $_POST['part_notes']     ?? [];
 $postCarId      = (int)($_POST['car_id']          ?? $preCarId);
+/* Which side the form opens on. After a failed submit it is whatever was
+   chosen; arriving with a vehicle already named (a booking, a job card) it is
+   whatever that vehicle is; otherwise the client side, because that is the
+   commoner job and the one with a customer waiting. */
+$postFor = $_POST['assessment_for'] ?? null;
+if ($postFor !== 'client' && $postFor !== 'internal') {
+    $postFor = $postCarId && !isset($carOwnerOf[$postCarId]) ? 'internal' : 'client';
+}
+$postClientId = (int)($_POST['client_id'] ?? ($carOwnerOf[$postCarId] ?? 0));
 $postMechId     = (int)($_POST['mechanic_id']     ?? ($role === 'mechanic' ? $linkedId : 0));
 $postDate       = $_POST['assessment_date']  ?? date('Y-m-d');
 $postType       = in_array($_POST['assessment_type'] ?? '', $allowedTypes) ? $_POST['assessment_type'] : $defaultType;
@@ -229,18 +347,91 @@ wfRail(wfStepOf('assessments'), wfContext([
     <div class="card-body">
         <div class="row g-3">
 
-            <div class="col-md-5">
-                <label class="form-label">Vehicle <span class="text-danger">*</span></label>
-                <select name="car_id" class="form-select select2" required>
-                    <option value="">— Select vehicle —</option>
-                    <?php foreach ($cars as $c): ?>
-                    <option value="<?= $c['id'] ?>" <?= $postCarId === (int)$c['id'] ? 'selected' : '' ?>>
-                        <?= e($c['make'] . ' ' . $c['model'] . ' ' . $c['year']) ?>
-                        <?= $c['car_type']==='client' ? ' — [CLIENT: '.e($c['owner_name']).']' : '' ?>
-                        — <?= e($c['chassis_number']) ?>
+            <?php /* ── Who is this for ───────────────────────────────────────
+                     The choice comes first because it changes what the rest of
+                     the card means. Picking the client first also makes the
+                     vehicle list short and certain: a customer's own cars,
+                     rather than every registration in the yard. */ ?>
+            <div class="col-12">
+                <label class="form-label">Who is this assessment for? <span class="text-danger">*</span></label>
+                <div class="d-flex gap-2 flex-wrap">
+                    <div class="type-option">
+                        <input type="radio" name="assessment_for" id="for_client" value="client"
+                               class="type-radio" <?= $postFor === 'client' ? 'checked' : '' ?>>
+                        <label for="for_client" class="type-btn" style="--type-color:#7c3aed">
+                            <i class="fa fa-user-check"></i> A Client
+                        </label>
+                    </div>
+                    <div class="type-option">
+                        <input type="radio" name="assessment_for" id="for_internal" value="internal"
+                               class="type-radio" <?= $postFor === 'internal' ? 'checked' : '' ?>>
+                        <label for="for_internal" class="type-btn" style="--type-color:#d97706">
+                            <i class="fa fa-warehouse"></i> Mascardi Inventory
+                        </label>
+                    </div>
+                </div>
+                <div class="form-text" id="forHint"></div>
+            </div>
+
+            <div class="col-md-5" id="clientPickWrap">
+                <label class="form-label">Client <span class="text-danger">*</span></label>
+                <select name="client_id" class="form-select select2" id="clientPick">
+                    <option value="">— Select client —</option>
+                    <?php foreach ($clients as $cl): ?>
+                    <option value="<?= (int)$cl['id'] ?>"
+                            data-phone="<?= e($cl['phone'] ?? '') ?>"
+                            data-email="<?= e($cl['email'] ?? '') ?>"
+                            data-kra="<?= e($cl['kra_pin'] ?? '') ?>"
+                            data-idno="<?= e($cl['id_number'] ?? '') ?>"
+                            <?= $postClientId === (int)$cl['id'] ? 'selected' : '' ?>>
+                        <?= e($cl['name']) ?>
+                        (<?= count($carsByClient[(int)$cl['id']] ?? []) ?>
+                         vehicle<?= count($carsByClient[(int)$cl['id']] ?? []) === 1 ? '' : 's' ?>)
                     </option>
                     <?php endforeach; ?>
                 </select>
+                <?php if (!$clients): ?>
+                <div class="form-text text-warning-emphasis">
+                    <i class="fa fa-triangle-exclamation me-1"></i>
+                    No client has a vehicle on file yet. Register the client with their
+                    vehicle details first and it will appear here.
+                </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="col-md-5">
+                <label class="form-label">Vehicle <span class="text-danger">*</span></label>
+                <select name="car_id" class="form-select select2" id="carPick" required>
+                    <option value="">— Select vehicle —</option>
+                </select>
+                <div class="form-text" id="carHint"></div>
+            </div>
+
+            <?php /* Filled in by the browser from the vehicle and client already
+                     chosen -- nothing here is typed, and nothing here is posted.
+                     It exists so the person assessing can see they have the right
+                     car and the right customer before they start. */ ?>
+            <div class="col-12" id="partyPanel" hidden>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="border rounded-3 h-100" style="border-color:#e2e8f0!important">
+                            <div class="px-3 py-2 fw-semibold d-flex align-items-center gap-2"
+                                 style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;border-radius:.5rem .5rem 0 0">
+                                <i class="fa fa-user" id="partyIcon"></i><span id="partyTitle">Client</span>
+                            </div>
+                            <div class="px-3 py-2" style="font-size:13px" id="partyBody"></div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded-3 h-100" style="border-color:#e2e8f0!important">
+                            <div class="px-3 py-2 fw-semibold d-flex align-items-center gap-2"
+                                 style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;border-radius:.5rem .5rem 0 0">
+                                <i class="fa fa-car"></i><span>Vehicle</span>
+                            </div>
+                            <div class="px-3 py-2" style="font-size:13px" id="vehicleBody"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="col-md-4">
@@ -416,6 +607,38 @@ foreach ($partsList as $category => $parts):
 
 <?php
 $totalParts = count($allParts);
+/* ── What the browser needs to fill the two panels in ──────────────────────
+   Handed over as data rather than fetched: the whole list is already in memory
+   here, and a picker that has to wait for the network to tell you whose car
+   you are holding is a picker people stop trusting. */
+$jsCars = [];
+foreach ($cars as $c) {
+    $jsCars[] = [
+        'id'    => (int)$c['id'],
+        'kind'  => in_array($c['car_type'], $clientCarTypes, true) ? 'client' : 'internal',
+        'owner' => (int)($c['client_id'] ?: $c['service_client_id']),
+        'label' => trim($c['make'] . ' ' . $c['model'] . ' ' . $c['year']),
+        'reg'   => strtoupper((string)$c['registration_number']),
+        'vin'   => (string)$c['chassis_number'],
+        'colour'=> (string)$c['color'],
+        'fuel'  => (string)$c['fuel_type'],
+        'gear'  => (string)$c['transmission'],
+        'miles' => $c['mileage'] !== null ? (int)$c['mileage'] : null,
+        'type'  => (string)$c['car_type'],
+        'owner_name'  => (string)($c['linked_client_name'] ?: $c['owner_name']),
+        'owner_phone' => (string)$c['owner_phone'],
+        'owner_email' => (string)$c['owner_email'],
+    ];
+}
+$carsJson   = json_encode($jsCars, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$houseJson  = json_encode($houseParty, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$presetCar  = (int)$postCarId;
+$presetFor  = $postFor === 'internal' ? 'internal' : 'client';
+/* A vehicle handed over by a booking or a job card is not up for debate:
+   locking the choice stops the assessment being attached to a different car
+   than the one that was booked in. */
+$lockedCar  = ($preBookingId && $preCarId) ? 1 : 0;
+
 $extraJs = <<<SCRIPT
 <script>
 var totalParts = {$totalParts};
@@ -494,6 +717,155 @@ document.querySelectorAll('.os-radio').forEach(function (r) {
 });
 
 updateCounts();
+
+/* ── Client or inventory ───────────────────────────────────────────────────
+   One list of every vehicle in the yard told the assessor nothing about which
+   of two jobs they were doing. Choosing first, then choosing the customer,
+   leaves a vehicle list that is short enough to be certain about -- and fills
+   in the details that were already captured the day the client was registered,
+   so nobody retypes a phone number off a screen and gets it wrong.
+
+   Everything below is display. The server checks the pairing again and takes
+   the vehicle's word over the form's. */
+(function () {
+    var CARS   = {$carsJson};
+    var HOUSE  = {$houseJson};
+    var LOCKED = {$lockedCar};
+
+    var carPick    = document.getElementById('carPick');
+    var clientPick = document.getElementById('clientPick');
+    var clientWrap = document.getElementById('clientPickWrap');
+    var panel      = document.getElementById('partyPanel');
+    if (!carPick) return;
+
+    var wantCar    = {$presetCar};
+    var jq = window.jQuery;
+
+    function mode() {
+        var r = document.querySelector('input[name="assessment_for"]:checked');
+        return r ? r.value : '{$presetFor}';
+    }
+    function clientId() { return parseInt(clientPick && clientPick.value, 10) || 0; }
+
+    function esc(v) { return (v === null || v === undefined || v === '') ? '' : String(v); }
+    function row(label, value) {
+        if (!esc(value)) return '';
+        var d = document.createElement('div');
+        d.className = 'd-flex gap-2';
+        var k = document.createElement('span');
+        k.className = 'text-muted'; k.style.minWidth = '74px'; k.textContent = label;
+        var v = document.createElement('span');
+        v.className = 'fw-semibold'; v.textContent = value;
+        d.appendChild(k); d.appendChild(v);
+        return d.outerHTML;
+    }
+
+    /* Rebuilt rather than hidden: select2 reads the options it is given, and
+       an option that is merely hidden is still an option it will offer. */
+    function fillCars() {
+        var m = mode(), cid = clientId();
+        var list = CARS.filter(function (c) {
+            if (c.kind !== m) return false;
+            if (m !== 'client') return true;
+            /* Deleting a client detaches their cars rather than removing them
+               (cars.client_id is ON DELETE SET NULL), so a vehicle with nobody
+               on file is a real thing that still has to be assessable. It is
+               offered whoever is picked, and labelled, rather than being
+               filtered into somewhere nobody can reach it. */
+            if (!c.owner) return true;
+            return cid ? c.owner === cid : false;
+        });
+        var keep = parseInt(carPick.value, 10) || wantCar || 0;
+        carPick.innerHTML = '';
+        var none = document.createElement('option');
+        none.value = '';
+        none.textContent = list.length ? '— Select vehicle —'
+                         : (m === 'client'
+                             ? (cid ? '— This client has no vehicle on file —' : '— Choose a client first —')
+                             : '— No vehicle in stock to assess —');
+        carPick.appendChild(none);
+        list.forEach(function (c) {
+            var o = document.createElement('option');
+            o.value = c.id;
+            o.textContent = c.label + (c.reg ? ' — ' + c.reg : '') + (c.vin ? ' — ' + c.vin : '')
+                          + (m === 'client' && !c.owner ? '  [no client on file]' : '');
+            if (c.id === keep) o.selected = true;
+            carPick.appendChild(o);
+        });
+        if (jq && jq.fn.select2 && jq(carPick).data('select2')) jq(carPick).trigger('change.select2');
+        paint();
+    }
+
+    function paint() {
+        var m = mode();
+        var car = CARS.filter(function (c) { return c.id === (parseInt(carPick.value, 10) || 0); })[0] || null;
+
+        document.getElementById('forHint').textContent = m === 'client'
+            ? 'The client\u2019s own details and vehicle are already on file \u2014 pick them and the rest fills itself in.'
+            : 'An internal inspection of Mascardi stock. The work is billed to the yard, not to a customer.';
+
+        clientWrap.hidden = (m !== 'client');
+        if (clientPick) clientPick.required = (m === 'client');
+
+        var title = document.getElementById('partyTitle');
+        var icon  = document.getElementById('partyIcon');
+        var body  = document.getElementById('partyBody');
+        var veh   = document.getElementById('vehicleBody');
+
+        if (m === 'client') {
+            var opt = clientPick && clientPick.selectedOptions[0];
+            var nm  = (opt && opt.value) ? opt.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim()
+                                         : (car ? car.owner_name : '');
+            title.textContent = 'Client';
+            icon.className = 'fa fa-user';
+            body.innerHTML = nm
+                ? (row('Name', nm)
+                   + row('Phone', (opt && opt.dataset.phone) || (car && car.owner_phone))
+                   + row('Email', (opt && opt.dataset.email) || (car && car.owner_email))
+                   + row('ID no.', opt && opt.dataset.idno)
+                   + row('KRA PIN', opt && opt.dataset.kra))
+                : '<span class="text-muted">Pick a client to see their details.</span>';
+        } else {
+            title.textContent = 'Billed to';
+            icon.className = 'fa fa-warehouse';
+            body.innerHTML = row('Name', HOUSE.name) + row('Phone', HOUSE.phone)
+                           + row('Email', HOUSE.email) + row('KRA PIN', HOUSE.kra)
+                           + '<div class="text-muted mt-1" style="font-size:12px">'
+                           + 'Internal inspection of the yard\u2019s own stock.</div>';
+        }
+
+        veh.innerHTML = car
+            ? (row('Vehicle', car.label) + row('Reg.', car.reg) + row('Chassis', car.vin)
+               + row('Colour', car.colour) + row('Fuel', car.fuel) + row('Gearbox', car.gear)
+               + row('Mileage', car.miles === null ? '' : car.miles.toLocaleString() + ' km'))
+            : '<span class="text-muted">Pick a vehicle to see its details.</span>';
+
+        document.getElementById('carHint').textContent = car && m === 'client' && !car.owner
+            ? 'This vehicle has no client record attached — the owner\u2019s name on the vehicle will be used.'
+            : '';
+
+        panel.hidden = false;
+    }
+
+    document.querySelectorAll('input[name="assessment_for"]').forEach(function (r) {
+        r.addEventListener('change', function () { wantCar = 0; fillCars(); });
+    });
+    if (clientPick) {
+        clientPick.addEventListener('change', function () { wantCar = 0; fillCars(); });
+        if (jq) jq(clientPick).on('select2:select select2:clear', function () { wantCar = 0; fillCars(); });
+    }
+    carPick.addEventListener('change', paint);
+    if (jq) jq(carPick).on('select2:select select2:clear', paint);
+
+    if (LOCKED) {
+        /* Came in from a booking: the vehicle is settled, so neither side of
+           the choice can move it. */
+        document.querySelectorAll('input[name="assessment_for"]').forEach(function (r) { r.disabled = true; });
+        if (clientPick) clientPick.disabled = true;
+    }
+
+    fillCars();
+})();
 </script>
 SCRIPT;
 include __DIR__ . '/../../includes/footer.php';

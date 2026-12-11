@@ -10,6 +10,7 @@ $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 $db = getDB();
 assessmentBookingEnsure($db);
+assessmentPartyEnsure($db);
 assessmentImagesEnsure($db);
 
 /* The names the workshop uses for each kind of check. ucwords() on the raw
@@ -46,6 +47,8 @@ if (isset($_GET['action']) && $_GET['action'] === 'check_in') {
 
 $stmt = $db->prepare("
     SELECT ca.*, c.chassis_number, c.make, c.model, c.year, c.color, c.status AS car_status,
+           c.car_type, c.owner_name, c.owner_phone, c.owner_email,
+           c.client_id AS car_client_id, c.service_client_id,
            m.name AS mechanic_name
     FROM car_assessments ca
     JOIN cars c ON c.id = ca.car_id
@@ -116,6 +119,32 @@ wfRail(wfStepOf('assessments'), wfContext([
             <code><?= e($assessment['chassis_number']) ?></code>
             &bull; <?= fmtDate($assessment['assessment_date']) ?>
             &bull; <?= e($asTypeLabel($assessment['assessment_type'])) ?>
+        </div>
+        <?php /* Whose vehicle this is, said once at the top. It is the first
+                 thing anyone opening an assessment wants to know and the thing
+                 the record could not previously answer. */
+        $party = assessmentParty($db, $assessment); ?>
+        <div class="mt-2">
+            <?php if ($party['kind'] === 'client'): ?>
+            <span class="badge rounded-pill" style="background:#ede9fe;color:#5b21b6;font-weight:600">
+                <i class="fa fa-user-check me-1"></i>For client
+            </span>
+            <span class="ms-1 fw-semibold"><?= e($party['name'] ?: 'Owner not recorded') ?></span>
+            <?php if (!empty($party['phone'])): ?>
+            <span class="text-muted small ms-1">&bull; <?= e($party['phone']) ?></span>
+            <?php endif; ?>
+            <?php if (!empty($party['id']) && canAccess('clients')): ?>
+            <a href="<?= BASE_URL ?>/modules/clients/view.php?id=<?= (int)$party['id'] ?>"
+               class="small ms-1 text-decoration-none">open client</a>
+            <?php endif; ?>
+            <?php else: ?>
+            <span class="badge rounded-pill" style="background:#fef3c7;color:#92400e;font-weight:600">
+                <i class="fa fa-warehouse me-1"></i>Internal
+            </span>
+            <span class="text-muted small ms-1">
+                Mascardi stock &mdash; billed to <?= e($party['name']) ?>, not to a customer.
+            </span>
+            <?php endif; ?>
         </div>
     </div>
     <div class="d-flex gap-2 flex-wrap no-print">

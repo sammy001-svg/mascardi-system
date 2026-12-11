@@ -1836,6 +1836,15 @@ a, button, [role="button"], .nav-item, .btn, .topbar-icon-btn, .toggle-btn {
 [data-theme="dark"] #salesDoc h1, [data-theme="dark"] #salesDoc h2, [data-theme="dark"] #salesDoc strong, [data-theme="dark"] #salesDoc b,
 [data-theme="dark"] #proformaDoc h1, [data-theme="dark"] #proformaDoc h2, [data-theme="dark"] #proformaDoc strong, [data-theme="dark"] #proformaDoc b,
 [data-theme="dark"] #drDoc h1, [data-theme="dark"] #drDoc h2, [data-theme="dark"] #drDoc strong, [data-theme="dark"] #drDoc b,
+/* The vehicle assessment is a paper document like the rest of these and was
+   never added to the list. In dark mode every <strong> on it took the page's
+   near-white body ink -- on a white sheet that is nothing at all, so the
+   assessment date in the declaration, the condition wording and the client's
+   own name above the line they sign all printed blank. The document reads
+   perfectly on screen in light mode, which is why it went unnoticed. */
+[data-theme="dark"] #asmDoc h1, [data-theme="dark"] #asmDoc h2, [data-theme="dark"] #asmDoc h3,
+[data-theme="dark"] #asmDoc h4, [data-theme="dark"] #asmDoc strong, [data-theme="dark"] #asmDoc b,
+[data-theme="dark"] #asmDoc th, [data-theme="dark"] #asmDoc label,
 [data-theme="dark"] .print-wrapper [style*="color:black"],
 [data-theme="dark"] .print-wrapper [style*="color:#000"],
 [data-theme="dark"] .print-wrapper [style*="color:#111827"],

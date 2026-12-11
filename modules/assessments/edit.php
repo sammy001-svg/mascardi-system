@@ -10,10 +10,14 @@ if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 $db   = getDB();
 assessmentTypesEnsure($db);
 assessmentBookingEnsure($db);
+assessmentPartyEnsure($db);
 assessmentImagesEnsure($db);
 $user = authUser();
 
-$assessment = $db->prepare("SELECT ca.*, c.make, c.model, c.year, c.chassis_number FROM car_assessments ca JOIN cars c ON c.id=ca.car_id WHERE ca.id=?");
+$assessment = $db->prepare("SELECT ca.*, c.make, c.model, c.year, c.chassis_number,
+                                   c.car_type, c.owner_name, c.owner_phone, c.owner_email,
+                                   c.client_id AS car_client_id, c.service_client_id
+                              FROM car_assessments ca JOIN cars c ON c.id=ca.car_id WHERE ca.id=?");
 $assessment->execute([$id]); $assessment = $assessment->fetch();
 if (!$assessment) { setFlash('error', 'Assessment not found.'); redirect(BASE_URL . '/modules/assessments/index.php'); }
 
@@ -239,7 +243,20 @@ include __DIR__ . '/../../includes/header.php';
                 $carLabel = $assessment['make'].' '.$assessment['model'].' '.$assessment['year'].' — '.$assessment['chassis_number'];
                 ?>
                 <input type="text" class="form-control" value="<?= e($carLabel) ?>" disabled>
-                <div class="form-text text-muted small">Vehicle cannot be changed after assessment is created.</div>
+                <?php /* The vehicle is fixed here, and with it who the assessment
+                         is for -- a car cannot be a customer's and the yard's at
+                         once. Shown rather than offered, so an editor can see
+                         whose name is going on the document without being able
+                         to change it to somebody else's. */
+                $party = assessmentParty($db, $assessment); ?>
+                <div class="form-text text-muted small">
+                    Vehicle cannot be changed after assessment is created &mdash;
+                    <?php if ($party['kind'] === 'client'): ?>
+                    carried out for <strong><?= e($party['name'] ?: 'a client not on file') ?></strong>.
+                    <?php else: ?>
+                    an internal inspection of Mascardi stock.
+                    <?php endif; ?>
+                </div>
             </div>
 
             <div class="col-md-4">

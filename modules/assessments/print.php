@@ -9,6 +9,7 @@ if (!$id) redirect(BASE_URL . '/modules/assessments/index.php');
 
 $db = getDB();
 assessmentImagesEnsure($db);
+assessmentPartyEnsure($db);
 
 // ── Assessment + vehicle + mechanic ───────────────────────────────────────────
 $stmt = $db->prepare("
@@ -16,6 +17,10 @@ $stmt = $db->prepare("
            c.make, c.model, c.year, c.color,
            c.chassis_number, c.registration_number, c.engine_number,
            c.transmission, c.fuel_type, c.body_type,
+           /* Who the vehicle says it belongs to, as the fallback for rows
+              written before the assessment recorded it itself. */
+           c.car_type, c.owner_name, c.owner_phone, c.owner_email,
+           c.client_id AS car_client_id, c.service_client_id,
            m.name  AS mechanic_name,
            m.phone AS mechanic_phone,
            m.specialization AS mechanic_spec
@@ -53,6 +58,10 @@ foreach ($items as $item) {
 }
 $totalItems  = count($items);
 $issueCount  = count($issueItems);
+
+/* Whose vehicle this is and who pays for the work -- resolved once, here,
+   because the document has to name them in two places and they must agree. */
+$party = assessmentParty($db, $assessment);
 
 // ── Company settings ───────────────────────────────────────────────────────────
 $companyName    = getSetting('company_name',    'Mascardi Ventures Limited');
@@ -346,6 +355,30 @@ include __DIR__ . '/../../includes/header.php';
 .asm-sig-label { font-size: 11px; font-weight: 700; color: #0f172a; }
 .asm-sig-name  { font-size: 10.5px; color: #64748b; margin-top: 2px; }
 
+/* ── The client's acknowledgement ────────────────────────────────────────── */
+/* Set apart from the three internal signatures rather than made a fourth
+   column of them. They are different acts: the workshop certifies that it
+   inspected the vehicle properly, and the customer accepts what the inspection
+   found. Run together in one row, a customer signs a line that looks like one
+   more internal box and nobody can later say which they were agreeing to. */
+.asm-ack {
+    border: 1.5px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 12px 16px 14px;
+    margin-top: 18px;
+    break-inside: avoid;
+}
+.asm-ack-title {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .6px;
+    text-transform: uppercase;
+    color: #0f172a;
+    margin-bottom: 6px;
+}
+.asm-ack-text { font-size: 11px; color: #374151; line-height: 1.75; margin-bottom: 16px; }
+.asm-ack-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 28px; }
+
 /* ── Footer ──────────────────────────────────────────────────────────────── */
 .asm-footer {
     text-align: center;
@@ -464,6 +497,43 @@ include __DIR__ . '/../../includes/header.php';
             </div>
         </div>
     </div>
+
+    <?php /* ── Who this was carried out for ──────────────────────────────────
+             A condition report is a statement made to somebody. Printed
+             without a name on it, it was a statement to nobody -- and a
+             customer handed one could not tell from the page that it was about
+             their own car, or that the workshop had agreed to do the work for
+             them rather than for itself. */ ?>
+    <div class="asm-section asm-no-break">
+        <span class="asm-section-title">
+            <?= $party['kind'] === 'client' ? 'Client' : 'Internal — Billed To' ?>
+        </span>
+    </div>
+    <table class="asm-table">
+        <tr>
+            <th><?= $party['kind'] === 'client' ? 'Name' : 'Company' ?></th>
+            <td><strong><?= e($party['name'] ?: '—') ?></strong></td>
+            <th>Telephone</th>
+            <td><?= e($party['phone'] ?: '—') ?></td>
+        </tr>
+        <tr>
+            <th>Email</th>
+            <td><?= e($party['email'] ?: '—') ?></td>
+            <?php if ($party['kind'] === 'client' && !empty($party['id_number'])): ?>
+            <th>ID No.</th>
+            <td><?= e($party['id_number']) ?></td>
+            <?php else: ?>
+            <th>KRA PIN</th>
+            <td><?= e($party['kra'] ?: '—') ?></td>
+            <?php endif; ?>
+        </tr>
+        <?php if ($party['kind'] !== 'client'): ?>
+        <tr>
+            <th>Nature</th>
+            <td colspan="3">Inspection of <?= e($companyName) ?> stock — not chargeable to a customer.</td>
+        </tr>
+        <?php endif; ?>
+    </table>
 
     <!-- ── Vehicle Details ─────────────────────────────────────────────────── -->
     <div class="asm-section asm-no-break">
@@ -668,6 +738,42 @@ include __DIR__ . '/../../includes/header.php';
         <strong><?= fmtDate($assessment['assessment_date']) ?></strong>.
         This document serves as an official record of the vehicle's condition at the time of inspection.
     </div>
+    <?php /* ── Where the client signs ───────────────────────────────────────
+             Only on an assessment carried out for a customer: a vehicle the
+             yard is inspecting for itself has no second party, and a signature
+             line nobody can sign is a line somebody eventually signs anyway.
+             The name is printed above it so the person signing, and anyone
+             reading it afterwards, can see who it was meant to be. */ ?>
+    <?php if ($party['kind'] === 'client'): ?>
+    <div class="asm-ack">
+        <div class="asm-ack-title">Client Acknowledgement</div>
+        <div class="asm-ack-text">
+            I<?php if (!empty($party['name'])): ?>, <strong><?= e($party['name']) ?></strong>,<?php endif; ?>
+            confirm that the vehicle described above is mine or is presented with my authority,
+            that it was made available for this assessment, and that I have read and accept the
+            condition recorded in this report as at
+            <strong><?= fmtDate($assessment['assessment_date']) ?></strong>.
+            I understand that any work arising from these findings will be quoted separately
+            and carried out only once I have approved it.
+        </div>
+        <div class="asm-ack-grid">
+            <div>
+                <div class="asm-sig-line"></div>
+                <div class="asm-sig-label">Client / Vehicle Owner — Signature</div>
+                <div class="asm-sig-name"><?= e($party['name'] ?: '________________________') ?></div>
+                <?php if (!empty($party['phone'])): ?>
+                <div class="asm-sig-name">Tel: <?= e($party['phone']) ?></div>
+                <?php endif; ?>
+            </div>
+            <div>
+                <div class="asm-sig-line"></div>
+                <div class="asm-sig-label">Date</div>
+                <div class="asm-sig-name">&nbsp;</div>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <div class="asm-sig-grid">
         <div>
             <div class="asm-sig-line"></div>

@@ -78,6 +78,110 @@ function assessmentBookingEnsure(PDO $db): void
 }
 
 /**
+ * Lets an assessment say whose vehicle it is and who the work is billed to.
+ *
+ * An assessment has always pointed at a car and nothing else, and the car was
+ * expected to answer every other question: who owns it, who pays, whose name
+ * goes on the document. It cannot. A vehicle changes hands -- a client car is
+ * traded in, a yard car is sold -- and `cars.car_type` changes with it, so an
+ * assessment carried out for a customer in March reads as an internal
+ * inspection by September, and the printed record of what was agreed with that
+ * customer quietly loses their name.
+ *
+ * Two nullable columns pin it at the time of inspection:
+ *
+ *   client_id  the customer this was carried out for, or NULL when the yard
+ *              is inspecting its own stock
+ *   bill_to    'client' or 'internal' -- kept separately rather than inferred
+ *              from client_id, because a vehicle held on sale-on-behalf is a
+ *              client's car that the yard still pays for
+ *
+ * Existing rows get NULL for both, which reads as "nobody recorded it" rather
+ * than as a wrong answer; the pages fall back to the car as they always did.
+ *
+ * Guarded and additive, like the two above.
+ */
+function assessmentPartyEnsure(PDO $db): void
+{
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    try {
+        $have = $db->query("SHOW COLUMNS FROM car_assessments LIKE 'client_id'")
+                   ->fetch(PDO::FETCH_ASSOC);
+        if (!$have) {
+            $db->exec("ALTER TABLE car_assessments ADD COLUMN client_id INT NULL AFTER car_id");
+            try { $db->exec("CREATE INDEX idx_ca_client ON car_assessments (client_id)"); }
+            catch (\Throwable $_e) {}
+        }
+        $have = $db->query("SHOW COLUMNS FROM car_assessments LIKE 'bill_to'")
+                   ->fetch(PDO::FETCH_ASSOC);
+        if (!$have) {
+            $db->exec("ALTER TABLE car_assessments ADD COLUMN bill_to VARCHAR(16) NULL AFTER client_id");
+        }
+    } catch (\Throwable $e) {
+        error_log('assessmentPartyEnsure: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Who an assessment is for, resolved once, for every page that shows it.
+ *
+ * Reads what was recorded at the time where there is anything recorded, and
+ * falls back to the vehicle for the rows written before the columns existed.
+ * Returns the party as a document would name them:
+ *
+ *   kind     'client' or 'internal'
+ *   name, phone, email, kra   whoever is billed
+ *   label    what to print above the block
+ *
+ * The internal case is deliberately filled from company settings rather than
+ * left blank: an assessment of the yard's own stock is still billed to
+ * somebody, and that somebody is the yard.
+ */
+function assessmentParty(PDO $db, array $row): array
+{
+    $billTo = $row['bill_to'] ?? null;
+    $clientId = (int)($row['client_id'] ?? 0);
+
+    // Rows written before the columns existed: ask the vehicle, as before.
+    if ($billTo === null || $billTo === '') {
+        $type   = $row['car_type'] ?? '';
+        $billTo = ($type === 'client' || $type === 'sale_on_behalf') ? 'client' : 'internal';
+        if (!$clientId) {
+            $clientId = (int)($row['car_client_id'] ?? 0) ?: (int)($row['service_client_id'] ?? 0);
+        }
+    }
+
+    if ($billTo === 'client') {
+        if ($clientId) {
+            try {
+                $st = $db->prepare("SELECT name, phone, email, kra_pin, id_number FROM clients WHERE id = ?");
+                $st->execute([$clientId]);
+                if ($c = $st->fetch(PDO::FETCH_ASSOC)) {
+                    return ['kind' => 'client', 'label' => 'Client', 'id' => $clientId,
+                            'name' => $c['name'], 'phone' => $c['phone'], 'email' => $c['email'],
+                            'kra' => $c['kra_pin'], 'id_number' => $c['id_number']];
+                }
+            } catch (\Throwable $e) {}
+        }
+        // A client car whose client record was detached still has the owner's
+        // details on the vehicle itself. Better a name than an empty box.
+        return ['kind' => 'client', 'label' => 'Client', 'id' => $clientId,
+                'name' => $row['owner_name'] ?? '', 'phone' => $row['owner_phone'] ?? '',
+                'email' => $row['owner_email'] ?? '', 'kra' => '', 'id_number' => ''];
+    }
+
+    return ['kind' => 'internal', 'label' => 'Billed to', 'id' => 0,
+            'name'  => getSetting('company_name',  'Mascardi Ventures Limited'),
+            'phone' => getSetting('company_phone', ''),
+            'email' => getSetting('company_email', ''),
+            'kra'   => getSetting('company_pin',   getSetting('kra_pin', '')),
+            'id_number' => ''];
+}
+
+/**
  * The table that holds photographs taken during an assessment.
  *
  * An assessment is a statement about the condition of somebody else's vehicle,
