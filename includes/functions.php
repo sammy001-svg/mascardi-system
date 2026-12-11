@@ -203,11 +203,71 @@ function statusBadge(string $status): string {
 }
 
 // ── Generate next document number ────────────────────────
+/**
+ * The next PREFIX-0001 for a table, counting only the numbers this prefix
+ * issued.
+ *
+ * It used to count every row in the table, cutting each number at a fixed
+ * offset and casting whatever followed. A table holding numbers from more
+ * than one prefix -- and every one of them does, after a prefix is changed in
+ * settings or a fixture is loaded -- was therefore cut in the wrong place, and
+ * one shape of leftover was catastrophic:
+ *
+ *     WFXJ-0181, cut at 5, leaves "-0181"
+ *     CAST('-0181' AS UNSIGNED) is 18446744073709551435, not -181,
+ *     because an unsigned cast wraps rather than clamps
+ *
+ * That is larger than PHP_INT_MAX, so adding one to it produced a float, and
+ * str_pad() wrote the float out in scientific notation: JOB-1.844674407371E+19.
+ * The column is twenty characters, so MySQL silently cut it to
+ * JOB-1.844674407371E+ -- and since every later call computed the same
+ * overflow, the second document and every one after it died on the unique key
+ * with "Duplicate entry". One stray number permanently stopped a whole module
+ * from issuing any.
+ *
+ * Both the workshop's job cards and its purchase orders were in that state.
+ *
+ * So: match the prefix rather than assume it, require what follows to be
+ * nothing but digits, and keep the count inside a range an integer can hold.
+ * A row from another prefix, a hand-typed number, or the scientific-notation
+ * wreckage of the old bug all simply do not count, which is what they were
+ * always meant to do. Nothing has to be cleaned up first.
+ */
 function nextNumber(string $table, string $column, string $prefix): string {
     $db  = getDB();
-    $row = $db->query("SELECT MAX(CAST(SUBSTRING({$column}, " . (strlen($prefix) + 2) . ") AS UNSIGNED)) AS mx FROM {$table}")->fetch();
-    $next = ($row['mx'] ?? 0) + 1;
-    return $prefix . '-' . str_pad($next, 4, '0', STR_PAD_LEFT);
+    $off = strlen($prefix) + 2;
+
+    /* LIKE's own wildcards have to be neutralised: a prefix is a setting, and
+       settings get typed into by people. The escape character is '!' rather
+       than the usual backslash because the backslash would have to survive
+       both PHP's double quotes and MySQL's, and ESCAPE '\\' written once too
+       few ends the SQL string early and takes the rest of the WHERE with it. */
+    $like = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $prefix . '-') . '%';
+
+    /* Nine digits is far past any real document count and comfortably inside
+       an int on every platform this runs on, so the cast below cannot overflow
+       no matter what is in the column. */
+    $sql = "SELECT MAX(CAST(SUBSTRING({$column}, {$off}) AS UNSIGNED)) AS mx
+              FROM {$table}
+             WHERE {$column} LIKE ? ESCAPE '!'
+               AND SUBSTRING({$column}, {$off}) REGEXP '^[0-9]+$'
+               AND CHAR_LENGTH(SUBSTRING({$column}, {$off})) <= 9";
+    $st = $db->prepare($sql);
+    $st->execute([$like]);
+    $next = (int)$st->fetchColumn() + 1;
+
+    /* And if the number is somehow taken anyway -- a prefix changed back to
+       one used before, two people saving in the same second -- step over it
+       rather than hand back a number that will be refused. Bounded, because a
+       loop that cannot end is worse than a duplicate. */
+    $exists = $db->prepare("SELECT 1 FROM {$table} WHERE {$column} = ? LIMIT 1");
+    for ($i = 0; $i < 50; $i++) {
+        $candidate = $prefix . '-' . str_pad((string)$next, 4, '0', STR_PAD_LEFT);
+        $exists->execute([$candidate]);
+        if (!$exists->fetchColumn()) return $candidate;
+        $next++;
+    }
+    return $prefix . '-' . str_pad((string)$next, 4, '0', STR_PAD_LEFT);
 }
 
 // ── Pagination helper ─────────────────────────────────────
