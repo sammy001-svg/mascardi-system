@@ -166,7 +166,7 @@ wfRail(wfStepOf('assessments'), wfContext([
          from an assessment. canWrite('jobs') is the permission that actually
          governs creating one, and jobs/add.php enforces it again on arrival. */ ?>
 <?php if (canAccess('jobs') && canWrite('jobs')): ?>
-        <a href="<?= BASE_URL ?>/modules/jobs/add.php?car_id=<?= $assessment['car_id'] ?>&assessment_id=<?= $id ?>"
+        <a href="<?= BASE_URL ?>/modules/jobs/add.php?car_id=<?= $assessment['car_id'] ?>&assessment_id=<?= $id ?><?= !empty($assessment['booking_id']) ? '&booking_id=' . (int)$assessment['booking_id'] : '' ?>"
            class="btn btn-sm btn-primary">
             <i class="fa fa-toolbox me-1"></i>Create Job Card
         </a>

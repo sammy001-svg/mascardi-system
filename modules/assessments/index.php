@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
 requireLogin();
 $pageTitle = 'Assessments';
 $db   = getDB();
@@ -34,14 +35,25 @@ $stmt->execute($filterType !== '' ? [$filterType] : []);
 $assessments = $stmt->fetchAll();
 
 include __DIR__ . '/../../includes/header.php';
+$filterDesk = $filterType !== '' ? assessmentDeskByType($filterType) : null;
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h5 class="mb-0">
         <?= $filterType !== '' ? e($typeMeta[$filterType][0]) : 'Assessments' ?>
         <span class="badge bg-secondary ms-2"><?= count($assessments) ?></span>
     </h5>
-    <a href="add.php" class="btn btn-primary btn-sm"><i class="fa fa-plus me-1"></i>New Assessment</a>
+    <?php if ($filterDesk): ?>
+    <a href="<?= e($filterDesk['page']) ?>" class="btn btn-primary btn-sm">
+        <i class="fa fa-plus me-1"></i>New <?= e($filterDesk['short']) ?>
+    </a>
+    <?php elseif ($filterType === 'yard'): ?>
+    <a href="add.php?type=yard" class="btn btn-primary btn-sm"><i class="fa fa-plus me-1"></i>New Showroom Assessment</a>
+    <?php else: ?>
+    <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#assessTypeModal">
+        <i class="fa fa-plus me-1"></i>New Assessment
+    </button>
+    <?php endif; ?>
 </div>
 
 <div class="d-flex flex-wrap gap-2 mb-3">
@@ -94,4 +106,8 @@ include __DIR__ . '/../../includes/header.php';
     </div>
 </div>
 
-<?php include __DIR__ . '/../../includes/footer.php'; ?>
+<?php
+if (!$filterDesk && $filterType !== 'yard') {
+    $extraModal = assessmentPickerModal(['id' => 'assessTypeModal', 'show_yard' => true]);
+}
+include __DIR__ . '/../../includes/footer.php'; ?>

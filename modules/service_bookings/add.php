@@ -222,8 +222,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 sendMail($d['client_email'], $d['client_name'], $subj, mailTemplate($subj, $body), 'service_booking', (int)$newId);
             }
             setFlash('success', "Booking {$bNum} created.");
-            // Use relative path for more robust redirect on cPanel
-            redirect(BASE_URL . '/modules/service_bookings/view.php?id=' . $newId);
+            $afterSave = (($_POST['after_save'] ?? '') === 'assess' && canWrite('assessments')) ? '&pick_assessment=1' : '';
+            redirect(BASE_URL . '/modules/service_bookings/view.php?id=' . $newId . $afterSave);
         } catch (\Throwable $e) {
             $errors[] = 'Save failed: ' . $e->getMessage();
         }
@@ -253,11 +253,12 @@ include __DIR__ . '/../../includes/header.php';
 </style>
 
 <?php
-/* Step 2 of the workshop's nine. */
+/* Step 2 of the workshop's nine. Don't jump ahead to later steps before the
+   booking itself has been saved — saving leads straight to Assessment. */
 wfRail(wfStepOf('service_bookings'), wfContext([
     'client_id' => (int)($d['client_id'] ?: 0),
     'car_id'    => (int)($d['car_id'] ?: 0),
-]));
+]), null, [], false);
 ?>
 <?php if ($_SERVER['REQUEST_METHOD'] === 'GET' && $d['client_id']): ?>
 <div class="alert alert-info d-flex align-items-center gap-2 py-2 mb-3">
@@ -477,6 +478,11 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
             <i class="fa fa-calendar-check me-2"></i>Create Booking
         </button>
+        <?php if (canWrite('assessments')): ?>
+        <button type="submit" name="after_save" value="assess" class="btn btn-outline-primary w-100 py-2 fw-semibold mt-2">
+            <i class="fa fa-clipboard-check me-2"></i>Save &amp; Proceed to Assessment
+        </button>
+        <?php endif; ?>
     </div>
 
 </div>
@@ -663,6 +669,8 @@ $(document).ready(function() {
                 document.getElementById('carMake').value = '';
                 document.getElementById('carModel').value = '';
                 document.getElementById('carReg').value = '';
+                var __chClear = document.getElementById('carChassis');
+                if (__chClear) __chClear.value = '';
             }
         }
     });

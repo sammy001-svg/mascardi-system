@@ -328,3 +328,223 @@ function assessmentImagesSave(PDO $db, int $assessmentId, array $files,
 
     return $problems;
 }
+
+
+/* ────────────────────────────────────────────────────────────────────────────
+   The four assessment desks
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * The four checks the workshop carries out, under the floor's own names.
+ * Each has its own page (vip.php, pdi.php, mqc.php, cs.php) that opens the
+ * assessment form locked to that one type.
+ *
+ * code => [type (car_assessments.assessment_type), short, title, icon, colour, page, blurb]
+ */
+function assessmentDesks(): array
+{
+    return [
+        'vip' => ['type' => 'arrival',        'short' => 'VIP', 'title' => 'Vehicle Intake Protocol',
+                  'icon' => 'fa-anchor',              'color' => '#0284c7', 'page' => 'vip.php',
+                  'blurb' => 'Record the vehicle\'s condition as it arrives for service.'],
+        'pdi' => ['type' => 'pre_delivery',   'short' => 'PDI', 'title' => 'Pre-Delivery Inspection',
+                  'icon' => 'fa-flag-checkered',      'color' => '#16a34a', 'page' => 'pdi.php',
+                  'blurb' => 'Final inspection before the vehicle is handed back.'],
+        'mqc' => ['type' => 'workshop',       'short' => 'MQC', 'title' => 'Mechanical Quality Check',
+                  'icon' => 'fa-screwdriver-wrench',  'color' => '#0f766e', 'page' => 'mqc.php',
+                  'blurb' => 'Mechanical check of the work carried out in the workshop.'],
+        'cs'  => ['type' => 'client_service', 'short' => 'CS',  'title' => 'Client Service Assessment',
+                  'icon' => 'fa-user-check',          'color' => '#7c3aed', 'page' => 'cs.php',
+                  'blurb' => 'Assessment of the client\'s reported service needs.'],
+    ];
+}
+
+/** One desk by code ('vip', 'pdi', 'mqc', 'cs'), or null. */
+function assessmentDesk(?string $code): ?array
+{
+    $code = strtolower(trim((string)$code));
+    $all  = assessmentDesks();
+    return isset($all[$code]) ? ['code' => $code] + $all[$code] : null;
+}
+
+/** Reverse lookup: DB assessment_type ('arrival', etc.) -> desk array, or null. */
+function assessmentDeskByType(?string $type): ?array
+{
+    $type = trim((string)$type);
+    foreach (assessmentDesks() as $code => $desk) {
+        if ($desk['type'] === $type) {
+            return ['code' => $code] + $desk;
+        }
+    }
+    return null;
+}
+
+/**
+ * Renders the modal popup asking the user which assessment page to open:
+ * VIP, PDI, MQC, or CS. Links carry booking/car/client context so the target
+ * page autofills client name and vehicle details automatically.
+ */
+function assessmentPickerModal(array $opts = []): string
+{
+    $modalId   = $opts['id'] ?? 'assessTypeModal';
+    $bookingId = (int)($opts['booking_id'] ?? 0);
+    $carId     = (int)($opts['car_id'] ?? 0);
+    $clientId  = (int)($opts['client_id'] ?? 0);
+    $bNum      = trim((string)($opts['booking_number'] ?? ''));
+    $cName     = trim((string)($opts['client_name'] ?? ''));
+    $vLabel    = trim((string)($opts['vehicle_label'] ?? ''));
+    $vReg      = trim((string)($opts['vehicle_reg'] ?? ''));
+    $doneMap   = (array)($opts['done_counts'] ?? []);
+    $showYard  = !empty($opts['show_yard']);
+
+    $qsParams = [];
+    if ($bookingId > 0) $qsParams['booking_id'] = $bookingId;
+    if ($carId > 0)     $qsParams['car_id']     = $carId;
+    if ($clientId > 0)  $qsParams['client_id']  = $clientId;
+    $qs = $qsParams ? '?' . http_build_query($qsParams) : '';
+
+    $desks = assessmentDesks();
+    ob_start();
+    ?>
+<style>
+.assess-pick-ctx {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--surface-alt, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    font-size: 13px;
+}
+.assess-desk-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    padding: 16px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border, #e2e8f0);
+    background: var(--surface, #ffffff);
+    color: var(--text, #0f172a);
+    text-decoration: none;
+    transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.assess-desk-card:hover {
+    border-color: var(--desk-color, #2563eb);
+    background: var(--surface-alt, #f8fafc);
+    color: var(--text, #0f172a);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, .12);
+}
+.assess-desk-code {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .4px;
+    color: #fff;
+    background: var(--desk-color, #2563eb);
+}
+.assess-desk-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.assess-desk-blurb {
+    font-size: 12.5px;
+    color: var(--text-2, #64748b);
+    line-height: 1.45;
+    margin-top: auto;
+}
+.assess-desk-arrow {
+    color: var(--text-3, #94a3b8);
+    transition: transform .16s ease, color .16s ease;
+}
+.assess-desk-card:hover .assess-desk-arrow {
+    color: var(--desk-color, #2563eb);
+    transform: translateX(3px);
+}
+</style>
+<div class="modal fade" id="<?= e($modalId) ?>" tabindex="-1" aria-labelledby="<?= e($modalId) ?>Label" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-0" id="<?= e($modalId) ?>Label">
+                        <i class="fa fa-clipboard-check me-2 text-primary"></i>Select Assessment Type
+                    </h5>
+                    <div class="text-muted small mt-1">
+                        <?= $bookingId ? 'Choose which assessment page to open — client and vehicle details will populate automatically.' : 'Choose which assessment desk to open.' ?>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <?php if ($bookingId || $cName || $vLabel || $vReg): ?>
+                <div class="assess-pick-ctx mb-3">
+                    <?php if ($bNum): ?>
+                    <span><i class="fa fa-calendar-check text-primary me-1"></i><strong><?= e($bNum) ?></strong></span>
+                    <?php endif; ?>
+                    <?php if ($cName): ?>
+                    <span><i class="fa fa-user text-primary me-1"></i><?= e($cName) ?></span>
+                    <?php endif; ?>
+                    <?php if ($vLabel || $vReg): ?>
+                    <span>
+                        <i class="fa fa-car text-primary me-1"></i><?= e($vLabel ?: 'Vehicle') ?>
+                        <?php if ($vReg): ?><span class="badge bg-dark ms-1"><?= e(strtoupper($vReg)) ?></span><?php endif; ?>
+                    </span>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+
+                <div class="row g-3">
+                    <?php foreach ($desks as $code => $desk):
+                        $doneCount = (int)($doneMap[$desk['type']] ?? 0);
+                        $href = BASE_URL . '/modules/assessments/' . $desk['page'] . $qs;
+                    ?>
+                    <div class="col-sm-6">
+                        <a href="<?= e($href) ?>" class="assess-desk-card" style="--desk-color:<?= e($desk['color']) ?>">
+                            <div class="d-flex align-items-center justify-content-between gap-2">
+                                <span class="assess-desk-code">
+                                    <i class="fa <?= e($desk['icon']) ?>"></i>
+                                    <?= e($desk['short']) ?>
+                                </span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <?php if ($doneCount > 0): ?>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size:11px">
+                                        <i class="fa fa-check me-1"></i><?= $doneCount ?> done
+                                    </span>
+                                    <?php endif; ?>
+                                    <i class="fa fa-arrow-right assess-desk-arrow"></i>
+                                </div>
+                            </div>
+                            <div class="assess-desk-title"><?= e($desk['title']) ?></div>
+                            <div class="assess-desk-blurb"><?= e($desk['blurb']) ?></div>
+                        </a>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <?php if ($showYard): ?>
+                <a href="<?= BASE_URL . '/modules/assessments/add.php' . ($qs ? $qs . '&' : '?') . 'type=yard' ?>"
+                   class="btn btn-sm btn-outline-secondary">
+                    <i class="fa fa-warehouse me-1"></i>Showroom Assessment
+                </a>
+                <?php else: ?>
+                <span class="text-muted small"><i class="fa fa-magic me-1"></i>Each assessment opens on its dedicated page.</span>
+                <?php endif; ?>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            </div>
+        </div>
+    </div>
+</div>
+    <?php
+    return ob_get_clean();
+}
+

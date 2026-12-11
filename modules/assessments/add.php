@@ -24,6 +24,16 @@ $linkedId = (int)($user['linked_id'] ?? 0);
    was silently rewritten to 'arrival'. */
 $allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'yard'];
 $defaultType  = 'arrival';
+
+/* ── One desk, one page ──────────────────────────────────────────────────────
+   vip.php / pdi.php / mqc.php / cs.php set $assessDesk and include this file,
+   so each check has its own page locked to its own type. ?desk= works too. */
+$desk = assessmentDesk($assessDesk ?? ($_GET['desk'] ?? null));
+if ($desk) {
+    $allowedTypes = [$desk['type']];
+    $defaultType  = $desk['type'];
+    $pageTitle    = 'New ' . $desk['title'] . ' (' . $desk['short'] . ')';
+}
 /* ── The two kinds of vehicle on the ramp ──────────────────────────────────
    A workshop assesses two quite different things and the form used to show
    them as one list. A customer's car is inspected for the customer: their name
@@ -96,23 +106,24 @@ foreach ($partsList as $category => $parts) {
     }
 }
 
-$preCarId = (int)($_GET['car_id'] ?? 0);
-$errors   = [];
+$preCarId    = (int)($_GET['car_id'] ?? 0);
+$preClientId = (int)($_GET['client_id'] ?? 0);
+$errors      = [];
 
 /* ── Arriving from a service booking ──────────────────────────────────────────
-   Step 2 of the nine hands over to step 3 here. The booking page used to offer
-   only "Create Job Card", which skipped the inspection entirely — the vehicle
-   went on the ramp before anyone had recorded what was wrong with it, and the
-   job card had nothing to describe.
-
-   The vehicle is taken from the booking's own row rather than from the URL, so
-   the assessment cannot be attached to a car the booking is not for. */
-$preBookingId = (int)($_GET['booking_id'] ?? 0);
+   Step 2 of the nine hands over to step 3 here (VIP / PDI / MQC / CS).
+   Every client & vehicle detail carried by the booking is loaded so the form
+   and summary cards auto-populate immediately without re-typing — including
+   walk-in or online bookings whose vehicle row does not exist in `cars` yet. */
+$preBookingId = (int)($_POST['booking_id'] ?? $_GET['booking_id'] ?? 0);
 $preBooking   = null;
 if ($preBookingId) {
     try {
-        $bq = $db->prepare("SELECT id, booking_number, car_id, client_name,
-                                   service_type, description, preferred_date
+        $bq = $db->prepare("SELECT id, booking_number, client_id, client_name,
+                                   client_phone, client_email,
+                                   car_id, car_make, car_model, car_registration,
+                                   car_description, service_type, description,
+                                   preferred_date
                               FROM service_bookings WHERE id = ?");
         $bq->execute([$preBookingId]);
         $preBooking = $bq->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -120,11 +131,97 @@ if ($preBookingId) {
 
     if (!$preBooking) {
         $preBookingId = 0;
-    } elseif ($preBooking['car_id']) {
-        // The booking names the vehicle; a contradicting ?car_id= does not win.
-        $preCarId = (int)$preBooking['car_id'];
+    } else {
+        if (!empty($preBooking['car_id'])) {
+            // The booking names the vehicle; a contradicting ?car_id= does not win.
+            $preCarId = (int)$preBooking['car_id'];
+        } elseif (!empty(trim((string)$preBooking['car_registration']))) {
+            // Match an existing vehicle unambiguously by registration plate.
+            $normPlate = strtoupper(preg_replace('/\s+/', '', (string)$preBooking['car_registration']));
+            if ($normPlate !== '') {
+                try {
+                    $rq = $db->prepare("SELECT id FROM cars WHERE REPLACE(UPPER(TRIM(registration_number)), ' ', '') = ?");
+                    $rq->execute([$normPlate]);
+                    $matches = $rq->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($matches) === 1) {
+                        $preCarId = (int)$matches[0];
+                    }
+                } catch (\Throwable $_e) {}
+            }
+        }
+
+        if (!empty($preBooking['client_id'])) {
+            $preClientId = (int)$preBooking['client_id'];
+        } else {
+            // Match an existing client unambiguously by phone or email.
+            $phoneDigits = preg_replace('/\D+/', '', (string)($preBooking['client_phone'] ?? ''));
+            if (strlen($phoneDigits) >= 7) {
+                $tail = strlen($phoneDigits) >= 9 ? substr($phoneDigits, -9) : $phoneDigits;
+                try {
+                    $pq = $db->prepare("SELECT id FROM clients WHERE status = 'active' AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(phone,' ',''),'-',''),'+',''),'(',''), " . strlen($tail) . ") = ?");
+                    $pq->execute([$tail]);
+                    $pMatches = $pq->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($pMatches) === 1) $preClientId = (int)$pMatches[0];
+                } catch (\Throwable $_e) {}
+            }
+            if (!$preClientId && !empty(trim((string)$preBooking['client_email']))) {
+                try {
+                    $eq = $db->prepare("SELECT id FROM clients WHERE status = 'active' AND LOWER(TRIM(email)) = LOWER(TRIM(?))");
+                    $eq->execute([$preBooking['client_email']]);
+                    $eMatches = $eq->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($eMatches) === 1) $preClientId = (int)$eMatches[0];
+                } catch (\Throwable $_e) {}
+            }
+        }
     }
 }
+
+/* The vehicle handed over must be in the picker even if the list above left it
+   out (e.g. its status is 'delivered'), otherwise the locked picker is empty. */
+if ($preCarId && !in_array($preCarId, array_map('intval', array_column($cars, 'id')), true)) {
+    $xq = $db->prepare("SELECT c.id, c.chassis_number, c.registration_number, c.make, c.model, c.year,
+                               c.color, c.car_type, c.owner_name, c.owner_phone, c.owner_email,
+                               c.mileage, c.engine_number, c.fuel_type, c.transmission,
+                               c.client_id, c.service_client_id,
+                               COALESCE(cl.name, scl.name) AS linked_client_name
+                          FROM cars c
+                     LEFT JOIN clients cl  ON cl.id  = c.client_id
+                     LEFT JOIN clients scl ON scl.id = c.service_client_id
+                         WHERE c.id = ?");
+    $xq->execute([$preCarId]);
+    if ($xc = $xq->fetch(PDO::FETCH_ASSOC)) {
+        $cars[] = $xc;
+        if (in_array($xc['car_type'], $clientCarTypes, true)) {
+            $owner = (int)($xc['client_id'] ?: $xc['service_client_id']);
+            $carOwnerOf[(int)$xc['id']] = $owner;
+            $carsByClient[$owner][] = $xc;
+        } else {
+            $carsInventory[] = $xc;
+        }
+    }
+}
+
+/* Ensure the booked / pre-selected client is always present in $clients even if
+   their vehicle is an unlinked car or a PDI inventory vehicle. */
+$ensureClientIds = array_values(array_filter(array_unique(array_merge(
+    $preClientId ? [$preClientId] : [],
+    $preCarId && !empty($carOwnerOf[$preCarId]) ? [(int)$carOwnerOf[$preCarId]] : []
+))));
+if ($ensureClientIds) {
+    $haveClients = array_map('intval', array_column($clients, 'id'));
+    $missing = array_diff($ensureClientIds, $haveClients);
+    if ($missing) {
+        $inM = implode(',', array_map('intval', $missing));
+        foreach ($db->query("SELECT id, name, phone, email, kra_pin, id_number FROM clients WHERE id IN ($inM) ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) as $mc) {
+            $clients[] = $mc;
+        }
+        usort($clients, fn($a, $b) => strcasecmp((string)$a['name'], (string)$b['name']));
+    }
+}
+
+/* Walk-in / online booking support when the booking has not yet been linked
+   to a `cars` row. Prefills make, model, plate and client right away. */
+$walkinCapable = (bool)($preBooking && !$preCarId);
 
 // ── POST handler ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -133,20 +230,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
        once -- so the claim is checked against it rather than trusted, and the
        vehicle wins. Taking the submitted value at face value would let a
        mistyped radio bill a customer's repair to the yard. */
-    $assessFor = ($_POST['assessment_for'] ?? '') === 'client' ? 'client' : 'internal';
-    $carId     = (int)($_POST['car_id'] ?? 0);
-    /* The client picker is only consulted in client mode; in inventory mode
-       the form does not submit one and a stale value must not survive. */
-    $clientId  = $assessFor === 'client' ? ((int)($_POST['client_id'] ?? 0) ?: null) : null;
+    $assessForRaw = (string)($_POST['assessment_for'] ?? '');
+    $assessFor    = $assessForRaw === 'client' ? 'client' : 'internal';
+    $carIdRaw     = trim((string)($_POST['car_id'] ?? ''));
+    $clientIdRaw  = trim((string)($_POST['client_id'] ?? ''));
     // The booking that sent the vehicle in, carried as a hidden field so it
     // survives a validation bounce. Checked against the table: a booking id
     // that is not there is stored as nothing rather than as a dangling link.
     $bookingId = (int)($_POST['booking_id'] ?? 0) ?: null;
+    $bookingRowPost = null;
     if ($bookingId) {
-        $bv = $db->prepare("SELECT id FROM service_bookings WHERE id = ?");
+        $bv = $db->prepare("SELECT id, booking_number, client_id, car_id FROM service_bookings WHERE id = ?");
         $bv->execute([$bookingId]);
-        if (!$bv->fetchColumn()) $bookingId = null;
+        $bookingRowPost = $bv->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!$bookingRowPost) $bookingId = null;
     }
+
+    $isWalkinCar    = ($carIdRaw === '__booking_car__' && $bookingId !== null);
+    $isWalkinClient = ($assessFor === 'client' && $clientIdRaw === '__booking_client__' && $bookingId !== null);
+    $carId          = $isWalkinCar ? 0 : (int)$carIdRaw;
+    /* The client picker is only consulted in client mode; in inventory mode
+       the form does not submit one and a stale value must not survive. */
+    $clientId       = ($assessFor === 'client' && !$isWalkinClient) ? ((int)$clientIdRaw ?: null) : null;
+
+    $wClientName    = trim((string)($_POST['walkin_client_name']  ?? ''));
+    $wClientPhone   = trim((string)($_POST['walkin_client_phone'] ?? ''));
+    $wClientEmail   = trim((string)($_POST['walkin_client_email'] ?? ''));
+    $wCarMake       = trim((string)($_POST['walkin_car_make']     ?? ''));
+    $wCarModel      = trim((string)($_POST['walkin_car_model']    ?? ''));
+    $wCarReg        = strtoupper(trim((string)($_POST['walkin_car_reg']     ?? '')));
+    $wCarYear       = (int)($_POST['walkin_car_year'] ?? 0) ?: (int)date('Y');
+    $wCarChassis    = strtoupper(trim((string)($_POST['walkin_car_chassis'] ?? '')));
+
     $date     = $_POST['assessment_date'] ?? '';
     $type     = $_POST['assessment_type'] ?? $defaultType;
     $status   = $_POST['overall_status'] ?? 'fair';
@@ -161,7 +276,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ? ($linkedId ?: ((int)($_POST['mechanic_id'] ?? 0) ?: null))
         : ($_POST['mechanic_id'] ? (int)$_POST['mechanic_id'] : null);
 
-    if (!$carId) $errors[] = 'Please select a vehicle.';
+    if ($isWalkinCar) {
+        if ($assessFor !== 'client') {
+            $errors[] = 'Booking walk-in vehicles are recorded under A Client.';
+        }
+        if ($wCarMake === '')  $errors[] = 'Booking vehicle make is required.';
+        if ($wCarModel === '') $errors[] = 'Booking vehicle model is required.';
+        if ($isWalkinClient && $wClientName === '') $errors[] = 'Client name is required for the booking.';
+        if ($wCarChassis !== '' && !$errors) {
+            $cc = $db->prepare("SELECT id, make, model FROM cars WHERE chassis_number = ?");
+            $cc->execute([$wCarChassis]);
+            if ($clash = $cc->fetch(PDO::FETCH_ASSOC)) {
+                $errors[] = 'That chassis number is already registered to '
+                          . trim($clash['make'] . ' ' . $clash['model']) . ' (#' . $clash['id'] . '). '
+                          . 'Choose the existing vehicle in the Vehicle dropdown instead.';
+            }
+        }
+    } elseif (!$carId) {
+        $errors[] = 'Please select a vehicle.';
+    }
     if (!$date)  $errors[] = 'Assessment date is required.';
 
     /* What the vehicle itself says, which is what gets recorded. */
@@ -174,6 +307,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $isClientCar = in_array($cr['car_type'], ['client', 'sale_on_behalf'], true);
             $ownerId     = (int)($cr['client_id'] ?: $cr['service_client_id']);
+            /* Arriving from a booking the choice is locked (disabled radios are
+               never posted), so the vehicle itself decides. Without this every
+               booking-led assessment of a client car was refused as "internal". */
+            if ($assessForRaw !== 'client' && $assessForRaw !== 'internal') {
+                $assessFor = $isClientCar ? 'client' : 'internal';
+                if ($assessFor === 'client' && !$clientId) {
+                    $clientId = $ownerId ?: ((int)($bookingRowPost['client_id'] ?? 0) ?: null);
+                }
+            }
 
             if ($assessFor === 'client' && !$isClientCar) {
                 $errors[] = 'That vehicle is Mascardi stock, so the assessment cannot be billed to a client. '
@@ -188,15 +330,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($clientId && $ownerId && $clientId !== $ownerId) {
                     $errors[] = 'That vehicle is registered to a different client. '
                               . 'Pick the client first and the list will show only their vehicles.';
-                } elseif (!$ownerId) {
+                } elseif (!$ownerId && $bookingId && $clientId && (int)($bookingRowPost['client_id'] ?? 0) === $clientId) {
+                    // Corroborated by the service booking itself — keep $clientId.
+                } elseif (!$ownerId && !$isWalkinClient) {
                     /* Nobody is on file for this vehicle. Whoever happened to
                        be selected in the picker is not evidence that the car is
-                       theirs, so nothing is recorded and the document falls back
-                       to the owner's name carried on the vehicle itself.
-                       Attaching it here would be a guess wearing the clothes of
-                       a fact. */
-                    $clientId = null;
-                } elseif (!$clientId) {
+                       theirs, unless corroborated by the booking. */
+                    if (!$bookingId || !$preClientId || $clientId !== $preClientId) {
+                        $clientId = null;
+                    }
+                } elseif (!$clientId && $ownerId) {
                     $clientId = $ownerId;
                 }
             }
@@ -206,6 +349,79 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         $db->beginTransaction();
         try {
+            if ($isWalkinClient) {
+                $matchedCid = 0;
+                $wDigits = preg_replace('/\D+/', '', $wClientPhone);
+                if (strlen($wDigits) >= 7) {
+                    $wTail = strlen($wDigits) >= 9 ? substr($wDigits, -9) : $wDigits;
+                    $pq = $db->prepare("SELECT id FROM clients WHERE status = 'active' AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(phone,' ',''),'-',''),'+',''),'(',''), " . strlen($wTail) . ") = ?");
+                    $pq->execute([$wTail]);
+                    $pm = $pq->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($pm) === 1) $matchedCid = (int)$pm[0];
+                }
+                if ($matchedCid) {
+                    $clientId = $matchedCid;
+                } else {
+                    $db->prepare("INSERT INTO clients (name, email, phone, status, notes, created_at) VALUES (?,?,?, 'active', ?, NOW())")
+                       ->execute([$wClientName, $wClientEmail ?: null, $wClientPhone ?: null, 'Registered from booking ' . ($bookingRowPost['booking_number'] ?? ('#' . $bookingId)) . ' during assessment.']);
+                    $clientId = (int)$db->lastInsertId();
+                }
+            }
+
+            if ($isWalkinCar) {
+                $normWPlate = preg_replace('/\s+/', '', $wCarReg);
+                if ($normWPlate !== '') {
+                    $rq = $db->prepare("SELECT id FROM cars WHERE REPLACE(UPPER(TRIM(registration_number)), ' ', '') = ?");
+                    $rq->execute([$normWPlate]);
+                    $rm = $rq->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($rm) === 1) $carId = (int)$rm[0];
+                }
+                if (!$carId) {
+                    $chassis = $wCarChassis;
+                    if ($chassis === '') {
+                        $baseCh = 'BK-' . preg_replace('/[^A-Z0-9]/', '', strtoupper((string)($bookingRowPost['booking_number'] ?? $bookingId)));
+                        $chassis = $baseCh;
+                        $suffix  = 1;
+                        $chkCh   = $db->prepare("SELECT id FROM cars WHERE chassis_number = ?");
+                        while (true) {
+                            $chkCh->execute([$chassis]);
+                            if (!$chkCh->fetchColumn()) break;
+                            $chassis = $baseCh . '-' . ($suffix++);
+                        }
+                    }
+                    $ownerNm = $wClientName;
+                    $ownerPh = $wClientPhone;
+                    if ($clientId && $ownerNm === '') {
+                        $coq = $db->prepare("SELECT name, phone FROM clients WHERE id = ?");
+                        $coq->execute([$clientId]);
+                        if ($cor = $coq->fetch(PDO::FETCH_ASSOC)) {
+                            $ownerNm = (string)$cor['name'];
+                            $ownerPh = (string)($cor['phone'] ?? '');
+                        }
+                    }
+                    $db->prepare("INSERT INTO cars
+                            (chassis_number, registration_number, make, model, year, car_type,
+                             owner_name, owner_phone, client_id, location_id, status, show_on_website)
+                         VALUES (?,?,?,?,?, 'client', ?,?,?, NULL, ?, 0)")
+                       ->execute([
+                           $chassis, $wCarReg !== '' ? $wCarReg : null,
+                           $wCarMake, $wCarModel, $wCarYear,
+                           $ownerNm ?: null, $ownerPh ?: null,
+                           $clientId, carAvailableStatus($db),
+                       ]);
+                    $carId = (int)$db->lastInsertId();
+                    logActivity('create', 'cars', $carId, "Registered booking vehicle {$wCarMake} {$wCarModel} ({$chassis}) via assessment");
+                }
+            }
+
+            if ($bookingId) {
+                $db->prepare("UPDATE service_bookings
+                                 SET client_id = COALESCE(client_id, ?),
+                                     car_id    = COALESCE(car_id, ?)
+                               WHERE id = ?")
+                   ->execute([$clientId, $carId, $bookingId]);
+            }
+
             $db->prepare("INSERT INTO car_assessments (car_id, client_id, bill_to, booking_id, mechanic_id, assessment_date, assessment_type, overall_status, mileage, fuel_level, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
                ->execute([$carId, $clientId, $assessFor, $bookingId, $mechId, $date, $type, $status, $mileage, $fuel, $notes]);
             $assessmentId = (int)$db->lastInsertId();
@@ -267,16 +483,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Re-populate on validation error
 $postConditions = $_POST['part_condition'] ?? [];
 $postNotes      = $_POST['part_notes']     ?? [];
-$postCarId      = (int)($_POST['car_id']          ?? $preCarId);
+$postCarRaw     = isset($_POST['car_id']) ? trim((string)$_POST['car_id']) : '';
+$postCarId      = ($postCarRaw === '__booking_car__') ? 0 : (int)($postCarRaw ?: $preCarId);
+if ($postCarId === 0 && $preClientId > 0 && !$walkinCapable && count($carsByClient[$preClientId] ?? []) === 1) {
+    $postCarId = (int)$carsByClient[$preClientId][0]['id'];
+}
+$postCarKey     = ($postCarRaw === '__booking_car__' || ($walkinCapable && $_SERVER['REQUEST_METHOD'] !== 'POST'))
+                ? '__booking_car__'
+                : ($postCarId ? (string)$postCarId : '');
+
 /* Which side the form opens on. After a failed submit it is whatever was
    chosen; arriving with a vehicle already named (a booking, a job card) it is
    whatever that vehicle is; otherwise the client side, because that is the
    commoner job and the one with a customer waiting. */
 $postFor = $_POST['assessment_for'] ?? null;
 if ($postFor !== 'client' && $postFor !== 'internal') {
-    $postFor = $postCarId && !isset($carOwnerOf[$postCarId]) ? 'internal' : 'client';
+    $postFor = ($postCarId && !isset($carOwnerOf[$postCarId])) ? 'internal' : 'client';
 }
-$postClientId = (int)($_POST['client_id'] ?? ($carOwnerOf[$postCarId] ?? 0));
+$postClientRaw  = isset($_POST['client_id']) ? trim((string)$_POST['client_id']) : '';
+$postClientId   = ($postClientRaw === '__booking_client__') ? 0 : ((int)$postClientRaw ?: (($carOwnerOf[$postCarId] ?? 0) ?: $preClientId));
+$postClientKey  = ($postClientRaw === '__booking_client__' || ($walkinCapable && !$postClientId && $_SERVER['REQUEST_METHOD'] !== 'POST'))
+                ? '__booking_client__'
+                : ($postClientId ? (string)$postClientId : '');
+
+$postWalkinClientName  = (string)($_POST['walkin_client_name']  ?? ($preBooking['client_name']      ?? ''));
+$postWalkinClientPhone = (string)($_POST['walkin_client_phone'] ?? ($preBooking['client_phone']     ?? ''));
+$postWalkinClientEmail = (string)($_POST['walkin_client_email'] ?? ($preBooking['client_email']     ?? ''));
+$postWalkinCarMake     = (string)($_POST['walkin_car_make']     ?? ($preBooking['car_make']         ?? ''));
+$postWalkinCarModel    = (string)($_POST['walkin_car_model']    ?? ($preBooking['car_model']        ?? ''));
+$postWalkinCarReg      = strtoupper((string)($_POST['walkin_car_reg'] ?? ($preBooking['car_registration'] ?? '')));
+$postWalkinCarYear     = (string)($_POST['walkin_car_year']     ?? date('Y'));
+$postWalkinCarChassis  = strtoupper((string)($_POST['walkin_car_chassis'] ?? ''));
 $postMechId     = (int)($_POST['mechanic_id']     ?? ($role === 'mechanic' ? $linkedId : 0));
 $postDate       = $_POST['assessment_date']  ?? date('Y-m-d');
 $postType       = in_array($_POST['assessment_type'] ?? '', $allowedTypes) ? $_POST['assessment_type'] : $defaultType;
@@ -300,33 +537,76 @@ include __DIR__ . '/../../includes/header.php';
 ?>
 
 <?php
-/* Step 3 of the workshop's nine. */
+/* Step 3 of the workshop's nine. Don't jump ahead past Job Card while creating
+   the assessment — saving moves to the assessment view with Next: Job Card. */
 wfRail(wfStepOf('assessments'), wfContext([
     'car_id'     => $preCarId,
     'booking_id' => $preBookingId,
-]));
+    'client_id'  => $preClientId,
+]), null, [], false);
 ?>
 
 <?php if ($preBooking): ?>
-<div class="alert alert-info d-flex align-items-start gap-2 py-2 mb-3">
-    <i class="fa fa-calendar-check mt-1"></i>
-    <div>
-        Assessing the vehicle from service booking
-        <a href="<?= BASE_URL ?>/modules/service_bookings/view.php?id=<?= (int)$preBooking['id'] ?>" class="fw-semibold"><?= e($preBooking['booking_number']) ?></a><?php if ($preBooking['client_name']): ?>
-        for <?= e($preBooking['client_name']) ?><?php endif; ?>.
-        <?php if (!empty($preBooking['service_type'])): ?>
-        <div class="small text-muted mt-1">
-            Booked for: <?= e($preBooking['service_type']) ?><?php if (!empty($preBooking['description'])): ?> — <?= e($preBooking['description']) ?><?php endif; ?>
+<div class="card mb-3" style="border-left:4px solid #0284c7">
+    <div class="card-body py-2 px-3 d-flex align-items-start gap-2">
+        <i class="fa fa-calendar-check text-info mt-1"></i>
+        <div>
+            <div>
+                Assessing vehicle from service booking
+                <a href="<?= BASE_URL ?>/modules/service_bookings/view.php?id=<?= (int)$preBooking['id'] ?>" class="fw-semibold"><?= e($preBooking['booking_number']) ?></a><?php if ($preBooking['client_name']): ?>
+                for <strong><?= e($preBooking['client_name']) ?></strong><?php endif; ?>
+                <?php $bkVehTxt = trim(($preBooking['car_make'] ?? '') . ' ' . ($preBooking['car_model'] ?? '')); ?>
+                <?php if ($bkVehTxt || !empty($preBooking['car_registration'])): ?>
+                — <?= e($bkVehTxt ?: 'Vehicle') ?><?php if (!empty($preBooking['car_registration'])): ?> <span class="badge bg-dark"><?= e(strtoupper($preBooking['car_registration'])) ?></span><?php endif; ?>
+                <?php endif; ?>
+            </div>
+            <?php if (!empty($preBooking['service_type'])): ?>
+            <div class="small text-muted mt-1">
+                Booked for: <?= e($preBooking['service_type']) ?><?php if (!empty($preBooking['description'])): ?> — <?= e($preBooking['description']) ?><?php endif; ?>
+            </div>
+            <?php endif; ?>
         </div>
-        <?php endif; ?>
     </div>
 </div>
 <?php endif; ?>
 
+<?php if ($desk):
+    $switchQs = http_build_query(array_filter([
+        'booking_id' => $preBookingId,
+        'car_id'     => $preBookingId ? 0 : $preCarId,
+        'client_id'  => $preBookingId ? 0 : $preClientId,
+    ]));
+    $switchSuffix = $switchQs ? '?' . $switchQs : '';
+?>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div class="d-flex align-items-center gap-3">
+        <span class="d-inline-flex align-items-center justify-content-center rounded-3 text-white fw-bold"
+              style="width:52px;height:52px;background:<?= e($desk['color']) ?>;font-size:15px;letter-spacing:.5px"><?= e($desk['short']) ?></span>
+        <div>
+            <h5 class="mb-0"><i class="fa <?= e($desk['icon']) ?> me-2" style="color:<?= e($desk['color']) ?>"></i><?= e($desk['title']) ?></h5>
+            <div class="text-muted small"><?= e($desk['blurb']) ?></div>
+        </div>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Assessment type pages">
+            <?php foreach (assessmentDesks() as $dCode => $dMeta):
+                $isActiveDesk = ($dCode === $desk['code']);
+            ?>
+            <a href="<?= e($dMeta['page'] . $switchSuffix) ?>"
+               class="btn <?= $isActiveDesk ? 'text-white fw-semibold' : 'btn-outline-secondary' ?>"
+               <?= $isActiveDesk ? 'style="background:' . e($dMeta['color']) . ';border-color:' . e($dMeta['color']) . '"' : '' ?>
+               title="<?= e($dMeta['title']) ?>"><?= e($dMeta['short']) ?></a>
+            <?php endforeach; ?>
+        </div>
+        <a href="<?= $preBookingId ? BASE_URL . '/modules/service_bookings/view.php?id=' . (int)$preBookingId : 'index.php?type=' . e($desk['type']) ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
+    </div>
+</div>
+<?php else: ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0"><i class="fa fa-clipboard-check me-2 text-primary"></i>New Assessment</h5>
-    <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
+    <a href="<?= $preBookingId ? BASE_URL . '/modules/service_bookings/view.php?id=' . (int)$preBookingId : 'index.php' ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
 </div>
+<?php endif; ?>
 
 <?php if ($errors): ?>
 <div class="alert alert-danger mb-3">
@@ -373,24 +653,51 @@ wfRail(wfStepOf('assessments'), wfContext([
                 <div class="form-text" id="forHint"></div>
             </div>
 
-            <div class="col-md-5" id="clientPickWrap">
+            <div class="col-md-6" id="clientPickWrap">
                 <label class="form-label">Client <span class="text-danger">*</span></label>
                 <select name="client_id" class="form-select select2" id="clientPick">
                     <option value="">— Select client —</option>
-                    <?php foreach ($clients as $cl): ?>
+                    <?php if ($walkinCapable && !$preClientId && ($preBooking['client_name'] ?? '') !== ''): ?>
+                    <option value="__booking_client__"
+                            data-phone="<?= e($preBooking['client_phone'] ?? '') ?>"
+                            data-email="<?= e($preBooking['client_email'] ?? '') ?>"
+                            data-kra=""
+                            data-idno=""
+                            <?= $postClientKey === '__booking_client__' ? 'selected' : '' ?>>
+                        From Booking: <?= e($preBooking['client_name']) ?><?= !empty($preBooking['client_phone']) ? ' — ' . e($preBooking['client_phone']) : '' ?>
+                    </option>
+                    <?php endif; ?>
+                    <?php foreach ($clients as $cl):
+                        $vc = count($carsByClient[(int)$cl['id']] ?? []);
+                    ?>
                     <option value="<?= (int)$cl['id'] ?>"
                             data-phone="<?= e($cl['phone'] ?? '') ?>"
                             data-email="<?= e($cl['email'] ?? '') ?>"
                             data-kra="<?= e($cl['kra_pin'] ?? '') ?>"
                             data-idno="<?= e($cl['id_number'] ?? '') ?>"
-                            <?= $postClientId === (int)$cl['id'] ? 'selected' : '' ?>>
+                            <?= $postClientKey === (string)(int)$cl['id'] ? 'selected' : '' ?>>
                         <?= e($cl['name']) ?>
-                        (<?= count($carsByClient[(int)$cl['id']] ?? []) ?>
-                         vehicle<?= count($carsByClient[(int)$cl['id']] ?? []) === 1 ? '' : 's' ?>)
+                        (<?= $vc ?> vehicle<?= $vc === 1 ? '' : 's' ?>)
                     </option>
                     <?php endforeach; ?>
                 </select>
-                <?php if (!$clients): ?>
+                <?php if ($walkinCapable && !$preClientId): ?>
+                <div id="walkinClientFields" class="row g-2 mt-2" hidden>
+                    <div class="col-12">
+                        <input type="text" name="walkin_client_name" id="walkinClientName" class="form-control form-control-sm"
+                               placeholder="Client full name *" value="<?= e($postWalkinClientName) ?>">
+                    </div>
+                    <div class="col-sm-6">
+                        <input type="text" name="walkin_client_phone" id="walkinClientPhone" class="form-control form-control-sm"
+                               placeholder="Phone" value="<?= e($postWalkinClientPhone) ?>">
+                    </div>
+                    <div class="col-sm-6">
+                        <input type="email" name="walkin_client_email" id="walkinClientEmail" class="form-control form-control-sm"
+                               placeholder="Email" value="<?= e($postWalkinClientEmail) ?>">
+                    </div>
+                </div>
+                <?php endif; ?>
+                <?php if (!$clients && !$walkinCapable): ?>
                 <div class="form-text text-warning-emphasis">
                     <i class="fa fa-triangle-exclamation me-1"></i>
                     No client has a vehicle on file yet. Register the client with their
@@ -399,12 +706,43 @@ wfRail(wfStepOf('assessments'), wfContext([
                 <?php endif; ?>
             </div>
 
-            <div class="col-md-5">
+            <div class="col-md-6">
                 <label class="form-label">Vehicle <span class="text-danger">*</span></label>
                 <select name="car_id" class="form-select select2" id="carPick" required>
                     <option value="">— Select vehicle —</option>
                 </select>
                 <div class="form-text" id="carHint"></div>
+                <?php if ($walkinCapable): ?>
+                <div id="walkinVehicleFields" class="row g-2 mt-2" hidden>
+                    <div class="col-sm-4">
+                        <label class="form-label small mb-1">Make <span class="text-danger">*</span></label>
+                        <input type="text" name="walkin_car_make" id="walkinCarMake" class="form-control form-control-sm"
+                               placeholder="e.g. Toyota" value="<?= e($postWalkinCarMake) ?>">
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small mb-1">Model <span class="text-danger">*</span></label>
+                        <input type="text" name="walkin_car_model" id="walkinCarModel" class="form-control form-control-sm"
+                               placeholder="e.g. Prado" value="<?= e($postWalkinCarModel) ?>">
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small mb-1">Registration</label>
+                        <input type="text" name="walkin_car_reg" id="walkinCarReg" class="form-control form-control-sm"
+                               style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()"
+                               placeholder="e.g. KDA 000A" value="<?= e($postWalkinCarReg) ?>">
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small mb-1">Year</label>
+                        <input type="number" name="walkin_car_year" id="walkinCarYear" class="form-control form-control-sm"
+                               min="1960" max="<?= (int)date('Y') + 1 ?>" value="<?= e($postWalkinCarYear) ?>">
+                    </div>
+                    <div class="col-sm-8">
+                        <label class="form-label small mb-1">Chassis / VIN <span class="text-muted fw-normal">(optional — auto-assigned if unknown)</span></label>
+                        <input type="text" name="walkin_car_chassis" id="walkinCarChassis" class="form-control form-control-sm"
+                               style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()"
+                               placeholder="Optional chassis number" value="<?= e($postWalkinCarChassis) ?>">
+                    </div>
+                </div>
+                <?php endif; ?>
             </div>
 
             <?php /* Filled in by the browser from the vehicle and client already
@@ -414,18 +752,18 @@ wfRail(wfStepOf('assessments'), wfContext([
             <div class="col-12" id="partyPanel" hidden>
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <div class="border rounded-3 h-100" style="border-color:#e2e8f0!important">
+                        <div class="border rounded-3 h-100" style="border-color:var(--border)!important">
                             <div class="px-3 py-2 fw-semibold d-flex align-items-center gap-2"
-                                 style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;border-radius:.5rem .5rem 0 0">
+                                 style="background:var(--surface-alt);border-bottom:1px solid var(--border);font-size:13px;border-radius:.5rem .5rem 0 0">
                                 <i class="fa fa-user" id="partyIcon"></i><span id="partyTitle">Client</span>
                             </div>
                             <div class="px-3 py-2" style="font-size:13px" id="partyBody"></div>
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <div class="border rounded-3 h-100" style="border-color:#e2e8f0!important">
+                        <div class="border rounded-3 h-100" style="border-color:var(--border)!important">
                             <div class="px-3 py-2 fw-semibold d-flex align-items-center gap-2"
-                                 style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;border-radius:.5rem .5rem 0 0">
+                                 style="background:var(--surface-alt);border-bottom:1px solid var(--border);font-size:13px;border-radius:.5rem .5rem 0 0">
                                 <i class="fa fa-car"></i><span>Vehicle</span>
                             </div>
                             <div class="px-3 py-2" style="font-size:13px" id="vehicleBody"></div>
@@ -454,6 +792,13 @@ wfRail(wfStepOf('assessments'), wfContext([
             <!-- Assessment Type -->
             <div class="col-md-6">
                 <label class="form-label">Assessment Type</label>
+                <?php if ($desk): ?>
+                <input type="hidden" name="assessment_type" value="<?= e($desk['type']) ?>">
+                <div class="d-flex align-items-center gap-2 px-3 py-2 rounded-3 fw-semibold"
+                     style="border:2px solid <?= e($desk['color']) ?>;color:<?= e($desk['color']) ?>;width:fit-content">
+                    <i class="fa <?= e($desk['icon']) ?>"></i> <?= e($desk['short'] . ' — ' . $desk['title']) ?>
+                </div>
+                <?php else: ?>
                 <div class="d-flex gap-2 flex-wrap">
                     <?php foreach ($allowedTypes as $val):
                         [$lbl, $icon, $color] = $typesMeta[$val];
@@ -469,6 +814,7 @@ wfRail(wfStepOf('assessments'), wfContext([
                     </div>
                     <?php endforeach; ?>
                 </div>
+                <?php endif; ?>
             </div>
 
             <!-- Overall Status -->
@@ -595,7 +941,7 @@ foreach ($partsList as $category => $parts):
         <div class="text-muted small" id="footerProgress">0 / <?= count($allParts) ?> parts reviewed</div>
     </div>
     <div class="d-flex gap-2">
-        <a href="index.php" class="btn btn-outline-secondary">Cancel</a>
+        <a href="<?= $preBookingId ? BASE_URL . '/modules/service_bookings/view.php?id=' . (int)$preBookingId : 'index.php' ?>" class="btn btn-outline-secondary">Cancel</a>
         <button type="submit" class="btn btn-primary px-4">
             <i class="fa fa-save me-2"></i>Save Assessment
         </button>
@@ -630,14 +976,25 @@ foreach ($cars as $c) {
         'owner_email' => (string)$c['owner_email'],
     ];
 }
-$carsJson   = json_encode($jsCars, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-$houseJson  = json_encode($houseParty, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-$presetCar  = (int)$postCarId;
-$presetFor  = $postFor === 'internal' ? 'internal' : 'client';
+$carsJson     = json_encode($jsCars, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$houseJson    = json_encode($houseParty, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$bookingInfo  = [
+    'active'       => (bool)$preBooking,
+    'walkin'       => $walkinCapable,
+    'client_name'  => (string)($preBooking['client_name']      ?? ''),
+    'client_phone' => (string)($preBooking['client_phone']     ?? ''),
+    'client_email' => (string)($preBooking['client_email']     ?? ''),
+    'car_make'     => (string)($preBooking['car_make']         ?? ''),
+    'car_model'    => (string)($preBooking['car_model']        ?? ''),
+    'car_reg'      => strtoupper((string)($preBooking['car_registration'] ?? '')),
+];
+$bookingJson  = json_encode($bookingInfo, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$presetCarJs  = json_encode((string)$postCarKey, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$presetFor    = $postFor === 'internal' ? 'internal' : 'client';
 /* A vehicle handed over by a booking or a job card is not up for debate:
    locking the choice stops the assessment being attached to a different car
    than the one that was booked in. */
-$lockedCar  = ($preBookingId && $preCarId) ? 1 : 0;
+$lockedCar    = ($preBookingId && $preCarId) ? 1 : 0;
 
 $extraJs = <<<SCRIPT
 <script>
@@ -719,35 +1076,41 @@ document.querySelectorAll('.os-radio').forEach(function (r) {
 updateCounts();
 
 /* ── Client or inventory ───────────────────────────────────────────────────
-   One list of every vehicle in the yard told the assessor nothing about which
-   of two jobs they were doing. Choosing first, then choosing the customer,
-   leaves a vehicle list that is short enough to be certain about -- and fills
-   in the details that were already captured the day the client was registered,
-   so nobody retypes a phone number off a screen and gets it wrong.
-
-   Everything below is display. The server checks the pairing again and takes
-   the vehicle's word over the form's. */
+   Autofills the customer and vehicle from the booking or system record and
+   paints both confirmation cards immediately so nothing is blank or guessed. */
 (function () {
-    var CARS   = {$carsJson};
-    var HOUSE  = {$houseJson};
-    var LOCKED = {$lockedCar};
+    var CARS    = {$carsJson};
+    var HOUSE   = {$houseJson};
+    var BOOKING = {$bookingJson};
+    var LOCKED  = {$lockedCar};
 
-    var carPick    = document.getElementById('carPick');
-    var clientPick = document.getElementById('clientPick');
-    var clientWrap = document.getElementById('clientPickWrap');
-    var panel      = document.getElementById('partyPanel');
+    var form        = document.getElementById('assessmentForm');
+    var carPick     = document.getElementById('carPick');
+    var clientPick  = document.getElementById('clientPick');
+    var clientWrap  = document.getElementById('clientPickWrap');
+    var panel       = document.getElementById('partyPanel');
+    var walkinCliW  = document.getElementById('walkinClientFields');
+    var walkinVehW  = document.getElementById('walkinVehicleFields');
     if (!carPick) return;
 
-    var wantCar    = {$presetCar};
+    var wantCarKey = {$presetCarJs};
     var jq = window.jQuery;
 
     function mode() {
         var r = document.querySelector('input[name="assessment_for"]:checked');
         return r ? r.value : '{$presetFor}';
     }
-    function clientId() { return parseInt(clientPick && clientPick.value, 10) || 0; }
+    function rawClientVal() { return clientPick ? String(clientPick.value || '') : ''; }
+    function clientId() {
+        var v = rawClientVal();
+        return v === '__booking_client__' ? 0 : (parseInt(v, 10) || 0);
+    }
 
     function esc(v) { return (v === null || v === undefined || v === '') ? '' : String(v); }
+    function valOf(id, fallback) {
+        var el = document.getElementById(id);
+        return el ? el.value.trim() : (fallback || '');
+    }
     function row(label, value) {
         if (!esc(value)) return '';
         var d = document.createElement('div');
@@ -760,6 +1123,24 @@ updateCounts();
         return d.outerHTML;
     }
 
+    function syncWalkinFields() {
+        var m = mode();
+        var showCli = Boolean(walkinCliW && m === 'client' && rawClientVal() === '__booking_client__');
+        if (walkinCliW) {
+            walkinCliW.hidden = !showCli;
+            var wcn = document.getElementById('walkinClientName');
+            if (wcn) wcn.required = showCli;
+        }
+        var showVeh = Boolean(walkinVehW && m === 'client' && carPick.value === '__booking_car__');
+        if (walkinVehW) {
+            walkinVehW.hidden = !showVeh;
+            var wmk = document.getElementById('walkinCarMake');
+            var wmd = document.getElementById('walkinCarModel');
+            if (wmk) wmk.required = showVeh;
+            if (wmd) wmd.required = showVeh;
+        }
+    }
+
     /* Rebuilt rather than hidden: select2 reads the options it is given, and
        an option that is merely hidden is still an option it will offer. */
     function fillCars() {
@@ -767,29 +1148,36 @@ updateCounts();
         var list = CARS.filter(function (c) {
             if (c.kind !== m) return false;
             if (m !== 'client') return true;
-            /* Deleting a client detaches their cars rather than removing them
-               (cars.client_id is ON DELETE SET NULL), so a vehicle with nobody
-               on file is a real thing that still has to be assessable. It is
-               offered whoever is picked, and labelled, rather than being
-               filtered into somewhere nobody can reach it. */
             if (!c.owner) return true;
             return cid ? c.owner === cid : false;
         });
-        var keep = parseInt(carPick.value, 10) || wantCar || 0;
+        var keep = String(carPick.value || wantCarKey || '');
         carPick.innerHTML = '';
         var none = document.createElement('option');
         none.value = '';
-        none.textContent = list.length ? '— Select vehicle —'
+        none.textContent = (list.length || (BOOKING.walkin && m === 'client'))
+                         ? '— Select vehicle —'
                          : (m === 'client'
                              ? (cid ? '— This client has no vehicle on file —' : '— Choose a client first —')
                              : '— No vehicle in stock to assess —');
         carPick.appendChild(none);
+
+        if (BOOKING.walkin && m === 'client') {
+            var bOpt = document.createElement('option');
+            bOpt.value = '__booking_car__';
+            var bTitle = [valOf('walkinCarMake', BOOKING.car_make), valOf('walkinCarModel', BOOKING.car_model)].filter(Boolean).join(' ').trim();
+            var bReg   = valOf('walkinCarReg', BOOKING.car_reg);
+            bOpt.textContent = 'From Booking: ' + (bTitle || 'Walk-in Vehicle') + (bReg ? ' — ' + bReg : '') + '  [register on save]';
+            if (keep === '__booking_car__') bOpt.selected = true;
+            carPick.appendChild(bOpt);
+        }
+
         list.forEach(function (c) {
             var o = document.createElement('option');
             o.value = c.id;
             o.textContent = c.label + (c.reg ? ' — ' + c.reg : '') + (c.vin ? ' — ' + c.vin : '')
                           + (m === 'client' && !c.owner ? '  [no client on file]' : '');
-            if (c.id === keep) o.selected = true;
+            if (String(c.id) === keep) o.selected = true;
             carPick.appendChild(o);
         });
         if (jq && jq.fn.select2 && jq(carPick).data('select2')) jq(carPick).trigger('change.select2');
@@ -797,15 +1185,22 @@ updateCounts();
     }
 
     function paint() {
+        syncWalkinFields();
         var m = mode();
-        var car = CARS.filter(function (c) { return c.id === (parseInt(carPick.value, 10) || 0); })[0] || null;
+        var curCarVal = String(carPick.value || '');
+        var isWalkinCar = (m === 'client' && curCarVal === '__booking_car__');
+        var car = isWalkinCar ? null : (CARS.filter(function (c) { return String(c.id) === curCarVal; })[0] || null);
 
         document.getElementById('forHint').textContent = m === 'client'
-            ? 'The client\u2019s own details and vehicle are already on file \u2014 pick them and the rest fills itself in.'
+            ? (BOOKING.active
+                ? 'Client and vehicle details are populated automatically from the booking.'
+                : 'The client\u2019s own details and vehicle are already on file \u2014 pick them and the rest fills itself in.')
             : 'An internal inspection of Mascardi stock. The work is billed to the yard, not to a customer.';
 
         clientWrap.hidden = (m !== 'client');
-        if (clientPick) clientPick.required = (m === 'client');
+        if (clientPick) {
+            clientPick.required = (m === 'client') && !(car && !car.owner);
+        }
 
         var title = document.getElementById('partyTitle');
         var icon  = document.getElementById('partyIcon');
@@ -814,57 +1209,130 @@ updateCounts();
 
         if (m === 'client') {
             var opt = clientPick && clientPick.selectedOptions[0];
-            var nm  = (opt && opt.value) ? opt.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim()
-                                         : (car ? car.owner_name : '');
+            var isWalkinCli = (opt && opt.value === '__booking_client__');
+            var nm = '';
+            var ph = '';
+            var em = '';
+            var idn = '';
+            var kra = '';
+            if (isWalkinCli) {
+                nm = valOf('walkinClientName', BOOKING.client_name);
+                ph = valOf('walkinClientPhone', BOOKING.client_phone);
+                em = valOf('walkinClientEmail', BOOKING.client_email);
+            } else if (opt && opt.value) {
+                nm  = opt.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim();
+                ph  = opt.dataset.phone || '';
+                em  = opt.dataset.email || '';
+                idn = opt.dataset.idno  || '';
+                kra = opt.dataset.kra   || '';
+            } else if (car) {
+                nm = car.owner_name || (BOOKING.active ? BOOKING.client_name : '');
+                ph = car.owner_phone || (BOOKING.active ? BOOKING.client_phone : '');
+                em = car.owner_email || (BOOKING.active ? BOOKING.client_email : '');
+            } else if (BOOKING.active) {
+                nm = BOOKING.client_name;
+                ph = BOOKING.client_phone;
+                em = BOOKING.client_email;
+            }
             title.textContent = 'Client';
             icon.className = 'fa fa-user';
             body.innerHTML = nm
-                ? (row('Name', nm)
-                   + row('Phone', (opt && opt.dataset.phone) || (car && car.owner_phone))
-                   + row('Email', (opt && opt.dataset.email) || (car && car.owner_email))
-                   + row('ID no.', opt && opt.dataset.idno)
-                   + row('KRA PIN', opt && opt.dataset.kra))
+                ? (row('Name', nm) + row('Phone', ph) + row('Email', em) + row('ID no.', idn) + row('KRA PIN', kra))
                 : '<span class="text-muted">Pick a client to see their details.</span>';
         } else {
             title.textContent = 'Billed to';
             icon.className = 'fa fa-warehouse';
-            body.innerHTML = row('Name', HOUSE.name) + row('Phone', HOUSE.phone)
-                           + row('Email', HOUSE.email) + row('KRA PIN', HOUSE.kra)
-                           + '<div class="text-muted mt-1" style="font-size:12px">'
-                           + 'Internal inspection of the yard\u2019s own stock.</div>';
+            var h = row('Name', HOUSE.name) + row('Phone', HOUSE.phone)
+                  + row('Email', HOUSE.email) + row('KRA PIN', HOUSE.kra)
+                  + '<div class="text-muted mt-1" style="font-size:12px">'
+                  + 'Internal inspection of the yard\u2019s own stock.</div>';
+            if (BOOKING.active && BOOKING.client_name) {
+                h += '<hr class="my-2">'
+                   + '<div class="text-muted small fw-semibold mb-1">Booking Client</div>'
+                   + row('Client', BOOKING.client_name)
+                   + row('Phone', BOOKING.client_phone)
+                   + row('Email', BOOKING.client_email);
+            }
+            body.innerHTML = h;
         }
 
-        veh.innerHTML = car
-            ? (row('Vehicle', car.label) + row('Reg.', car.reg) + row('Chassis', car.vin)
-               + row('Colour', car.colour) + row('Fuel', car.fuel) + row('Gearbox', car.gear)
-               + row('Mileage', car.miles === null ? '' : car.miles.toLocaleString() + ' km'))
-            : '<span class="text-muted">Pick a vehicle to see its details.</span>';
+        if (isWalkinCar) {
+            var wMk = valOf('walkinCarMake', BOOKING.car_make);
+            var wMd = valOf('walkinCarModel', BOOKING.car_model);
+            var wYr = valOf('walkinCarYear', '');
+            var wRg = valOf('walkinCarReg', BOOKING.car_reg).toUpperCase();
+            var wCh = valOf('walkinCarChassis', '');
+            var wLabel = [wMk, wMd, wYr].filter(Boolean).join(' ').trim();
+            veh.innerHTML = (wLabel || wRg)
+                ? (row('Vehicle', wLabel) + row('Reg.', wRg) + row('Chassis', wCh || 'Auto-assigned on save')
+                   + '<div class="text-muted mt-1" style="font-size:12px">Auto-populated from the booking \u2014 will register with the assessment.</div>')
+                : '<span class="text-muted">Enter the booking vehicle details above.</span>';
+        } else if (car) {
+            veh.innerHTML = row('Vehicle', car.label) + row('Reg.', car.reg) + row('Chassis', car.vin)
+                          + row('Colour', car.colour) + row('Fuel', car.fuel) + row('Gearbox', car.gear)
+                          + row('Mileage', car.miles === null ? '' : car.miles.toLocaleString() + ' km');
+        } else {
+            veh.innerHTML = '<span class="text-muted">Pick a vehicle to see its details.</span>';
+        }
 
-        document.getElementById('carHint').textContent = car && m === 'client' && !car.owner
-            ? 'This vehicle has no client record attached — the owner\u2019s name on the vehicle will be used.'
-            : '';
+        document.getElementById('carHint').textContent = isWalkinCar
+            ? 'Not yet registered as a vehicle record \u2014 details from the booking are pre-filled below and will save automatically.'
+            : (car && m === 'client' && !car.owner && !(BOOKING.active && BOOKING.client_name)
+                ? 'This vehicle has no client record attached — the owner\u2019s name on the vehicle will be used.'
+                : '');
 
         panel.hidden = false;
     }
 
     document.querySelectorAll('input[name="assessment_for"]').forEach(function (r) {
-        r.addEventListener('change', function () { wantCar = 0; fillCars(); });
+        r.addEventListener('change', function () { wantCarKey = ''; fillCars(); });
     });
     if (clientPick) {
-        clientPick.addEventListener('change', function () { wantCar = 0; fillCars(); });
-        if (jq) jq(clientPick).on('select2:select select2:clear', function () { wantCar = 0; fillCars(); });
+        clientPick.addEventListener('change', function () {
+            if (rawClientVal() !== '__booking_client__') wantCarKey = '';
+            fillCars();
+        });
+        if (jq) jq(clientPick).on('select2:select select2:clear', function () {
+            if (rawClientVal() !== '__booking_client__') wantCarKey = '';
+            fillCars();
+        });
     }
     carPick.addEventListener('change', paint);
     if (jq) jq(carPick).on('select2:select select2:clear', paint);
 
-    if (LOCKED) {
-        /* Came in from a booking: the vehicle is settled, so neither side of
-           the choice can move it. */
-        document.querySelectorAll('input[name="assessment_for"]').forEach(function (r) { r.disabled = true; });
-        if (clientPick) clientPick.disabled = true;
+    ['walkinClientName','walkinClientPhone','walkinClientEmail','walkinCarMake','walkinCarModel','walkinCarReg','walkinCarYear','walkinCarChassis']
+        .forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.addEventListener('input', paint);
+        });
+
+    function addHiddenMirror(name, val) {
+        if (!form) return;
+        var h = document.createElement('input');
+        h.type = 'hidden';
+        h.name = name;
+        h.value = val;
+        form.appendChild(h);
     }
 
     fillCars();
+
+    if (LOCKED) {
+        /* Came in from a booking whose vehicle is already linked: lock the
+           selection so the check cannot be attached to the wrong car, and mirror
+           values in hidden inputs since disabled controls are not posted. */
+        var activeMode = mode();
+        document.querySelectorAll('input[name="assessment_for"]').forEach(function (r) { r.disabled = true; });
+        addHiddenMirror('assessment_for', activeMode);
+        if (clientPick && activeMode === 'client' && clientPick.value !== '' && clientPick.value !== '__booking_client__') {
+            addHiddenMirror('client_id', clientPick.value);
+            clientPick.disabled = true;
+        }
+        if (carPick && carPick.value !== '' && carPick.value !== '__booking_car__') {
+            addHiddenMirror('car_id', carPick.value);
+            carPick.disabled = true;
+        }
+    }
 })();
 </script>
 SCRIPT;

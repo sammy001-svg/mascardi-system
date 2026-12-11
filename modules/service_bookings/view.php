@@ -88,15 +88,20 @@ $pageTitle = $booking['booking_number'];
 include __DIR__ . '/../../includes/header.php';
 ?>
 <?php
-/* Step 2 of the workshop's nine, with everything this booking knows so the
-   forward links arrive filled in. */
+/* Step 2 of the workshop's nine. Proceeding forward from a booking always goes
+   to Assessment via the VIP / PDI / MQC / CS selection modal — even for
+   walk-in or online bookings whose vehicle row isn't linked yet. */
+$canAssess   = canWrite('assessments');
+$assessHooks = $canAssess
+    ? [3 => 'data-bs-toggle="modal" data-bs-target="#assessTypeModal"']
+    : [];
 wfRail(wfStepOf('service_bookings'), wfContext([
     'booking_id'    => $id,
     'client_id'     => (int)($booking['client_id'] ?? 0),
     'car_id'        => (int)($booking['car_id'] ?? 0),
     'job_id'        => (int)($booking['job_id'] ?? 0),
     'assessment_id' => (int)($bookingAssessments[0]['id'] ?? 0),
-]));
+]), $canAssess ? 'Next: Assessment' : null, $assessHooks);
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
@@ -296,14 +301,11 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         }
         </script>
 
-        <!-- Assessment — step 3, and the step the booking page used to skip -->
-        <?php /* The booking jumped straight to a job card, so the vehicle could
-                 go on the ramp before anybody recorded its condition and the job
-                 card had nothing to describe. The inspection belongs here. */ ?>
-        <?php if (canAccess('assessments') && canWrite('assessments') && $booking['car_id']): ?>
-        <div class="card mb-4">
+        <!-- Assessment — step 3, always opens VIP / PDI / MQC / CS picker -->
+        <?php if ($canAssess): ?>
+        <div class="card mb-4" style="border-top:3px solid #2563eb">
             <div class="card-header d-flex align-items-center justify-content-between">
-                <span><i class="fa fa-clipboard-check me-2"></i>Assessment</span>
+                <span><i class="fa fa-clipboard-check me-2 text-primary"></i>Assessment</span>
                 <?php if ($bookingAssessments): ?>
                 <span class="badge bg-success"><?= count($bookingAssessments) ?> done</span>
                 <?php endif; ?>
@@ -311,11 +313,14 @@ wfRail(wfStepOf('service_bookings'), wfContext([
             <div class="card-body">
                 <?php if ($bookingAssessments): ?>
                 <ul class="list-unstyled mb-3 small">
-                    <?php foreach ($bookingAssessments as $ba): ?>
+                    <?php foreach ($bookingAssessments as $ba):
+                        $baDesk = assessmentDeskByType($ba['assessment_type']);
+                        $baLbl  = $baDesk ? ($baDesk['short'] . ' — ' . $baDesk['title']) : ucwords(str_replace('_', ' ', $ba['assessment_type']));
+                    ?>
                     <li class="mb-1 d-flex align-items-center gap-2">
                         <i class="fa fa-circle-check text-success"></i>
                         <a href="<?= BASE_URL ?>/modules/assessments/view.php?id=<?= (int)$ba['id'] ?>" class="fw-semibold">
-                            <?= e(ucwords(str_replace('_', ' ', $ba['assessment_type']))) ?>
+                            <?= e($baLbl) ?>
                         </a>
                         <span class="text-muted">· <?= fmtDate($ba['assessment_date']) ?></span>
                         <?php if ($ba['overall_status']): ?>
@@ -325,12 +330,11 @@ wfRail(wfStepOf('service_bookings'), wfContext([
                     <?php endforeach; ?>
                 </ul>
                 <?php else: ?>
-                <p class="text-muted small mb-2">Record the vehicle's condition before work starts.</p>
+                <p class="text-muted small mb-2">Proceed to vehicle inspection (VIP, PDI, MQC, or CS) with client and vehicle details pre-filled.</p>
                 <?php endif; ?>
-                <a href="<?= BASE_URL ?>/modules/assessments/add.php?booking_id=<?= $id ?>&amp;car_id=<?= (int)$booking['car_id'] ?>"
-                   class="btn btn-outline-primary">
-                    <i class="fa fa-plus me-1"></i><?= $bookingAssessments ? 'Another Assessment' : 'Start Assessment' ?>
-                </a>
+                <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#assessTypeModal">
+                    <i class="fa fa-clipboard-check me-1"></i><?= $bookingAssessments ? 'New / Another Assessment' : 'Proceed to Assessment' ?>
+                </button>
             </div>
         </div>
         <?php endif; ?>
@@ -396,4 +400,44 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         <?php endif; ?>
     </div>
 </div>
-<?php include __DIR__ . '/../../includes/footer.php'; ?>
+<?php
+if ($canAssess) {
+    $doneCounts = [];
+    foreach ($bookingAssessments as $ba) {
+        $t = (string)($ba['assessment_type'] ?? '');
+        if ($t !== '') $doneCounts[$t] = ($doneCounts[$t] ?? 0) + 1;
+    }
+    $modalVehMake  = $booking['car_make'] ?: ($booking['make'] ?? '');
+    $modalVehModel = $booking['car_model'] ?: ($booking['model'] ?? '');
+    $modalVehReg   = $booking['car_registration'] ?: ($booking['registration_number'] ?? '');
+    $extraModal = assessmentPickerModal([
+        'id'             => 'assessTypeModal',
+        'booking_id'     => $id,
+        'car_id'         => (int)($booking['car_id'] ?? 0),
+        'client_id'      => (int)($booking['client_id'] ?? 0),
+        'booking_number' => (string)($booking['booking_number'] ?? ''),
+        'client_name'    => (string)($booking['client_name'] ?? $booking['client_link_name'] ?? ''),
+        'vehicle_label'  => trim($modalVehMake . ' ' . $modalVehModel),
+        'vehicle_reg'    => (string)$modalVehReg,
+        'done_counts'    => $doneCounts,
+        'show_yard'      => false,
+    ]);
+    if (!empty($_GET['pick_assessment'])) {
+        $extraJs = <<<'JS'
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('assessTypeModal');
+    if (el && window.bootstrap && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(el).show();
+    }
+    if (window.history && window.history.replaceState) {
+        var u = new URL(window.location.href);
+        u.searchParams.delete('pick_assessment');
+        window.history.replaceState({}, '', u.toString());
+    }
+});
+</script>
+JS;
+    }
+}
+include __DIR__ . '/../../includes/footer.php'; ?>

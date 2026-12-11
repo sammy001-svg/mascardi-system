@@ -72,13 +72,13 @@ function wkNav(): array
             than a shorter one that finishes. */
          'children' => [
             ['label' => 'VIP', 'gloss' => 'Vehicle Intake',   'title' => 'Vehicle Intake Protocol',
-             'url' => $b . '/modules/assessments/index.php?type=arrival',        'match' => 'type=arrival'],
+             'url' => $b . '/modules/assessments/index.php?type=arrival',        'match' => ['type=arrival', '/assessments/vip.php']],
             ['label' => 'PDI', 'gloss' => 'Pre-Delivery',     'title' => 'Pre-Delivery Inspection',
-             'url' => $b . '/modules/assessments/index.php?type=pre_delivery',   'match' => 'type=pre_delivery'],
+             'url' => $b . '/modules/assessments/index.php?type=pre_delivery',   'match' => ['type=pre_delivery', '/assessments/pdi.php']],
             ['label' => 'MQC', 'gloss' => 'Mechanical Check', 'title' => 'Mechanical Quality Check',
-             'url' => $b . '/modules/assessments/index.php?type=workshop',       'match' => 'type=workshop'],
+             'url' => $b . '/modules/assessments/index.php?type=workshop',       'match' => ['type=workshop', '/assessments/mqc.php']],
             ['label' => 'CS',  'gloss' => 'Client Service',   'title' => 'Client Service Assessment',
-             'url' => $b . '/modules/assessments/index.php?type=client_service', 'match' => 'type=client_service'],
+             'url' => $b . '/modules/assessments/index.php?type=client_service', 'match' => ['type=client_service', '/assessments/cs.php']],
          ]],
 
         ['key' => 'jobs',          'label' => 'Job Cards',        'icon' => 'fa-screwdriver-wrench',
@@ -155,7 +155,12 @@ function wkSidebar(): void
                  is no use to the person looking for them. */
         if (!empty($item['children'])): ?>
         <div class="wk-sub">
-            <?php foreach ($item['children'] as $c): $con = str_contains($uri, $c['match']); ?>
+            <?php foreach ($item['children'] as $c):
+                $con = false;
+                foreach ((array)$c['match'] as $m) {
+                    if (str_contains($uri, $m)) { $con = true; break; }
+                }
+            ?>
             <a class="wk-sub-item<?= $con ? ' on' : '' ?>" href="<?= e($c['url']) ?>" title="<?= e($c['title']) ?>">
                 <span class="wk-sub-dot" aria-hidden="true"></span><?= e($c['label']) ?>
                 <em><?= e($c['gloss'] ?? $c['title']) ?></em>

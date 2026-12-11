@@ -124,17 +124,17 @@ function wfSteps(): array
         ['n' => 2, 'key' => 'service_bookings', 'short' => 'Booking',   'label' => 'Service Booking',
          'icon' => 'fa-calendar-check',       'needs' => []],
         ['n' => 3, 'key' => 'assessments',      'short' => 'Assessment','label' => 'Assessment',
-         'icon' => 'fa-clipboard-check',      'needs' => ['car_id']],
+         'icon' => 'fa-clipboard-check',      'needs' => [], 'needs_any' => ['booking_id', 'car_id', 'client_id']],
         ['n' => 4, 'key' => 'jobs',             'short' => 'Job Card',  'label' => 'Job Card',
          'icon' => 'fa-screwdriver-wrench',   'needs' => ['car_id']],
         ['n' => 5, 'key' => 'parts_requests',   'short' => 'Parts',     'label' => 'Parts Needed',
-         'icon' => 'fa-gears',                'needs' => []],
+         'icon' => 'fa-gears',                'needs' => [], 'needs_any' => ['job_id', 'car_id', 'quick_assessment_id']],
         ['n' => 6, 'key' => 'quotations',       'short' => 'Quotation', 'label' => 'Quotation',
-         'icon' => 'fa-file-invoice',         'needs' => []],
+         'icon' => 'fa-file-invoice',         'needs' => [], 'needs_any' => ['parts_request_id', 'job_id', 'car_id', 'booking_id', 'client_id']],
         ['n' => 7, 'key' => 'lpo',              'short' => 'LPO',       'label' => 'Purchase Order',
-         'icon' => 'fa-truck-ramp-box',       'needs' => []],
+         'icon' => 'fa-truck-ramp-box',       'needs' => [], 'needs_any' => ['parts_request_id', 'quotation_id', 'job_id', 'supplier_id']],
         ['n' => 8, 'key' => 'invoices',         'short' => 'Invoice',   'label' => 'Invoice',
-         'icon' => 'fa-receipt',              'needs' => []],
+         'icon' => 'fa-receipt',              'needs' => [], 'needs_any' => ['quotation_id', 'job_id', 'car_id', 'client_id']],
         ['n' => 9, 'key' => 'reports',          'short' => 'Reports',   'label' => 'Reports',
          'icon' => 'fa-chart-column',         'needs' => []],
     ];
@@ -193,6 +193,13 @@ function wfStepUrl(int $n, array $ctx): ?string
     foreach ($step['needs'] as $need) {
         if (empty($ctx[$need])) return null;
     }
+    if (!empty($step['needs_any'])) {
+        $anyOk = false;
+        foreach ($step['needs_any'] as $need) {
+            if (!empty($ctx[$need])) { $anyOk = true; break; }
+        }
+        if (!$anyOk) return null;
+    }
 
     // Which of the context ids each step's add page actually reads. Listing them
     // here rather than passing everything keeps a stray id from being silently
@@ -200,7 +207,7 @@ function wfStepUrl(int $n, array $ctx): ?string
     $carry = [
         'clients'          => [],
         'service_bookings' => ['client_id', 'car_id'],
-        'assessments'      => ['car_id', 'booking_id'],
+        'assessments'      => ['car_id', 'booking_id', 'client_id'],
         'jobs'             => ['car_id', 'assessment_id', 'quick_assessment_id', 'booking_id'],
         'parts_requests'   => ['job_id', 'car_id', 'quick_assessment_id'],
         'quotations'       => ['job_id', 'car_id', 'client_id', 'booking_id', 'parts_request_id'],
@@ -242,8 +249,17 @@ function wfStepUrl(int $n, array $ctx): ?string
  * has to be raised before the parts are in.
  *
  * $current is a step number from wfStepOf(); 0 draws the rail with nothing lit.
+ *
+ * $hooks lets a page take over a step: [stepNumber => 'html attributes'].
+ * A hooked step is drawn as a link carrying those attributes instead of a URL
+ * (e.g. one that opens a modal), and it is always offered as "Next" when it is
+ * the nearest step ahead -- the booking page uses it so Next opens the
+ * assessment picker instead of skipping ahead to Parts.
+ *
+ * $showNext can be set to false on an unsaved creation form so steps ahead
+ * aren't offered as a "Next:" skip before the current record exists.
  */
-function wfRail(int $current, array $ctx = [], ?string $nextLabel = null): void
+function wfRail(int $current, array $ctx = [], ?string $nextLabel = null, array $hooks = [], bool $showNext = true): void
 {
     $steps = wfSteps();
     ?>
@@ -251,11 +267,29 @@ function wfRail(int $current, array $ctx = [], ?string $nextLabel = null): void
         <ol class="wf-rail-steps">
             <?php foreach ($steps as $s):
                 $state = $s['n'] < $current ? 'done' : ($s['n'] === $current ? 'now' : 'next');
-                $url   = $s['n'] === $current ? null : wfStepUrl($s['n'], $ctx);
+                $hook  = ($s['n'] !== $current) ? ($hooks[$s['n']] ?? null) : null;
+                if (!$showNext && $s['n'] > $current && !$hook) {
+                    $url = null;
+                } else {
+                    $url = $hook ? '#' : ($s['n'] === $current ? null : wfStepUrl($s['n'], $ctx));
+                }
+                if ($s['n'] === 1 && $s['n'] < $current && !empty($ctx['client_id']) && canAccess('clients')) {
+                    $url = BASE_URL . '/modules/clients/view.php?id=' . (int)$ctx['client_id'];
+                } elseif ($s['n'] === 2 && $s['n'] < $current && !empty($ctx['booking_id']) && canAccess('service_bookings')) {
+                    $url = BASE_URL . '/modules/service_bookings/view.php?id=' . (int)$ctx['booking_id'];
+                } elseif ($s['n'] === 3 && $s['n'] < $current && !empty($ctx['assessment_id']) && canAccess('assessments')) {
+                    $url = BASE_URL . '/modules/assessments/view.php?id=' . (int)$ctx['assessment_id'];
+                } elseif ($s['n'] === 4 && $s['n'] < $current && !empty($ctx['job_id']) && canAccess('jobs')) {
+                    $url = BASE_URL . '/modules/jobs/view.php?id=' . (int)$ctx['job_id'];
+                } elseif ($s['n'] === 5 && $s['n'] < $current && !empty($ctx['parts_request_id']) && canAccess('parts_requests')) {
+                    $url = BASE_URL . '/modules/parts_requests/view.php?id=' . (int)$ctx['parts_request_id'];
+                } elseif ($s['n'] === 6 && $s['n'] < $current && !empty($ctx['quotation_id']) && canAccess('quotations')) {
+                    $url = BASE_URL . '/modules/quotations/view.php?id=' . (int)$ctx['quotation_id'];
+                }
                 $tag   = $url ? 'a' : 'span';
             ?>
             <li class="wf-step is-<?= $state ?>">
-                <<?= $tag ?><?= $url ? ' href="' . e($url) . '"' : '' ?>
+                <<?= $tag ?><?= $url ? ' href="' . e($url) . '"' : '' ?><?= $hook ? ' ' . $hook : '' ?>
                    class="wf-step-in"
                    title="<?= e('Step ' . $s['n'] . ' — ' . $s['label']) ?>"
                    <?= $s['n'] === $current ? 'aria-current="step"' : '' ?>>
@@ -268,16 +302,19 @@ function wfRail(int $current, array $ctx = [], ?string $nextLabel = null): void
         <?php
         // The one thing most likely to be wanted next. Offered only when the
         // context can actually fill it in.
-        $nextUrl = null; $nextStep = null;
-        for ($n = $current + 1; $n <= 9; $n++) {
-            if ($u = wfStepUrl($n, $ctx)) {
-                $nextUrl = $u;
-                foreach ($steps as $s) if ($s['n'] === $n) $nextStep = $s;
-                break;
+        $nextUrl = null; $nextStep = null; $nextHook = null;
+        if ($showNext) {
+            for ($n = $current + 1; $n <= 9; $n++) {
+                $nextHook = $hooks[$n] ?? null;
+                if ($nextHook || ($u = wfStepUrl($n, $ctx))) {
+                    $nextUrl = $nextHook ? '#' : $u;
+                    foreach ($steps as $s) if ($s['n'] === $n) $nextStep = $s;
+                    break;
+                }
             }
         }
         if ($nextUrl && $nextStep): ?>
-        <a href="<?= e($nextUrl) ?>" class="wf-rail-next">
+        <a href="<?= e($nextUrl) ?>" class="wf-rail-next"<?= $nextHook ? ' ' . $nextHook : '' ?>>
             <i class="fa <?= e($nextStep['icon']) ?>"></i>
             <span><?= e($nextLabel ?: 'Next: ' . $nextStep['label']) ?></span>
             <i class="fa fa-arrow-right wf-rail-arrow"></i>
