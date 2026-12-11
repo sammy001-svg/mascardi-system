@@ -9,6 +9,9 @@ $errors = [];
 
 // Inline migration: add parts_request_id column to lpo if not yet present
 try { $db->exec("ALTER TABLE lpo ADD COLUMN parts_request_id INT NULL"); } catch (\Throwable $_e) {}
+// ...and the quotation an order was raised from, so the two can be read back
+// against each other once the parts arrive and the client is invoiced.
+try { $db->exec("ALTER TABLE lpo ADD COLUMN quotation_id INT NULL"); } catch (\Throwable $_e) {}
 
 $suppliers     = $db->query("SELECT id, name FROM suppliers WHERE status='active' ORDER BY name")->fetchAll();
 $partsRequests = $db->query("SELECT id, request_number, client_name, car_make, car_model, car_registration FROM parts_requests ORDER BY id DESC LIMIT 200")->fetchAll();
@@ -116,6 +119,85 @@ if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
     }
 }
 
+/* ── Arriving from a quotation ─────────────────────────────────────────────
+   Step 6 hands over to step 7 here. "Next: Purchase Order" on a quotation
+   means "order what we just quoted", and it used to open an empty form: the
+   whole quotation had to be retyped against the screen it was copied from,
+   which is how a line goes missing and a client is billed for a part nobody
+   ordered.
+
+   Every line comes across, labour and service included, because the person
+   raising the order is the one who knows which of them a supplier is actually
+   being asked for -- and a line that is not theirs is one click to remove,
+   where a line that was never shown is invisible.
+
+   Prices are the one thing not copied across blindly. A quotation carries what
+   the client is charged; an order carries what we pay. Where the part is in
+   stock its own cost is used, and where it is not the quoted figure is offered
+   as a starting point and said to be one, so nobody orders at the retail price
+   without having seen it. */
+$fromQuoteId = (int)($_GET['quotation_id'] ?? 0);
+$fromQuote   = null;
+$quoteRetail = [];   // line index => the quoted price, where it is standing in for a cost
+
+if ($fromQuoteId && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    try {
+        $qq = $db->prepare("SELECT q.*, c.name AS client_name,
+                                   car.make, car.model, car.registration_number
+                              FROM quotations q
+                         LEFT JOIN clients c ON c.id = q.client_id
+                         LEFT JOIN cars car  ON car.id = q.car_id
+                             WHERE q.id = ?");
+        $qq->execute([$fromQuoteId]);
+        $fromQuote = $qq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { $fromQuote = null; }
+
+    if (!$fromQuote) {
+        $fromQuoteId = 0;
+    } else {
+        // The job the quotation was raised against, so the order keeps the
+        // same thread even when the link was opened from the quotation alone.
+        if (empty($preJobId) && !empty($fromQuote['job_id'])) {
+            $preJobId = (int)$fromQuote['job_id'];
+        }
+
+        /* A parts request is the more exact ordering document -- it is written
+           supplier-side, with part numbers -- so when both are in the link it
+           keeps the items and the quotation is only recorded alongside. */
+        if (empty($preItems)) {
+            $qi = $db->prepare("SELECT item_type, inventory_id, description, quantity, unit_price
+                                  FROM quotation_items WHERE quotation_id = ? ORDER BY id");
+            $qi->execute([$fromQuoteId]);
+            foreach ($qi->fetchAll(PDO::FETCH_ASSOC) as $n => $it) {
+                $inv = null;
+                if (!empty($it['inventory_id'])) {
+                    $g = $db->prepare("SELECT id, part_name, unit_price, unit FROM inventory WHERE id = ? LIMIT 1");
+                    $g->execute([(int)$it['inventory_id']]);
+                    $inv = $g->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
+                if (!$inv && $it['description'] !== '') {
+                    $g = $db->prepare("SELECT id, part_name, unit_price, unit FROM inventory WHERE LOWER(part_name) = LOWER(?) LIMIT 1");
+                    $g->execute([$it['description']]);
+                    $inv = $g->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
+                $isPart = ($it['item_type'] ?? 'part') === 'part';
+                if (!$inv) $quoteRetail[$n] = (float)$it['unit_price'];
+                $preItems[] = [
+                    'desc'   => $it['description'],
+                    'inv_id' => $inv ? $inv['id'] : '',
+                    'qty'    => $it['quantity'],
+                    'unit'   => $inv && !empty($inv['unit']) ? $inv['unit'] : ($isPart ? 'piece' : 'service'),
+                    'price'  => $inv ? (float)$inv['unit_price'] : (float)$it['unit_price'],
+                    'kind'   => $it['item_type'] ?? 'part',
+                ];
+            }
+            if (empty($preItems)) {
+                $preItems[] = ['desc' => '', 'inv_id' => '', 'qty' => 1, 'unit' => 'piece', 'price' => 0];
+            }
+        }
+    }
+}
+
 /* A job card can also start an LPO directly — its "New LPO" button has always
    passed ?job_id= and this page has never read it, so the order lost the link
    to the work it was for. */
@@ -133,6 +215,14 @@ $usePreFill = !empty($preItems) && !isset($_POST['item_desc']);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $suppId = (int)($_POST['supplier_id'] ?? 0);
     $prId   = (int)($_POST['parts_request_id'] ?? 0) ?: null;
+    // The quotation this order was raised from. Checked against the table for
+    // the same reason the job is: a dangling id is worse than none.
+    $quoteId = (int)($_POST['quotation_id'] ?? 0) ?: null;
+    if ($quoteId) {
+        $qv = $db->prepare("SELECT id FROM quotations WHERE id = ?");
+        $qv->execute([$quoteId]);
+        if (!$qv->fetchColumn()) $quoteId = null;
+    }
     // The job this order is for, when the order started from a job card.
     $jobId  = (int)($_POST['job_id'] ?? 0) ?: null;
     if ($jobId) {
@@ -165,8 +255,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $total  = $subtotal + $taxAmt;
 
             $lpoNum = nextNumber('lpo','lpo_number', getSetting('lpo_prefix','LPO'));
-            $db->prepare("INSERT INTO lpo (lpo_number,supplier_id,parts_request_id,job_id,date,expected_delivery,tax_rate,subtotal,tax_amount,total,delivery_address,notes,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-               ->execute([$lpoNum,$suppId,$prId,$jobId,$date,$expDel,$taxRate,$subtotal,$taxAmt,$total,$delAddr,$notes,$approvedBy]);
+            $db->prepare("INSERT INTO lpo (lpo_number,supplier_id,parts_request_id,quotation_id,job_id,date,expected_delivery,tax_rate,subtotal,tax_amount,total,delivery_address,notes,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+               ->execute([$lpoNum,$suppId,$prId,$quoteId,$jobId,$date,$expDel,$taxRate,$subtotal,$taxAmt,$total,$delAddr,$notes,$approvedBy]);
             $lpoId = $db->lastInsertId();
 
             $iStmt = $db->prepare("INSERT INTO lpo_items (lpo_id,inventory_id,description,quantity,unit,unit_price,total) VALUES (?,?,?,?,?,?,?)");
@@ -191,6 +281,7 @@ include __DIR__ . '/../../includes/header.php';
 /* Step 7 of the workshop's nine. */
 wfRail(wfStepOf('lpo'), wfContext([
     'parts_request_id' => $fromQrId,
+    'quotation_id'     => $fromQuoteId,
     'job_id'           => $preJobId,
     'car_id'           => (int)($preJob['car_id'] ?? 0),
     'supplier_id'      => $preSupplierId,
@@ -249,8 +340,46 @@ wfRail(wfStepOf('lpo'), wfContext([
 <?php endif; ?>
 
 <form method="POST">
-<?php /* Keeps the job this order was raised for across a failed submit. */ ?>
+<?php /* Keeps the job and the quotation this order was raised for across a
+         failed submit -- a validation bounce used to drop them silently, and
+         the order that eventually saved had no link to the work it was for. */ ?>
 <input type="hidden" name="job_id" value="<?= (int)($_POST['job_id'] ?? $preJobId) ?>">
+<input type="hidden" name="quotation_id" value="<?= (int)($_POST['quotation_id'] ?? $fromQuoteId) ?>">
+<?php if ($fromQuote): ?>
+<div class="d-flex gap-3 align-items-start p-3 mb-4 rounded-3" style="background:#eef2ff;border:1px solid #c7d2fe">
+    <span style="width:32px;height:32px;background:#4f46e5;color:#fff;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">
+        <i class="fa fa-file-invoice" style="font-size:13px"></i>
+    </span>
+    <div class="flex-fill">
+        <div class="fw-semibold mb-1" style="color:#3730a3">
+            Ordering what was quoted on
+            <a href="<?= BASE_URL ?>/modules/quotations/view.php?id=<?= (int)$fromQuoteId ?>"
+               class="fw-bold text-decoration-none ms-1" style="color:#4f46e5">
+                <?= e($fromQuote['quotation_number']) ?>
+            </a>
+        </div>
+        <div class="small text-muted">
+            <?php $qp = array_filter([
+                $fromQuote['client_name'] ?: ($fromQuote['customer_name'] ?? ''),
+                trim(($fromQuote['make'] ?? '') . ' ' . ($fromQuote['model'] ?? '')),
+                !empty($fromQuote['registration_number']) ? strtoupper($fromQuote['registration_number']) : '',
+            ]); ?>
+            <?= e(implode(' — ', $qp)) ?>
+            <?php if ($usePreFill && $fromQuoteId && !$fromQrId): ?>
+            &nbsp;·&nbsp; <?= count($preItems) ?> line<?= count($preItems) !== 1 ? 's' : '' ?> brought across
+            <?php endif; ?>
+            <?php if ($quoteRetail): ?>
+            <div class="mt-1" style="color:#92400e">
+                <i class="fa fa-triangle-exclamation me-1"></i>
+                <?= count($quoteRetail) ?> line<?= count($quoteRetail) !== 1 ? 's are' : ' is' ?>
+                priced at what the client was quoted, not at what a supplier charges —
+                check <?= count($quoteRetail) !== 1 ? 'those figures' : 'that figure' ?> before sending.
+            </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 <?php if ($preJob): ?>
 <div class="alert alert-info d-flex align-items-center gap-2 py-2 mb-3">
     <i class="fa fa-screwdriver-wrench"></i>
@@ -330,6 +459,16 @@ wfRail(wfStepOf('lpo'), wfContext([
                             <tr class="line-item-row<?= $pOrd > 0 ? ' table-warning' : '' ?>">
                                 <td>
                                     <input type="text" name="item_desc[]" class="form-control form-control-sm item-desc" value="<?= e($pDesc) ?>" placeholder="Item description..." required>
+                                    <?php /* A quotation's labour and service lines come across with
+                                             everything else, but they are not things a parts supplier
+                                             sells. Saying so beside the line is the difference between
+                                             an order somebody tidied and an order somebody sent. */ ?>
+                                    <?php $pKind = $pre['kind'] ?? 'part'; if ($pKind !== 'part'): ?>
+                                    <div class="form-text" style="font-size:11px;color:#4f46e5">
+                                        <i class="fa fa-circle-info me-1"></i>
+                                        Quoted as <?= e($pKind) ?>, not a part — remove it unless the supplier is doing this work
+                                    </div>
+                                    <?php endif; ?>
                                     <?php if ($pOrd > 0): ?>
                                     <div class="form-text text-warning-emphasis" style="font-size:11px">
                                         <i class="fa fa-triangle-exclamation me-1"></i>

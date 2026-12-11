@@ -204,7 +204,11 @@ function wfStepUrl(int $n, array $ctx): ?string
         'jobs'             => ['car_id', 'assessment_id', 'quick_assessment_id', 'booking_id'],
         'parts_requests'   => ['job_id', 'car_id', 'quick_assessment_id'],
         'quotations'       => ['job_id', 'car_id', 'client_id', 'booking_id', 'parts_request_id'],
-        'lpo'              => ['parts_request_id', 'job_id', 'supplier_id'],
+        /* The quotation travels too. "Next: Purchase Order" on a quotation is
+           the workshop saying "order what we just quoted" -- and until the id
+           came with it the order opened blank, so the whole quotation had to
+           be typed in again by hand against the one it was copied from. */
+        'lpo'              => ['parts_request_id', 'quotation_id', 'job_id', 'supplier_id'],
         'invoices'         => ['quotation_id', 'job_id', 'car_id', 'client_id'],
     ][$step['key']] ?? [];
 
