@@ -464,6 +464,16 @@ window.addEventListener('beforeinstallprompt', function(e) {
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/profile.php">
                     <i class="fa fa-user-circle"></i>My Profile
                 </a></li>
+                <?php /* The workshop holds you until you leave it, so the way out is
+                         in the account menu as well as at the foot of the
+                         workshop's own menu, where a drawer on a phone hides it.
+                         Not offered to the workshop manager, who has nowhere
+                         else to go. */
+                if ($__wk && !wkIsHome()): ?>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/workshop/leave.php">
+                    <i class="fa fa-arrow-left-long"></i>Back to the main system
+                </a></li>
+                <?php endif; ?>
                 <?php if (hasRole('admin')): ?>
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/settings/index.php">
                     <i class="fa fa-gear"></i>System Settings

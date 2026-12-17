@@ -136,6 +136,9 @@ function impersonateStart(PDO $db, int $targetId): array
         'Opened the account of ' . $t['name'] . ' (' . $t['username'] . ') without a password.');
 
     session_regenerate_id(true);
+    // Which part of the system the administrator was working in is theirs, not
+    // the account's they are opening. They start where that person would.
+    unset($_SESSION['workspace']);
     $_SESSION[IMPERSONATOR_KEY] = [
         'id'       => (int)$me['id'],
         'name'     => (string)($me['name'] ?? ''),
@@ -183,6 +186,7 @@ function impersonateStop(PDO $db): array
     } catch (\Throwable $e) { $me = null; }
 
     unset($_SESSION[IMPERSONATOR_KEY]);
+    unset($_SESSION['workspace']);   // and the account's workspace stays with it
     session_regenerate_id(true);
 
     if (!$me) {

@@ -23,9 +23,16 @@ require_once __DIR__ . '/_shell.php';
 requireLogin();
 
 if (!canAccess('jobs')) {
+    wkLeaveWorkspace();
     setFlash('error', 'The workshop is not open to your account.');
     redirect(BASE_URL . '/index.php');
 }
+
+/* Opening the dashboard is stepping into the workshop. From here every page
+   wears the workshop's interface, menu and all, until the person chooses
+   "Back to the main system". Not just the pages whose address happens to
+   read /modules/workshop/. */
+wkEnterWorkspace();
 
 $db = getDB();
 

@@ -27,18 +27,72 @@
 if (!function_exists('wkNav')) {
 
 /**
+ * Is the workshop this person's whole system?
+ *
+ * For the workshop manager it is not somewhere they visit; it is where they
+ * work. They have no main system to go back to, so they are never "in" or "out"
+ * of the workshop. They are always in it.
+ */
+function wkIsHome(): bool
+{
+    return function_exists('authRole') && authRole() === 'workshop_manager';
+}
+
+/**
+ * Has this person stepped into the workshop and not yet stepped out?
+ *
+ * Anybody else who can reach the workshop (an administrator, the general
+ * manager) works in it the way the workshop manager does, once they have
+ * opened it. It used to hold only while the address read /modules/workshop/,
+ * so the first click on the workshop's own menu (Clients, Job Cards, anything)
+ * dropped them back into the office interface halfway through a job. The
+ * workshop manager never saw this, which is why it only showed up when
+ * somebody other than the workshop manager signed in.
+ *
+ * It is remembered in the session against the person who stepped in, not
+ * just as a switch. A session can change hands, and only impersonation does
+ * that, so the person whose account is opened never inherits the workshop
+ * from the administrator who opened it. It also lapses the moment the
+ * workshop stops being open to them, so nobody is held inside a screen they
+ * are no longer allowed to see.
+ */
+function wkInWorkspace(): bool
+{
+    $me = function_exists('authUser') ? authUser() : null;
+    if (!$me) return false;
+    $ws = $_SESSION['workspace'] ?? null;
+    return is_array($ws)
+        && ($ws['name'] ?? '') === 'workshop'
+        && (int)($ws['user'] ?? 0) === (int)$me['id']
+        && canAccess('jobs');
+}
+
+/** Steps into the workshop. Called by the dashboard, once its gate has passed. */
+function wkEnterWorkspace(): void
+{
+    $me = authUser();
+    if (!$me || wkIsHome()) return;
+    $_SESSION['workspace'] = ['name' => 'workshop', 'user' => (int)$me['id']];
+}
+
+/** Steps back out into the rest of the system. */
+function wkLeaveWorkspace(): void
+{
+    unset($_SESSION['workspace']);
+}
+
+/**
  * Does this request wear the workshop interface?
  *
- * True for the workshop manager, whose whole working day is the workshop, and
- * on the workshop's own pages whoever is looking — so an administrator opening
- * the dashboard sees the thing as it was designed, without their own menu
- * being rearranged underneath them for the rest of the session.
+ * For the workshop manager, on every page. For anybody else, on every page
+ * from the moment they open the workshop until they choose to leave it, and
+ * on the dashboard itself whoever is looking.
  */
 function wkChromeActive(): bool
 {
     static $yes = null;
     if ($yes !== null) return $yes;
-    if (function_exists('authRole') && authRole() === 'workshop_manager') return $yes = true;
+    if (wkIsHome() || wkInWorkspace()) return $yes = true;
     return $yes = str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/workshop/');
 }
 
@@ -181,9 +235,14 @@ function wkSidebar(): void
             </div>
         </div>
         <?php endif; ?>
-        <a class="wk-leave" href="<?= $b ?>/index.php">
+        <?php /* Only for somebody who has a main system to go back to. For the
+                 workshop manager this link led to the front door, which sent
+                 them straight back to where they already were. */
+        if (!wkIsHome()): ?>
+        <a class="wk-leave" href="<?= $b ?>/modules/workshop/leave.php">
             <i class="fa fa-arrow-left-long" aria-hidden="true"></i> Back to the main system
         </a>
+        <?php endif; ?>
         <svg class="wk-side-art" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true" focusable="false">
             <path d="M0 24 H52 l7 -16 l8 30 l7 -22 l6 8 H132 l7 -12 l8 24 l6 -14 H240"
                   fill="none" stroke="currentColor" stroke-width="2"

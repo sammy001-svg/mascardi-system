@@ -20,6 +20,17 @@ if ($role === 'visitor_book') {
     exit;
 }
 
+// Somebody who has stepped into the workshop is still in it until they choose
+// to leave, and the workshop's front door is its own dashboard. A stray redirect
+// to this page (a refused page, a bookmark, the installed app opening) must not
+// quietly drop them out of the workshop halfway through a job. Leaving goes
+// through modules/workshop/leave.php, which clears this and then comes here.
+require_once __DIR__ . '/modules/workshop/_shell.php';
+if (wkInWorkspace()) {
+    header('Location: ' . BASE_URL . '/modules/workshop/index.php');
+    exit;
+}
+
 // Administrators land on the main dashboard, the same as Super Admin. They
 // were being sent to the Workshop board instead — the other half of the
 // two-tier split undone in includes/sidebar.php. The dashboard below already
