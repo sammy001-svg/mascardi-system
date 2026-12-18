@@ -47,6 +47,27 @@ function lpoSchemaEnsure(PDO $db): void
             $db->exec("ALTER TABLE lpo ADD COLUMN batch_ref VARCHAR(24) NULL");
             try { $db->exec("CREATE INDEX idx_lpo_batch ON lpo (batch_ref)"); } catch (\Throwable $_e) {}
         }
+        // Let quotations remember the parts/quote request they were raised from,
+        // so advancing Quotation -> LPO automatically carries both links.
+        dbEnsureColumn($db, 'quotations', 'parts_request_id', 'INT NULL AFTER job_id');
+        if (getSetting('quotations_pr_backfill_v1', '') !== '1') {
+            try {
+                $db->exec("
+                    UPDATE quotations q
+                       SET q.parts_request_id = (
+                           SELECT CASE WHEN COUNT(*) = 1 THEN MAX(pr.id) END
+                             FROM parts_requests pr
+                            WHERE pr.job_id = q.job_id
+                              AND pr.status <> 'rejected'
+                       )
+                     WHERE q.parts_request_id IS NULL
+                       AND q.job_id IS NOT NULL
+                ");
+                $db->prepare("INSERT INTO settings (setting_key, setting_value)
+                              VALUES ('quotations_pr_backfill_v1', '1')
+                              ON DUPLICATE KEY UPDATE setting_value = '1'")->execute();
+            } catch (\Throwable $_e) {}
+        }
     } catch (\Throwable $e) {
         // A restricted database user must not take the order pages down over a
         // column it cannot add; what is already there still works.

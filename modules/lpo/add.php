@@ -20,7 +20,6 @@ $errors = [];
 lpoSchemaEnsure($db);
 
 $suppliers     = lpoSuppliers($db);
-$partsRequests = $db->query("SELECT id, request_number, client_name, car_make, car_model, car_registration FROM parts_requests ORDER BY id DESC LIMIT 200")->fetchAll();
 // supplier_id: a stocked part's usual supplier, offered as that line's supplier.
 $inventory     = $db->query("SELECT id, part_number, part_name, unit, unit_price, supplier_id FROM inventory ORDER BY part_name")->fetchAll();
 
@@ -30,40 +29,155 @@ $usualSupplier = function (?array $inv) use ($suppliers): int {
     return isset($suppliers[$sid]) ? $sid : 0;
 };
 
-// ── Pre-fill from Quote Request ──────────────────────────────────────────────
-$fromQrId = (int)($_GET['from_qr'] ?? 0);
-$fromQr   = null;
-$preItems = [];
-
-/* ── Several suppliers from one parts request ──────────────────────────────
-   One list of parts needed rarely comes from one supplier: the filters come
-   from one, the brake pads from another, the trim from a third. The workshop's
-   own note for this step reads "generate different LPO's to different
-   suppliers from one part needed".
-
-   Each line now names its own supplier and saving raises one LPO per supplier,
-   so the whole request can be ordered in one go. The lines already on an order
-   for this request are still counted, so a request that is being ordered in
-   instalments opens with what is still outstanding and says which order took
-   the rest. Nothing is hidden: an already-ordered line is still listed and can
-   be given a quantity again, because a part does sometimes have to be ordered
-   twice. */
+// ── Upstream workflow context (auto-linked, survives POST validation bounces) ─
+$fromQrId      = (int)($_POST['parts_request_id'] ?? $_GET['from_qr'] ?? $_GET['parts_request_id'] ?? 0);
+$fromQuoteId   = (int)($_POST['quotation_id']     ?? $_GET['quotation_id'] ?? 0);
+$preJobId      = (int)($_POST['job_id']           ?? $_GET['job_id'] ?? 0);
 $preSupplierId = (int)($_GET['supplier_id'] ?? 0);
 if ($preSupplierId && !isset($suppliers[$preSupplierId])) $preSupplierId = 0;
-$preJobId      = (int)($_GET['job_id'] ?? 0);
-$qrSiblings    = [];     // LPOs already raised from this parts request
-$qrOrderedQty  = [];     // lower-cased part name => quantity already ordered
 
-if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
+$fromQr      = null;
+$fromQuote   = null;
+$preItems    = [];
+$quoteRetail = [];   // line index => the quoted price, where it is standing in for a cost
+$qrSiblings  = [];   // LPOs already raised from this parts request
+$qrOrderedQty = [];  // lower-cased part name => quantity already ordered
+
+$loadQuote = function (int $qid) use ($db): ?array {
+    if ($qid <= 0) return null;
+    try {
+        $qq = $db->prepare("SELECT q.*, c.name AS client_name,
+                                   car.make, car.model, car.registration_number
+                              FROM quotations q
+                         LEFT JOIN clients c ON c.id = q.client_id
+                         LEFT JOIN cars car  ON car.id = q.car_id
+                             WHERE q.id = ?");
+        $qq->execute([$qid]);
+        return $qq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { return null; }
+};
+
+$loadQr = function (int $prid) use ($db): ?array {
+    if ($prid <= 0) return null;
     try {
         $s = $db->prepare("SELECT * FROM parts_requests WHERE id = ?");
-        $s->execute([$fromQrId]);
-        $fromQr = $s->fetch() ?: null;
+        $s->execute([$prid]);
+        return $s->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { return null; }
+};
+
+// 1. Direct Quotation link
+if ($fromQuoteId) {
+    $fromQuote = $loadQuote($fromQuoteId);
+    if (!$fromQuote) {
+        $fromQuoteId = 0;
+    } else {
+        if (!$preJobId && !empty($fromQuote['job_id'])) {
+            $preJobId = (int)$fromQuote['job_id'];
+        }
+        if (!$fromQrId && !empty($fromQuote['parts_request_id'])) {
+            $fromQrId = (int)$fromQuote['parts_request_id'];
+        }
+    }
+}
+
+// 2. Direct or quotation-linked Quote Request
+if ($fromQrId) {
+    $fromQr = $loadQr($fromQrId);
+    if (!$fromQr) {
+        $fromQrId = 0;
+    } elseif (!$preJobId && !empty($fromQr['job_id'])) {
+        $preJobId = (int)$fromQr['job_id'];
+    }
+}
+
+// 3. Fill missing Quotation from Quote Request or Job Card
+if (!$fromQuoteId && $fromQrId) {
+    try {
+        $qf = $db->prepare("SELECT id FROM quotations WHERE parts_request_id = ? AND status <> 'rejected' ORDER BY id DESC LIMIT 1");
+        $qf->execute([$fromQrId]);
+        $foundQ = (int)($qf->fetchColumn() ?: 0);
+        if ($foundQ && ($qRow = $loadQuote($foundQ))) {
+            $fromQuoteId = $foundQ;
+            $fromQuote   = $qRow;
+            if (!$preJobId && !empty($fromQuote['job_id'])) $preJobId = (int)$fromQuote['job_id'];
+        }
     } catch (\Throwable $e) {}
+}
+if (!$fromQuoteId && $preJobId) {
+    try {
+        $qf = $db->prepare("SELECT id FROM quotations WHERE job_id = ? AND status <> 'rejected' ORDER BY id DESC LIMIT 1");
+        $qf->execute([$preJobId]);
+        $foundQ = (int)($qf->fetchColumn() ?: 0);
+        if ($foundQ && ($qRow = $loadQuote($foundQ))) {
+            $fromQuoteId = $foundQ;
+            $fromQuote   = $qRow;
+            if (!$fromQrId && !empty($fromQuote['parts_request_id'])) {
+                $fromQrId = (int)$fromQuote['parts_request_id'];
+                $fromQr   = $loadQr($fromQrId);
+            }
+        }
+    } catch (\Throwable $e) {}
+}
 
+// 4. Fill missing Quote Request from Job Card or unambiguous car match
+if (!$fromQrId && $preJobId) {
+    try {
+        $pf = $db->prepare("SELECT id FROM parts_requests WHERE job_id = ? AND status <> 'rejected' ORDER BY id DESC LIMIT 1");
+        $pf->execute([$preJobId]);
+        $foundPr = (int)($pf->fetchColumn() ?: 0);
+        if ($foundPr && ($prRow = $loadQr($foundPr))) {
+            $fromQrId = $foundPr;
+            $fromQr   = $prRow;
+        }
+    } catch (\Throwable $e) {}
+}
+if (!$fromQrId && $fromQuote && !empty($fromQuote['car_id'])) {
+    try {
+        $pf = $db->prepare("SELECT id FROM parts_requests WHERE car_id = ? AND status <> 'rejected' ORDER BY id DESC LIMIT 2");
+        $pf->execute([(int)$fromQuote['car_id']]);
+        $cMatches = $pf->fetchAll(PDO::FETCH_COLUMN);
+        if (count($cMatches) === 1 && ($prRow = $loadQr((int)$cMatches[0]))) {
+            $fromQrId = (int)$cMatches[0];
+            $fromQr   = $prRow;
+        }
+    } catch (\Throwable $e) {}
+}
+
+// 5. Load sibling LPO tracking when a Quote Request is linked
+if ($fromQr) {
+    try {
+        $sib = $db->prepare("
+            SELECT l.id, l.lpo_number, l.status, l.total,
+                   s.name AS supplier_name,
+                   (SELECT COUNT(*) FROM lpo_items li WHERE li.lpo_id = l.id) AS line_count
+              FROM lpo l
+         LEFT JOIN suppliers s ON s.id = l.supplier_id
+             WHERE l.parts_request_id = ?
+          ORDER BY l.id DESC
+        ");
+        $sib->execute([$fromQrId]);
+        $qrSiblings = $sib->fetchAll(PDO::FETCH_ASSOC);
+
+        $ord = $db->prepare("
+            SELECT LOWER(TRIM(li.description)) AS k, SUM(li.quantity) AS q
+              FROM lpo_items li
+              JOIN lpo l ON l.id = li.lpo_id
+             WHERE l.parts_request_id = ?
+               AND l.status <> 'cancelled'
+          GROUP BY LOWER(TRIM(li.description))
+        ");
+        $ord->execute([$fromQrId]);
+        foreach ($ord->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $qrOrderedQty[$r['k']] = (float)$r['q'];
+        }
+    } catch (\Throwable $e) { $qrSiblings = []; $qrOrderedQty = []; }
+}
+
+// 6. Pre-fill line items on initial GET load
+if (!isset($_POST['item_desc'])) {
+    $seenKeys = [];
     if ($fromQr) {
-        if (empty($preJobId) && !empty($fromQr['job_id'])) $preJobId = (int)$fromQr['job_id'];
-
         $s = $db->prepare("SELECT * FROM parts_request_items WHERE request_id = ? ORDER BY id");
         $s->execute([$fromQrId]);
         foreach ($s->fetchAll() as $it) {
@@ -83,138 +197,59 @@ if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
                 $q->execute([$it['part_name']]);
                 $inv = $q->fetch() ?: null;
             }
+            $k = strtolower(trim((string)$it['part_name']));
+            if ($k !== '') $seenKeys[$k] = true;
+            $already = $k === '' ? 0.0 : (float)($qrOrderedQty[$k] ?? 0);
             $preItems[] = [
-                'desc'   => $it['part_name'],
+                'desc'        => $it['part_name'],
+                'inv_id'      => $inv ? $inv['id'] : '',
+                'qty'         => $it['quantity_requested'],
+                'unit'        => ($inv && !empty($inv['unit'])) ? $inv['unit'] : ($it['unit'] ?: 'piece'),
+                'price'       => $inv ? (float)$inv['unit_price'] : 0,
+                'supp'        => $usualSupplier($inv),
+                'ordered'     => $already,
+                'outstanding' => max(0.0, (float)$it['quantity_requested'] - $already),
+            ];
+        }
+    }
+
+    if ($fromQuote) {
+        $qi = $db->prepare("SELECT item_type, inventory_id, description, quantity, unit_price
+                              FROM quotation_items WHERE quotation_id = ? ORDER BY id");
+        $qi->execute([$fromQuoteId]);
+        foreach ($qi->fetchAll(PDO::FETCH_ASSOC) as $it) {
+            $k = strtolower(trim((string)$it['description']));
+            if (!empty($seenKeys[$k])) continue; // already loaded with supplier part detail from $fromQr
+            if ($k !== '') $seenKeys[$k] = true;
+
+            $inv = null;
+            if (!empty($it['inventory_id'])) {
+                $g = $db->prepare("SELECT id, part_name, unit_price, unit, supplier_id FROM inventory WHERE id = ? LIMIT 1");
+                $g->execute([(int)$it['inventory_id']]);
+                $inv = $g->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            if (!$inv && $it['description'] !== '') {
+                $g = $db->prepare("SELECT id, part_name, unit_price, unit, supplier_id FROM inventory WHERE LOWER(part_name) = LOWER(?) LIMIT 1");
+                $g->execute([$it['description']]);
+                $inv = $g->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            $isPart = ($it['item_type'] ?? 'part') === 'part';
+            $idx = count($preItems);
+            if (!$inv) $quoteRetail[$idx] = (float)$it['unit_price'];
+            $preItems[] = [
+                'desc'   => $it['description'],
                 'inv_id' => $inv ? $inv['id'] : '',
-                'qty'    => $it['quantity_requested'],
-                'unit'   => ($inv && !empty($inv['unit'])) ? $inv['unit'] : ($it['unit'] ?: 'piece'),
-                'price'  => $inv ? (float)$inv['unit_price'] : 0,
+                'qty'    => $it['quantity'],
+                'unit'   => $inv && !empty($inv['unit']) ? $inv['unit'] : ($isPart ? 'piece' : 'service'),
+                'price'  => $inv ? (float)$inv['unit_price'] : (float)$it['unit_price'],
+                'kind'   => $it['item_type'] ?? 'part',
                 'supp'   => $usualSupplier($inv),
             ];
         }
-        if (empty($preItems)) {
-            $preItems[] = ['desc' => '', 'inv_id' => '', 'qty' => 1, 'unit' => 'piece', 'price' => 0, 'supp' => 0];
-        }
-
-        // Orders already raised against this request, and what they took.
-        try {
-            $sib = $db->prepare("
-                SELECT l.id, l.lpo_number, l.status, l.total,
-                       s.name AS supplier_name,
-                       (SELECT COUNT(*) FROM lpo_items li WHERE li.lpo_id = l.id) AS line_count
-                  FROM lpo l
-             LEFT JOIN suppliers s ON s.id = l.supplier_id
-                 WHERE l.parts_request_id = ?
-              ORDER BY l.id DESC
-            ");
-            $sib->execute([$fromQrId]);
-            $qrSiblings = $sib->fetchAll(PDO::FETCH_ASSOC);
-
-            // Matched on description because an LPO line need not come from
-            // inventory: a supplier's own part name is often all there is.
-            $ord = $db->prepare("
-                SELECT LOWER(TRIM(li.description)) AS k, SUM(li.quantity) AS q
-                  FROM lpo_items li
-                  JOIN lpo l ON l.id = li.lpo_id
-                 WHERE l.parts_request_id = ?
-                   AND l.status <> 'cancelled'
-              GROUP BY LOWER(TRIM(li.description))
-            ");
-            $ord->execute([$fromQrId]);
-            foreach ($ord->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $qrOrderedQty[$r['k']] = (float)$r['q'];
-            }
-        } catch (\Throwable $e) { $qrSiblings = []; $qrOrderedQty = []; }
-
-        // Mark each prefilled line with how much of it is already on an order.
-        foreach ($preItems as $i => $it) {
-            $k = strtolower(trim((string)$it['desc']));
-            $already = $k === '' ? 0.0 : (float)($qrOrderedQty[$k] ?? 0);
-            $preItems[$i]['ordered'] = $already;
-            // Outstanding, never negative: a line ordered twice over is done,
-            // not owed back.
-            $preItems[$i]['outstanding'] = max(0.0, (float)$it['qty'] - $already);
-        }
     }
-}
 
-/* ── Arriving from a quotation ─────────────────────────────────────────────
-   Step 6 hands over to step 7 here. "Next: Purchase Order" on a quotation
-   means "order what we just quoted", and it used to open an empty form: the
-   whole quotation had to be retyped against the screen it was copied from,
-   which is how a line goes missing and a client is billed for a part nobody
-   ordered.
-
-   Every line comes across, labour and service included, because the person
-   raising the order is the one who knows which of them a supplier is actually
-   being asked for, and a line that is not theirs is one click to remove,
-   where a line that was never shown is invisible.
-
-   Prices are the one thing not copied across blindly. A quotation carries what
-   the client is charged; an order carries what we pay. Where the part is in
-   stock its own cost is used, and where it is not the quoted figure is offered
-   as a starting point and said to be one, so nobody orders at the retail price
-   without having seen it. */
-$fromQuoteId = (int)($_GET['quotation_id'] ?? 0);
-$fromQuote   = null;
-$quoteRetail = [];   // line index => the quoted price, where it is standing in for a cost
-
-if ($fromQuoteId && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    try {
-        $qq = $db->prepare("SELECT q.*, c.name AS client_name,
-                                   car.make, car.model, car.registration_number
-                              FROM quotations q
-                         LEFT JOIN clients c ON c.id = q.client_id
-                         LEFT JOIN cars car  ON car.id = q.car_id
-                             WHERE q.id = ?");
-        $qq->execute([$fromQuoteId]);
-        $fromQuote = $qq->fetch(PDO::FETCH_ASSOC) ?: null;
-    } catch (\Throwable $e) { $fromQuote = null; }
-
-    if (!$fromQuote) {
-        $fromQuoteId = 0;
-    } else {
-        // The job the quotation was raised against, so the order keeps the
-        // same thread even when the link was opened from the quotation alone.
-        if (empty($preJobId) && !empty($fromQuote['job_id'])) {
-            $preJobId = (int)$fromQuote['job_id'];
-        }
-
-        /* A parts request is the more exact ordering document (it is written
-           supplier-side, with part numbers), so when both are in the link it
-           keeps the items and the quotation is only recorded alongside. */
-        if (empty($preItems)) {
-            $qi = $db->prepare("SELECT item_type, inventory_id, description, quantity, unit_price
-                                  FROM quotation_items WHERE quotation_id = ? ORDER BY id");
-            $qi->execute([$fromQuoteId]);
-            foreach ($qi->fetchAll(PDO::FETCH_ASSOC) as $n => $it) {
-                $inv = null;
-                if (!empty($it['inventory_id'])) {
-                    $g = $db->prepare("SELECT id, part_name, unit_price, unit, supplier_id FROM inventory WHERE id = ? LIMIT 1");
-                    $g->execute([(int)$it['inventory_id']]);
-                    $inv = $g->fetch(PDO::FETCH_ASSOC) ?: null;
-                }
-                if (!$inv && $it['description'] !== '') {
-                    $g = $db->prepare("SELECT id, part_name, unit_price, unit, supplier_id FROM inventory WHERE LOWER(part_name) = LOWER(?) LIMIT 1");
-                    $g->execute([$it['description']]);
-                    $inv = $g->fetch(PDO::FETCH_ASSOC) ?: null;
-                }
-                $isPart = ($it['item_type'] ?? 'part') === 'part';
-                if (!$inv) $quoteRetail[$n] = (float)$it['unit_price'];
-                $preItems[] = [
-                    'desc'   => $it['description'],
-                    'inv_id' => $inv ? $inv['id'] : '',
-                    'qty'    => $it['quantity'],
-                    'unit'   => $inv && !empty($inv['unit']) ? $inv['unit'] : ($isPart ? 'piece' : 'service'),
-                    'price'  => $inv ? (float)$inv['unit_price'] : (float)$it['unit_price'],
-                    'kind'   => $it['item_type'] ?? 'part',
-                    'supp'   => $usualSupplier($inv),
-                ];
-            }
-            if (empty($preItems)) {
-                $preItems[] = ['desc' => '', 'inv_id' => '', 'qty' => 1, 'unit' => 'piece', 'price' => 0, 'supp' => 0];
-            }
-        }
+    if (($fromQr || $fromQuote) && empty($preItems)) {
+        $preItems[] = ['desc' => '', 'inv_id' => '', 'qty' => 1, 'unit' => 'piece', 'price' => 0, 'supp' => 0];
     }
 }
 
@@ -549,11 +584,12 @@ wfRail(wfStepOf('lpo'), wfContext([
 <?php endif; ?>
 
 <form method="POST" id="lpoForm">
-<?php /* Keeps the job and the quotation this order was raised for across a
-         failed submit: a validation bounce used to drop them silently, and
-         the order that eventually saved had no link to the work it was for. */ ?>
-<input type="hidden" name="job_id" value="<?= (int)($_POST['job_id'] ?? $preJobId) ?>">
-<input type="hidden" name="quotation_id" value="<?= (int)($_POST['quotation_id'] ?? $fromQuoteId) ?>">
+<?php /* Keeps the job, quotation and quote request this order was raised for
+         across a failed submit: auto-linked from the workflow process so the
+         user never has to manually select them. */ ?>
+<input type="hidden" name="job_id" value="<?= (int)$preJobId ?>">
+<input type="hidden" name="quotation_id" value="<?= (int)$fromQuoteId ?>">
+<input type="hidden" name="parts_request_id" value="<?= (int)$fromQrId ?>">
 <?php if ($fromQuote): ?>
 <div class="d-flex gap-3 align-items-start p-3 mb-3 rounded-3" style="background:#eef2ff;border:1px solid #c7d2fe">
     <span style="width:32px;height:32px;background:#4f46e5;color:#fff;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">
@@ -732,20 +768,56 @@ wfRail(wfStepOf('lpo'), wfContext([
     <div class="col-lg-7">
         <div class="card h-100"><div class="card-header fw-semibold">Order details</div><div class="card-body">
             <div class="row g-3">
-                <div class="col-md-6"><label class="form-label">Linked quote request</label>
-                    <select name="parts_request_id" class="form-select select2">
-                        <option value="">None</option>
-                        <?php foreach($partsRequests as $pr): ?>
-                        <option value="<?= (int)$pr['id'] ?>"
-                                <?= (($_POST['parts_request_id'] ?? $fromQrId) == $pr['id']) ? 'selected' : '' ?>>
-                            <?= e($pr['request_number']) ?>
-                            <?= $pr['client_name'] ? ' — '.e($pr['client_name']) : '' ?>
-                            <?php if ($pr['car_make'] || $pr['car_registration']): ?>
-                            (<?= e(trim(($pr['car_make']??'').' '.($pr['car_model']??''))) ?><?= $pr['car_registration'] ? ' · '.e($pr['car_registration']) : '' ?>)
+                <div class="col-md-6">
+                    <label class="form-label">Linked quote request</label>
+                    <?php
+                    $linkedParty = '';
+                    $linkedVeh   = '';
+                    if ($fromQuote) {
+                        $linkedParty = (string)($fromQuote['client_name'] ?: ($fromQuote['customer_name'] ?? ''));
+                        $linkedVeh   = trim(
+                            trim(($fromQuote['make'] ?? '') . ' ' . ($fromQuote['model'] ?? ''))
+                            . (!empty($fromQuote['registration_number']) ? ' · ' . strtoupper($fromQuote['registration_number']) : '')
+                        );
+                    } elseif ($fromQr) {
+                        $linkedParty = (string)($fromQr['client_name'] ?? '');
+                        $linkedVeh   = trim(
+                            trim(($fromQr['car_make'] ?? '') . ' ' . ($fromQr['car_model'] ?? ''))
+                            . (!empty($fromQr['car_registration']) ? ' · ' . strtoupper($fromQr['car_registration']) : '')
+                        );
+                    }
+                    ?>
+                    <div class="form-control d-flex align-items-center gap-2 flex-wrap"
+                         style="background:var(--surface-alt,#f8fafc);cursor:default;min-height:38px"
+                         aria-readonly="true">
+                        <?php if ($fromQuote || $fromQr): ?>
+                            <?php if ($fromQuote): ?>
+                            <span class="fw-semibold text-primary">
+                                <i class="fa fa-file-invoice me-1"></i><?= e($fromQuote['quotation_number']) ?>
+                            </span>
                             <?php endif; ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
+                            <?php if ($fromQuote && $fromQr): ?>
+                            <span class="text-muted">·</span>
+                            <?php endif; ?>
+                            <?php if ($fromQr): ?>
+                            <span class="fw-semibold" style="color:#d97706">
+                                <i class="fa fa-bolt me-1"></i><?= e($fromQr['request_number']) ?>
+                            </span>
+                            <?php endif; ?>
+                            <?php if ($linkedParty || $linkedVeh): ?>
+                            <span class="text-muted small text-truncate">
+                                — <?= e(implode(' · ', array_filter([$linkedParty, $linkedVeh]))) ?>
+                            </span>
+                            <?php endif; ?>
+                            <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from the workflow process"></i>
+                        <?php elseif ($preJob): ?>
+                            <span class="fw-semibold"><?= e($preJob['job_number']) ?></span>
+                            <span class="text-muted small">(no quotation yet)</span>
+                            <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from job card"></i>
+                        <?php else: ?>
+                            <span class="text-muted">Direct order (no linked quotation)</span>
+                        <?php endif; ?>
+                    </div>
                 </div>
                 <div class="col-md-6"><label class="form-label">Approved by</label><input type="text" name="approved_by" class="form-control" value="<?= e($_POST['approved_by']??'') ?>"></div>
                 <div class="col-md-6"><label class="form-label">LPO date</label><input type="date" name="date" class="form-control" value="<?= e($_POST['date']??date('Y-m-d')) ?>"></div>

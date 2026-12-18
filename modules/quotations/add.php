@@ -6,6 +6,7 @@ canAccess('quotations') || die('Access denied.');
 canWrite('quotations') || die('Permission denied.');
 $pageTitle = 'New Quotation';
 $db = getDB();
+dbEnsureColumn($db, 'quotations', 'parts_request_id', 'INT NULL AFTER job_id');
 $errors = [];
 $preCarId = (int)($_GET['car_id'] ?? 0);
 $preJobId = (int)($_GET['job_id'] ?? 0);
@@ -95,7 +96,13 @@ if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
             } catch (\Throwable $e) {}
         }
 
-        // Match car: QA direct link → chassis → exact reg → normalised reg
+        if (!$preJobId && !empty($fromQr['job_id'])) {
+            $preJobId = (int)$fromQr['job_id'];
+        }
+        // Match car: direct car_id on quote request → QA direct link → chassis → exact reg → normalised reg
+        if (!$preCarId && !empty($fromQr['car_id'])) {
+            $preCarId = (int)$fromQr['car_id'];
+        }
         if (!$preCarId) {
             // Direct car_id from linked quick assessment (most reliable)
             if (!empty($fromQr['quick_assessment_id'])) {
@@ -256,6 +263,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $carId    = (int)($_POST['car_id'] ?? 0);
     $jobId    = $_POST['job_id'] ? (int)$_POST['job_id'] : null;
     $clientId = $_POST['client_id'] ? (int)$_POST['client_id'] : null;
+    $qrId     = (int)($_POST['qr_id'] ?? $_POST['parts_request_id'] ?? $fromQrId) ?: null;
+    if ($qrId) {
+        $qrv = $db->prepare("SELECT id, job_id FROM parts_requests WHERE id = ?");
+        $qrv->execute([$qrId]);
+        if ($qrRow = $qrv->fetch(PDO::FETCH_ASSOC)) {
+            if (!$jobId && !empty($qrRow['job_id'])) $jobId = (int)$qrRow['job_id'];
+        } else {
+            $qrId = null;
+        }
+    }
     $date     = $_POST['date'] ?? date('Y-m-d');
     $validUntil = $_POST['valid_until'] ?: null;
     $custName = trim($_POST['customer_name'] ?? '');
@@ -292,8 +309,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $total    = $taxable + $taxAmt;
 
             $qNum = nextNumber('quotations','quotation_number', getSetting('quotation_prefix','QT'));
-            $db->prepare("INSERT INTO quotations (quotation_number,car_id,job_id,client_id,date,valid_until,customer_name,customer_phone,customer_email,subtotal,discount,tax_rate,tax_amount,total,notes,terms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-               ->execute([$qNum,$carId,$jobId,$clientId,$date,$validUntil,$custName,$custPhone,$custEmail,$subtotal,$discAmt,$taxRate,$taxAmt,$total,$notes,$terms]);
+            $db->prepare("INSERT INTO quotations (quotation_number,car_id,job_id,parts_request_id,client_id,date,valid_until,customer_name,customer_phone,customer_email,subtotal,discount,tax_rate,tax_amount,total,notes,terms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+               ->execute([$qNum,$carId,$jobId,$qrId,$clientId,$date,$validUntil,$custName,$custPhone,$custEmail,$subtotal,$discAmt,$taxRate,$taxAmt,$total,$notes,$terms]);
             $qId = $db->lastInsertId();
 
             $iStmt = $db->prepare("INSERT INTO quotation_items (quotation_id,item_type,inventory_id,description,quantity,unit_price,discount,total) VALUES (?,?,?,?,?,?,?,?)");
@@ -412,6 +429,7 @@ wfRail(wfStepOf('quotations'), wfContext([
 
 <form method="POST">
 <input type="hidden" name="_after_save" id="_after_save" value="view">
+<input type="hidden" name="parts_request_id" value="<?= (int)$fromQrId ?>">
 <input type="hidden" id="hidden_subtotal" name="hidden_subtotal">
 <input type="hidden" id="hidden_discount" name="hidden_discount">
 <input type="hidden" id="hidden_tax"      name="hidden_tax">

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_lpo.php';
 requireLogin();
 canAccess('lpo') || die('Access denied.');
 canWrite('lpo') || die('Permission denied.');
@@ -7,8 +8,18 @@ canWrite('lpo') || die('Permission denied.');
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/lpo/index.php');
 $db = getDB();
+lpoSchemaEnsure($db);
 
-$lpo = $db->prepare("SELECT l.*, s.name AS supplier_name FROM lpo l JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=?");
+$lpo = $db->prepare("
+    SELECT l.*, s.name AS supplier_name,
+           pr.request_number AS linked_qr_number, pr.client_name AS linked_qr_client,
+           q.quotation_number AS linked_quote_number, q.customer_name AS linked_quote_client
+      FROM lpo l
+      JOIN suppliers s ON s.id = l.supplier_id
+ LEFT JOIN parts_requests pr ON pr.id = l.parts_request_id
+ LEFT JOIN quotations q      ON q.id  = l.quotation_id
+     WHERE l.id = ?
+");
 $lpo->execute([$id]); $lpo = $lpo->fetch();
 if (!$lpo) { setFlash('error', 'LPO not found.'); redirect(BASE_URL . '/modules/lpo/index.php'); }
 
@@ -20,11 +31,7 @@ if ($lpo['status'] !== 'draft') {
 $existingItems = $db->prepare("SELECT * FROM lpo_items WHERE lpo_id=? ORDER BY id");
 $existingItems->execute([$id]); $existingItems = $existingItems->fetchAll();
 
-// Inline migration: add parts_request_id column to lpo if not yet present
-try { $db->exec("ALTER TABLE lpo ADD COLUMN parts_request_id INT NULL"); } catch (\Throwable $_e) {}
-
 $suppliers     = $db->query("SELECT id, name FROM suppliers WHERE status='active' ORDER BY name")->fetchAll();
-$partsRequests = $db->query("SELECT id, request_number, client_name, car_make, car_model, car_registration FROM parts_requests ORDER BY id DESC LIMIT 200")->fetchAll();
 $inventory     = $db->query("SELECT id, part_number, part_name, unit, unit_price FROM inventory ORDER BY part_name")->fetchAll();
 
 $errors = [];
@@ -32,7 +39,7 @@ $d = $lpo;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $d['supplier_id']        = (int)($_POST['supplier_id'] ?? 0);
-    $d['parts_request_id']   = $_POST['parts_request_id'] ? (int)$_POST['parts_request_id'] : null;
+    $d['parts_request_id']   = $lpo['parts_request_id'] ?: null;
     $d['date']               = $_POST['date'] ?? date('Y-m-d');
     $d['expected_delivery']  = $_POST['expected_delivery'] ?: null;
     $d['tax_rate']           = (float)($_POST['tax_rate'] ?? 16);
@@ -222,15 +229,35 @@ include __DIR__ . '/../../includes/header.php';
                     </div>
                     <div class="col-12">
                         <label class="form-label">Linked Quote Request</label>
-                        <select name="parts_request_id" class="form-select select2">
-                            <option value="">None</option>
-                            <?php foreach ($partsRequests as $pr): ?>
-                            <option value="<?= (int)$pr['id'] ?>" <?= ($d['parts_request_id'] ?? '') == $pr['id'] ? 'selected' : '' ?>>
-                                <?= e($pr['request_number']) ?>
-                                <?= $pr['client_name'] ? ' — '.e($pr['client_name']) : '' ?>
-                            </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <input type="hidden" name="parts_request_id" value="<?= (int)($lpo['parts_request_id'] ?? 0) ?>">
+                        <?php
+                        $edClient = $lpo['linked_quote_client'] ?: ($lpo['linked_qr_client'] ?? '');
+                        ?>
+                        <div class="form-control d-flex align-items-center gap-2 flex-wrap"
+                             style="background:var(--surface-alt,#f8fafc);cursor:default;min-height:38px"
+                             aria-readonly="true">
+                            <?php if (!empty($lpo['linked_quote_number']) || !empty($lpo['linked_qr_number'])): ?>
+                                <?php if (!empty($lpo['linked_quote_number'])): ?>
+                                <span class="fw-semibold text-primary">
+                                    <i class="fa fa-file-invoice me-1"></i><?= e($lpo['linked_quote_number']) ?>
+                                </span>
+                                <?php endif; ?>
+                                <?php if (!empty($lpo['linked_quote_number']) && !empty($lpo['linked_qr_number'])): ?>
+                                <span class="text-muted">·</span>
+                                <?php endif; ?>
+                                <?php if (!empty($lpo['linked_qr_number'])): ?>
+                                <span class="fw-semibold" style="color:#d97706">
+                                    <i class="fa fa-bolt me-1"></i><?= e($lpo['linked_qr_number']) ?>
+                                </span>
+                                <?php endif; ?>
+                                <?php if ($edClient): ?>
+                                <span class="text-muted small text-truncate">— <?= e($edClient) ?></span>
+                                <?php endif; ?>
+                                <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from the workflow process"></i>
+                            <?php else: ?>
+                                <span class="text-muted">Direct order (no linked quotation)</span>
+                            <?php endif; ?>
+                        </div>
                     </div>
                     <div class="col-6">
                         <label class="form-label">LPO Date</label>

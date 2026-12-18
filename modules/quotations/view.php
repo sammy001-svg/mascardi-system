@@ -6,6 +6,7 @@ canAccess('quotations') || die('Access denied.');
 require_once __DIR__ . '/../../includes/mailer.php';
 $id=(int)($_GET['id']??0); if(!$id) redirect(BASE_URL.'/modules/quotations/index.php');
 $db=getDB();
+dbEnsureColumn($db, 'quotations', 'parts_request_id', 'INT NULL AFTER job_id');
 $stmt=$db->prepare("SELECT q.*,c.chassis_number,c.make,c.model,c.year,c.color,c.registration_number FROM quotations q JOIN cars c ON c.id=q.car_id WHERE q.id=?");
 $stmt->execute([$id]); $q=$stmt->fetch();
 if(!$q){setFlash('error','Not found.');redirect(BASE_URL.'/modules/quotations/index.php');}
@@ -87,10 +88,11 @@ include __DIR__ . '/../../includes/header.php';
 <?php /* The workshop's nine-step rail: where this record is, and one
          click to the step that comes next. */
 wfRail(wfStepOf('quotations'), wfContext([
-    'quotation_id' => $id,
-    'job_id'       => (int)($q['job_id'] ?? 0),
-    'car_id'       => (int)($q['car_id'] ?? 0),
-    'client_id'    => (int)($q['client_id'] ?? 0),
+    'quotation_id'     => $id,
+    'parts_request_id' => (int)($q['parts_request_id'] ?? 0),
+    'job_id'           => (int)($q['job_id'] ?? 0),
+    'car_id'           => (int)($q['car_id'] ?? 0),
+    'client_id'        => (int)($q['client_id'] ?? 0),
 ])); ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">Quotation: <strong><?= e($q['quotation_number']) ?></strong> <?= statusBadge($q['status']) ?></h5>
