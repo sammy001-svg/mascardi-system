@@ -7,8 +7,69 @@ canWrite('invoices')  || die('Permission denied.');
 
 $db = getDB();
 
-// Pre-fill from job card
-$preJobId = (int)($_GET['job_id'] ?? 0);
+/* ── Arriving from a quotation ─────────────────────────────────────────────
+   Step 8 bills what step 6 quoted. "Next: Invoice" has always carried the
+   quotation's id here, and this page never read it: the invoice opened with
+   one blank service line and no customer, and the quotation had to be typed in
+   again by hand against the screen it was copied from.
+
+   Now every quoted line comes across at the quoted price. A quotation's line
+   discounts are percentages and an invoice has one discount in shillings, so
+   the line discounts are added into that one figure: the subtotal, the VAT and
+   the total come out exactly as quoted. The quotation is recorded on the
+   invoice, and a quotation already billed says so before it is billed twice. */
+$preQuoteId     = (int)($_POST['quotation_id'] ?? $_GET['quotation_id'] ?? 0);
+
+/* Arriving from a job card or an LPO with no quotation named: when the job has
+   exactly one quotation not yet billed, that is the one being billed, so it is
+   used, and the banner says so and offers a blank invoice instead. Two or more
+   open quotations is a choice, which the page offers rather than makes. */
+$autoQuote = false;
+if (!$preQuoteId && $_SERVER['REQUEST_METHOD'] === 'GET' && empty($_GET['blank']) && (int)($_GET['job_id'] ?? 0)) {
+    try {
+        $aq = $db->prepare("SELECT q.id FROM quotations q
+                             WHERE q.job_id = ? AND q.status NOT IN ('rejected', 'cancelled', 'expired')
+                               AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.quotation_id = q.id AND i.status <> 'cancelled')
+                             LIMIT 2");
+        $aq->execute([(int)$_GET['job_id']]);
+        $open = $aq->fetchAll(PDO::FETCH_COLUMN);
+        if (count($open) === 1) { $preQuoteId = (int)$open[0]; $autoQuote = true; }
+    } catch (\Throwable $e) {}
+}
+$preQuote       = null;
+$preQuoteItems  = [];
+$quoteLineDisc  = 0.0;   // the quotation's line discounts, folded into the invoice's discount
+$quoteInvoiced  = [];    // invoices already raised from this quotation
+if ($preQuoteId) {
+    try {
+        $qq = $db->prepare("SELECT * FROM quotations WHERE id = ?");
+        $qq->execute([$preQuoteId]);
+        $preQuote = $qq->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) { $preQuote = null; }
+    if (!$preQuote) {
+        $preQuoteId = 0;
+    } else {
+        $qi = $db->prepare("SELECT item_type, description, quantity, unit_price, discount FROM quotation_items WHERE quotation_id = ? ORDER BY id");
+        $qi->execute([$preQuoteId]);
+        foreach ($qi->fetchAll(PDO::FETCH_ASSOC) as $it) {
+            $qty   = (float)$it['quantity'];
+            $price = (float)$it['unit_price'];
+            $quoteLineDisc += round($qty * $price * ((float)$it['discount'] / 100), 2);
+            $preQuoteItems[] = [
+                'item_type'   => in_array($it['item_type'], ['part', 'labour', 'service'], true) ? $it['item_type'] : 'service',
+                'description' => $it['description'],
+                'quantity'    => $qty,
+                'unit_price'  => $price,
+            ];
+        }
+        $iq = $db->prepare("SELECT id, invoice_number, total, status FROM invoices WHERE quotation_id = ? AND status <> 'cancelled' ORDER BY id");
+        $iq->execute([$preQuoteId]);
+        $quoteInvoiced = $iq->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+// Pre-fill from job card (or from the job the quotation was raised for)
+$preJobId = (int)($_GET['job_id'] ?? 0) ?: (int)($preQuote['job_id'] ?? 0);
 $prefillJob = null;
 if ($preJobId) {
     $pj = $db->prepare("
@@ -21,8 +82,8 @@ if ($preJobId) {
 }
 
 // Auto-add customer_kra_pin column if not present
-try { $db->exec("ALTER TABLE invoices ADD COLUMN customer_kra_pin VARCHAR(20) NULL AFTER customer_email"); } catch (\Throwable $_) {}
-try { $db->exec("ALTER TABLE clients ADD COLUMN kra_pin VARCHAR(20) NULL AFTER id_number"); } catch (\Throwable $_) {}
+dbEnsureColumn($db, 'invoices', 'customer_kra_pin', 'VARCHAR(20) NULL AFTER customer_email');
+dbEnsureColumn($db, 'clients', 'kra_pin', 'VARCHAR(20) NULL AFTER id_number');
 
 $cars    = $db->query("SELECT id, make, model, chassis_number, registration_number FROM cars ORDER BY make, model")->fetchAll();
 $jobs    = $db->query("SELECT id, job_number FROM workshop_jobs WHERE status NOT IN ('cancelled') ORDER BY job_number DESC")->fetchAll();
@@ -32,24 +93,51 @@ $errors = [];
 // Arriving from a vehicle: "raise an invoice for this car, billed to this client".
 // Without these the link from the car page opened an empty form and the person
 // had to find the vehicle again in a list of every car we have ever held.
-$preCarId    = (int)($_GET['car_id'] ?? 0);
+$preCarId    = (int)($_GET['car_id'] ?? 0) ?: (int)($preQuote['car_id'] ?? 0);
 $preClientId = (int)($_GET['client_id'] ?? 0);
+
+/* Who is being billed: the quotation's customer if there is one, otherwise
+   whoever the job, its booking or the vehicle belongs to (see wfResolveParty).
+   The vehicle's own "owner" fields come last: they are empty for almost every
+   client car, which is why an invoice from a job card used to open nameless. */
+$party = wfResolveParty($db, [
+    'client_id'    => $preClientId ?: (int)($preQuote['client_id'] ?? 0),
+    'quotation_id' => $preQuoteId,
+    'job_id'       => $preJobId,
+    'car_id'       => $preCarId ?: (int)($prefillJob['car_id'] ?? 0),
+]);
+$pick = fn(...$vals) => (string)(array_values(array_filter($vals, fn($v) => trim((string)$v) !== ''))[0] ?? '');
 
 $d = [
     'car_id'         => $prefillJob['car_id'] ?? ($preCarId ?: ''),
     'job_id'         => $prefillJob ? $prefillJob['id'] : '',
-    'client_id'         => $preClientId ?: '',
+    'client_id'         => $party['client_id'] ?: '',
     'date'              => date('Y-m-d'),
     'due_date'          => date('Y-m-d', strtotime('+30 days')),
-    'customer_name'     => $prefillJob['owner_name']  ?? '',
-    'customer_phone'    => $prefillJob['owner_phone'] ?? '',
-    'customer_email'    => $prefillJob['owner_email'] ?? '',
-    'customer_kra_pin'  => '',
-    'discount'       => 0,
-    'tax_rate'       => getSetting('vat_rate', '16'),
-    'notes'          => '',
+    'customer_name'     => $pick($preQuote['customer_name'] ?? '', $party['name'], $prefillJob['owner_name'] ?? ''),
+    'customer_phone'    => $pick($preQuote['customer_phone'] ?? '', $party['phone'], $prefillJob['owner_phone'] ?? ''),
+    'customer_email'    => $pick($preQuote['customer_email'] ?? '', $party['email'], $prefillJob['owner_email'] ?? ''),
+    'customer_kra_pin'  => strtoupper($party['kra']),
+    'discount'       => $preQuote ? round((float)$preQuote['discount'] + $quoteLineDisc, 2) : 0,
+    'tax_rate'       => $preQuote ? (float)$preQuote['tax_rate'] : getSetting('vat_rate', '16'),
+    'notes'          => (string)($preQuote['notes'] ?? ''),
 ];
-$lineRows = [['item_type' => 'service', 'description' => '', 'quantity' => 1, 'unit_price' => 0]];
+$lineRows = $preQuoteItems ?: [['item_type' => 'service', 'description' => '', 'quantity' => 1, 'unit_price' => 0]];
+
+/* A job card that has been quoted but not yet billed: offer to bill from the
+   quotation rather than leave the job's lines to be typed again. */
+$jobQuotes = [];
+if ($preJobId && !$preQuoteId && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    try {
+        $jq = $db->prepare("SELECT q.id, q.quotation_number, q.total, q.status,
+                                   (SELECT COUNT(*) FROM invoices i WHERE i.quotation_id = q.id AND i.status <> 'cancelled') AS billed
+                              FROM quotations q
+                             WHERE q.job_id = ? AND q.status NOT IN ('rejected', 'cancelled', 'expired')
+                          ORDER BY q.id DESC");
+        $jq->execute([$preJobId]);
+        $jobQuotes = $jq->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e) { $jobQuotes = []; }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $d['car_id']        = (int)($_POST['car_id'] ?? 0);
@@ -89,12 +177,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $invNum = nextNumber('invoices', 'invoice_number', getSetting('invoice_prefix', 'INV'));
             $db->prepare("
                 INSERT INTO invoices
-                    (invoice_number, car_id, job_id, client_id, date, due_date,
+                    (invoice_number, quotation_id, car_id, job_id, client_id, date, due_date,
                      customer_name, customer_phone, customer_email, customer_kra_pin,
                      subtotal, discount, tax_rate, tax_amount, total, notes)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ")->execute([
-                $invNum, $d['car_id'], $d['job_id'], $d['client_id'],
+                $invNum, $preQuoteId ?: null, $d['car_id'], $d['job_id'], $d['client_id'],
                 $d['date'], $d['due_date'],
                 $d['customer_name'], $d['customer_phone'], $d['customer_email'], $d['customer_kra_pin'],
                 $subtotal, $discountAmt, $d['tax_rate'], $taxAmt, $total,
@@ -112,6 +200,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $price = (float)($itemPrices[$i] ?? 0);
                 $type  = in_array($itemTypes[$i] ?? '', ['part','labour','service']) ? $itemTypes[$i] : 'service';
                 $iStmt->execute([$invId, $type, $desc, $qty, $price, $qty * $price]);
+            }
+
+            // Billed: the quotation has done its job, as it is when converted
+            // from its own page.
+            if ($preQuoteId) {
+                $db->prepare("UPDATE quotations SET status = 'converted' WHERE id = ? AND status IN ('draft', 'sent', 'accepted')")
+                   ->execute([$preQuoteId]);
             }
 
             $db->commit();
@@ -200,10 +295,11 @@ include __DIR__ . '/../../includes/header.php';
 <?php /* The workshop's nine-step rail: where this record is, and one
          click to the step that comes next. */
 wfRail(wfStepOf('invoices'), wfContext([
-    'job_id'    => $preJobId,
-    'car_id'    => $preCarId,
-    'client_id' => $preClientId,
-])); ?>
+    'quotation_id' => $preQuoteId,
+    'job_id'       => $preJobId,
+    'car_id'       => (int)($d['car_id'] ?: 0),
+    'client_id'    => (int)($d['client_id'] ?: 0),
+]), null, [], false); ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
@@ -222,7 +318,60 @@ wfRail(wfStepOf('invoices'), wfContext([
 <div class="alert alert-danger"><ul class="mb-0"><?php foreach ($errors as $err) echo '<li>'.e($err).'</li>'; ?></ul></div>
 <?php endif; ?>
 
+<?php if ($preQuote): ?>
+<div class="d-flex gap-3 align-items-start p-3 mb-3 rounded-3" style="background:#eef2ff;border:1px solid #c7d2fe">
+    <span style="width:32px;height:32px;background:#4f46e5;color:#fff;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">
+        <i class="fa fa-file-invoice" style="font-size:13px"></i>
+    </span>
+    <div class="flex-fill small">
+        <div class="fw-semibold mb-1 d-flex flex-wrap align-items-center gap-2" style="color:#3730a3;font-size:14px">
+            <span>Billing what was quoted on
+            <a href="<?= BASE_URL ?>/modules/quotations/view.php?id=<?= (int)$preQuoteId ?>" class="fw-bold text-decoration-none" style="color:#4f46e5"><?= e($preQuote['quotation_number']) ?></a><?= $autoQuote ? ', this job\'s quotation' : '' ?></span>
+            <?php if ($autoQuote): ?>
+            <a href="?<?= e(http_build_query(array_merge($_GET, ['blank' => 1]))) ?>" class="ms-auto small fw-normal">Start a blank invoice instead</a>
+            <?php endif; ?>
+        </div>
+        <div class="text-muted">
+            <?= count($preQuoteItems) ?> line<?= count($preQuoteItems) === 1 ? '' : 's' ?> at the quoted prices ·
+            quoted total <?= money((float)$preQuote['total']) ?>
+            <?php if ($quoteLineDisc > 0): ?>
+            · the quotation's line discounts (<?= money($quoteLineDisc) ?>) are included in the discount below
+            <?php endif; ?>
+        </div>
+        <?php if ($quoteInvoiced): ?>
+        <div class="mt-2 fw-semibold" style="color:#b42318">
+            <i class="fa fa-triangle-exclamation me-1"></i>
+            Already billed as
+            <?php foreach ($quoteInvoiced as $k => $qi): ?><?= $k ? ', ' : '' ?><a href="<?= BASE_URL ?>/modules/invoices/view.php?id=<?= (int)$qi['id'] ?>" style="color:#b42318"><?= e($qi['invoice_number']) ?></a> (<?= money((float)$qi['total']) ?>)<?php endforeach; ?>.
+            Saving this will bill the client again.
+        </div>
+        <?php endif; ?>
+    </div>
+</div>
+<?php elseif ($jobQuotes): ?>
+<?php $jqOpen = array_values(array_filter($jobQuotes, fn($q) => (int)$q['billed'] === 0)); ?>
+<div class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2 mb-3">
+    <i class="fa fa-file-invoice"></i>
+    <span>This job was quoted on
+        <?php foreach ($jobQuotes as $k => $jq): ?><?= $k ? ', ' : '' ?><strong><?= e($jq['quotation_number']) ?></strong> (<?= money((float)$jq['total']) ?><?= (int)$jq['billed'] ? ', billed' : '' ?>)<?php endforeach; ?>.
+    </span>
+    <?php if ($jqOpen): ?>
+    <a href="?<?= e(http_build_query(['quotation_id' => (int)$jqOpen[0]['id'], 'job_id' => $preJobId])) ?>" class="btn btn-sm btn-primary ms-auto">
+        <i class="fa fa-file-import me-1"></i>Bill from <?= e($jqOpen[0]['quotation_number']) ?>
+    </a>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
+
+<?php if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$preQuote && $party['client_id'] && in_array($party['source'], ['booking', 'vehicle'], true)): ?>
+<div class="alert alert-light border py-2 mb-3 small">
+    <i class="fa fa-user-check me-1 text-success"></i>
+    Billed to <strong><?= e($party['name']) ?></strong>, taken from the <?= $party['source'] === 'booking' ? "job's service booking" : "vehicle's record" ?>. Change the client below if this is not right.
+</div>
+<?php endif; ?>
+
 <form method="POST">
+<input type="hidden" name="quotation_id" value="<?= (int)$preQuoteId ?>">
 <div class="row g-4">
 
     <!-- ── Left: Line Items ──────────────────────────────────── -->

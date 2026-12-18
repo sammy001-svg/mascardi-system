@@ -62,6 +62,9 @@ if (isset($db)) {
         'kpi.php'              => ['fa-bullseye',            'KPI Targets'],
     ];
     foreach ($tabs as $file => [$icon, $label2]):
+        // The Workshop tab forwards into the workshop's own reports, which are
+        // only open to people the workshop is open to.
+        if ($file === 'workshop.php' && !canAccess('jobs')) continue;
         $active = $__reportPage === $file ? 'active' : '';
     ?>
     <li class="nav-item">

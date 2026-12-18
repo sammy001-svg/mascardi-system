@@ -184,9 +184,10 @@ function wfStepUrl(int $n, array $ctx): ?string
     foreach (wfSteps() as $s) if ($s['n'] === $n) { $step = $s; break; }
     if (!$step) return null;
 
-    // Reports is a destination, not something you create.
+    // Reports is a destination, not something you create: the workshop's own
+    // reports, which live in the workshop.
     if ($step['key'] === 'reports') {
-        return canAccess('reports') ? BASE_URL . '/modules/reports/workshop.php' : null;
+        return (canAccess('reports') && canAccess('jobs')) ? BASE_URL . '/modules/workshop/reports.php' : null;
     }
     if (!canWrite($step['key'])) return null;
 
@@ -233,6 +234,81 @@ function wfStepUrl(int $n, array $ctx): ?string
     $dir = $step['key'] === 'clients' ? 'clients' : $step['key'];
     return BASE_URL . '/modules/' . $dir . '/add.php'
          . ($qs ? '?' . http_build_query($qs) : '');
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Carrying the customer forward
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/** A Y-m-d date from a form, or null if it is not one. */
+function wfValidDate(?string $s): ?string
+{
+    $s = trim((string)$s);
+    $d = DateTimeImmutable::createFromFormat('!Y-m-d', $s);
+    return ($d && $d->format('Y-m-d') === $s) ? $s : null;
+}
+
+/**
+ * Who the work is for, worked out from whatever the page was handed.
+ *
+ * A job card, a parts request or a vehicle does not carry the customer's name
+ * and number on itself; the booking does, and the client record does. Pages
+ * further down the chain (quotation, invoice) used to look only at what was in
+ * their own link, so a quotation raised from a job card opened with no client
+ * selected, and an invoice took the customer from the vehicle's "owner" fields,
+ * which are empty for almost every client car. The client then had to be found
+ * again by hand, and a quotation was saved without a phone number on it.
+ *
+ * Checked in order, first answer wins:
+ *   the client named outright → the quotation's client → the booking's client
+ *   → the job's booking → the vehicle's client.
+ * Each is read from the database, so a link cannot put one client's details on
+ * another client's paperwork.
+ *
+ * @param array $ids  any of client_id, quotation_id, booking_id, job_id, car_id
+ * @return array{client_id:int, name:string, phone:string, email:string, kra:string, source:string}
+ */
+function wfResolveParty(PDO $db, array $ids): array
+{
+    $none = ['client_id' => 0, 'name' => '', 'phone' => '', 'email' => '', 'kra' => '', 'source' => ''];
+    $one  = function (string $sql, int $id) use ($db) {
+        if ($id <= 0) return null;
+        try { $st = $db->prepare($sql); $st->execute([$id]); return $st->fetch(PDO::FETCH_ASSOC) ?: null; }
+        catch (\Throwable $e) { return null; }
+    };
+
+    $clientId = (int)($ids['client_id'] ?? 0);
+    $source   = $clientId ? 'client' : '';
+    $booking  = null;
+
+    if (!$clientId && ($q = $one("SELECT client_id FROM quotations WHERE id = ?", (int)($ids['quotation_id'] ?? 0)))) {
+        $clientId = (int)$q['client_id']; $source = 'quotation';
+    }
+    $bookingId = (int)($ids['booking_id'] ?? 0);
+    if (!$bookingId && ($j = $one("SELECT booking_id, car_id FROM workshop_jobs WHERE id = ?", (int)($ids['job_id'] ?? 0)))) {
+        $bookingId = (int)($j['booking_id'] ?? 0);
+        if (empty($ids['car_id'])) $ids['car_id'] = (int)$j['car_id'];
+    }
+    if ($bookingId) {
+        $booking = $one("SELECT client_id, client_name, client_phone, client_email FROM service_bookings WHERE id = ?", $bookingId);
+        if (!$clientId && $booking && $booking['client_id']) { $clientId = (int)$booking['client_id']; $source = 'booking'; }
+    }
+    if (!$clientId && ($c = $one("SELECT COALESCE(NULLIF(client_id, 0), NULLIF(service_client_id, 0)) AS cid FROM cars WHERE id = ?", (int)($ids['car_id'] ?? 0)))) {
+        $clientId = (int)$c['cid']; $source = $clientId ? 'vehicle' : '';
+    }
+
+    // SELECT *: kra_pin arrived by migration and may not exist on every install,
+    // and naming it would turn a missing column into "no client at all".
+    if ($clientId && ($cl = $one("SELECT * FROM clients WHERE id = ?", $clientId))) {
+        return ['client_id' => (int)$cl['id'], 'name' => (string)$cl['name'], 'phone' => (string)($cl['phone'] ?? ''),
+                'email' => (string)($cl['email'] ?? ''), 'kra' => (string)($cl['kra_pin'] ?? ''), 'source' => $source];
+    }
+    // A walk-in booking with no client record still has a name and a number.
+    if ($booking && trim((string)$booking['client_name']) !== '') {
+        return ['client_id' => 0, 'name' => (string)$booking['client_name'], 'phone' => (string)($booking['client_phone'] ?? ''),
+                'email' => (string)($booking['client_email'] ?? ''), 'kra' => '', 'source' => 'booking'];
+    }
+    return $none;
 }
 
 /* ────────────────────────────────────────────────────────────────────────────

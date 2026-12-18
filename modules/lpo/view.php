@@ -57,9 +57,48 @@ if(isset($_GET['status'])){
     redirect('view.php?id='.$id);
 }
 
+/* Where this order sits in the job, and the orders raised alongside it. */
+require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_lpo.php';
+$lpoQuote = null; $lpoJob = null;
+try {
+    if (!empty($lpo['quotation_id'])) {
+        $s = $db->prepare("SELECT id, quotation_number, client_id, car_id FROM quotations WHERE id = ?");
+        $s->execute([(int)$lpo['quotation_id']]); $lpoQuote = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+    if (!empty($lpo['job_id'])) {
+        $s = $db->prepare("SELECT id, job_number, car_id FROM workshop_jobs WHERE id = ?");
+        $s->execute([(int)$lpo['job_id']]); $lpoJob = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+} catch (\Throwable $e) {}
+$siblings = array_values(array_filter(lpoBatch($db, (string)($lpo['batch_ref'] ?? '')), fn($b) => (int)$b['id'] !== $id));
+
 $pageTitle=$lpo['lpo_number'];
 include __DIR__ . '/../../includes/header.php';
+
+/* Step 7 of the workshop's nine. Next is the invoice, which bills the client
+   for what was quoted; the quotation and job travel with it. */
+wfRail(wfStepOf('lpo'), wfContext([
+    'parts_request_id' => (int)($lpo['parts_request_id'] ?? 0),
+    'quotation_id'     => (int)($lpo['quotation_id'] ?? 0),
+    'job_id'           => (int)($lpo['job_id'] ?? 0),
+    'supplier_id'      => (int)$lpo['supplier_id'],
+    'car_id'           => (int)($lpoQuote['car_id'] ?? $lpoJob['car_id'] ?? 0),
+    'client_id'        => (int)($lpoQuote['client_id'] ?? 0),
+]));
 ?>
+<?php if ($siblings): ?>
+<div class="alert alert-light border d-flex flex-wrap align-items-center gap-2 py-2 mb-3" style="font-size:13px">
+    <i class="fa fa-layer-group text-warning"></i>
+    <span>Raised together with</span>
+    <?php foreach ($siblings as $sb): ?>
+    <a href="view.php?id=<?= (int)$sb['id'] ?>" class="badge text-bg-light border text-decoration-none fw-semibold">
+        <?= e($sb['lpo_number']) ?> <span class="fw-normal text-muted">· <?= e($sb['supplier_name']) ?></span>
+    </a>
+    <?php endforeach; ?>
+    <a href="batch.php?ref=<?= e(urlencode((string)$lpo['batch_ref'])) ?>" class="ms-auto small">See all <?= count($siblings) + 1 ?> orders</a>
+</div>
+<?php endif; ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">LPO: <strong><?= e($lpo['lpo_number']) ?></strong> <?= statusBadge($lpo['status']) ?></h5>
     <div class="d-flex gap-2 flex-wrap">
@@ -109,6 +148,14 @@ include __DIR__ . '/../../includes/header.php';
                     </a>
                     <?php else: ?>—<?php endif; ?>
                 </dd>
+                <?php if ($lpoQuote): ?>
+                <dt class="col-5 text-muted">Quotation</dt>
+                <dd class="col-7"><a href="<?= BASE_URL ?>/modules/quotations/view.php?id=<?= (int)$lpoQuote['id'] ?>" class="fw-medium text-decoration-none"><?= e($lpoQuote['quotation_number']) ?></a></dd>
+                <?php endif; ?>
+                <?php if ($lpoJob): ?>
+                <dt class="col-5 text-muted">Job Card</dt>
+                <dd class="col-7"><a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$lpoJob['id'] ?>" class="fw-medium text-decoration-none"><?= e($lpoJob['job_number']) ?></a></dd>
+                <?php endif; ?>
                 <dt class="col-5 text-muted">Approved By</dt><dd class="col-7"><?= e($lpo['approved_by']??'—') ?></dd>
             </dl>
         </div></div>

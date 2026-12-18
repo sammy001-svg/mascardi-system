@@ -174,6 +174,32 @@ if ($fromQrId && $_SERVER['REQUEST_METHOD'] === 'GET') {
         }
     }
 }
+
+/* ── Whose quotation this is ────────────────────────────────────────────────
+   Arriving from a parts request or a job card, the link names the work but
+   not the customer, so the client box opened empty and the phone and e-mail
+   came only from whatever the parts request had copied, which is often
+   nothing. The quotation was then saved with no number to call and no client
+   record behind it, and the invoice raised from it inherited the gap.
+
+   The customer is now worked out from the work itself (the job's booking,
+   then the vehicle; see wfResolveParty) and fills only what is still blank:
+   a name or number the parts request did carry is never overwritten. */
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    if (!$preJobId && !empty($fromQr['job_id'])) $preJobId = (int)$fromQr['job_id'];
+    $quoteParty = wfResolveParty($db, [
+        'client_id'  => (int)($preClientId ?? 0),
+        'booking_id' => $preBookingId,
+        'job_id'     => $preJobId,
+        'car_id'     => $preCarId,
+    ]);
+    if (!$preClientId && $quoteParty['client_id']) $preClientId = $quoteParty['client_id'];
+    foreach (['name', 'phone', 'email'] as $k) {
+        if (trim((string)($fromQrCustomer[$k] ?? '')) === '' && $quoteParty[$k] !== '') {
+            $fromQrCustomer[$k] = $quoteParty[$k];
+        }
+    }
+}
 // shorthand for use inside form rendering
 $usePreFill = !empty($fromQrMatchedLines) && !isset($_POST['item_desc']);
 

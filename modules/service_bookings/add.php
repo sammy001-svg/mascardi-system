@@ -128,6 +128,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($preClientId || $preCarId)) {
                 $d['client_phone'] = $clr['phone'] ?? '';
             }
         } catch (\Throwable $e) {}
+
+        /* A client with exactly one vehicle on file has nothing to choose
+           between, so it is filled in, the same rule the picker below applies
+           when a client is chosen by hand. It used to apply only then, so a
+           booking started from the client's own page opened without the car
+           the client was obviously bringing. Several vehicles, or none, are
+           left for the clerk to choose. */
+        if ($d['client_id'] && !$d['car_id']) {
+            try {
+                $oq = $db->prepare("SELECT id, make, model, registration_number FROM cars
+                                     WHERE client_id = ? AND (status IS NULL OR status NOT IN ('sold'))
+                                     LIMIT 2");
+                $oq->execute([(int)$d['client_id']]);
+                $own = $oq->fetchAll(PDO::FETCH_ASSOC);
+                if (count($own) === 1) {
+                    $d['car_id']           = $own[0]['id'];
+                    $d['car_make']         = $own[0]['make'] ?? '';
+                    $d['car_model']        = $own[0]['model'] ?? '';
+                    $d['car_registration'] = $own[0]['registration_number'] ?? '';
+                }
+            } catch (\Throwable $e) {}
+        }
     }
 }
 

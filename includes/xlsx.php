@@ -37,6 +37,31 @@ function xlsxMerge(?string $v, int $across, string $style = ''): array
     return ['t' => 's', 'v' => (string)$v, 's' => $style, 'across' => max(0, $across)];
 }
 
+/**
+ * A date cell, written as a real Excel date so the column sorts and filters
+ * as dates rather than as text ("10 Dec" sorting before "9 Dec"). Give the
+ * style a date 'fmt'. An empty or unreadable date comes back as an empty cell.
+ */
+function xlsxDate(?string $ymd, string $style = ''): array
+{
+    $ymd = substr((string)$ymd, 0, 10);
+    $d   = DateTimeImmutable::createFromFormat('!Y-m-d', $ymd, new DateTimeZone('UTC'));
+    if (!$d || $d->format('Y-m-d') !== $ymd) return xlsxText('', $style);
+    // Excel counts days from 30 December 1899, the day before its day one.
+    $serial = (new DateTimeImmutable('1899-12-30', new DateTimeZone('UTC')))->diff($d)->days;
+    return ['t' => 'n', 'v' => (float)$serial, 's' => $style];
+}
+
+/**
+ * A formula, with the value it comes to when written. The cached value is what
+ * a viewer that does not calculate (a phone preview, a mail attachment pane)
+ * shows, so it must be the right answer and not a placeholder.
+ */
+function xlsxFormula(string $formula, float $cached, string $style = ''): array
+{
+    return ['t' => 'f', 'f' => ltrim($formula, '='), 'v' => $cached, 's' => $style];
+}
+
 /** XML text, with the control characters Excel refuses stripped out. */
 function xlsxEsc(string $s): string
 {
@@ -59,8 +84,12 @@ function xlsxCol(int $i): string
  * map the cells refer to.
  *
  * Each style is ['fill'=>'RRGGBB', 'color'=>'RRGGBB', 'bold'=>bool,
- * 'italic'=>bool, 'align'=>'left|center|right', 'wrap'=>bool, 'fmt'=>'#,##0',
- * 'top'=>'RRGGBB'] and every part is optional.
+ * 'italic'=>bool, 'size'=>10, 'align'=>'left|center|right', 'wrap'=>bool,
+ * 'fmt'=>'#,##0', 'top'=>'RRGGBB', 'border'=>false] and every part is optional.
+ *
+ * Every styled cell gets the thin grid line on its right and bottom unless it
+ * says 'border' => false, which is what a title above a table wants: a
+ * heading drawn in a grid reads as a row of data.
  */
 function xlsxStyles(array $defs): array
 {
@@ -79,8 +108,8 @@ function xlsxStyles(array $defs): array
 
     foreach ($defs as $name => $d) {
         $fontId = 0;
-        if (!empty($d['color']) || !empty($d['bold']) || !empty($d['italic'])) {
-            $f = '<font><sz val="10"/><name val="Calibri"/>'
+        if (!empty($d['color']) || !empty($d['bold']) || !empty($d['italic']) || !empty($d['size'])) {
+            $f = '<font><sz val="' . (float)($d['size'] ?? 10) . '"/><name val="Calibri"/>'
                . (!empty($d['bold'])   ? '<b/>' : '')
                . (!empty($d['italic']) ? '<i/>' : '')
                . '<color rgb="FF' . ($d['color'] ?? '1F2937') . '"/></font>';
@@ -96,7 +125,7 @@ function xlsxStyles(array $defs): array
             if ($fillId === false) { $fills[] = $f; $fillId = count($fills) - 1; }
         }
 
-        $borderId = 1;
+        $borderId = (array_key_exists('border', $d) && !$d['border']) ? 0 : 1;
         if (!empty($d['top'])) {
             $b = '<border><left/><right style="thin"><color rgb="FFE2E8F0"/></right>'
                . '<top style="medium"><color rgb="FF' . $d['top'] . '"/></top>'
@@ -151,7 +180,11 @@ function xlsxStyles(array $defs): array
 }
 
 /**
- * Write the workbook and return the path to it.
+ * Write a one-sheet workbook and return the path to it.
+ *
+ * The header is row 1: it is frozen and carries the filter dropdowns. This is
+ * what every list export needs, and what the three exports that came before
+ * xlsxWriteBook() were written against — they get exactly what they always got.
  *
  * @param array $rows    each row a list of cells from xlsxText()/xlsxNumber()
  * @param array $widths  column widths in characters
@@ -161,12 +194,179 @@ function xlsxStyles(array $defs): array
 function xlsxWrite(string $sheetName, array $rows, array $widths, array $defs,
                    bool $autoFilter = true, bool $freezeHeader = true): ?string
 {
+    return xlsxWriteBook([[
+        'name'    => $sheetName,
+        'rows'    => $rows,
+        'widths'  => $widths,
+        'header'  => 1,
+        'freeze'  => $freezeHeader,
+        'filter'  => $autoFilter,
+        'heights' => [1 => 30],
+        'legacy'  => true,
+    ]], $defs);
+}
+
+/**
+ * Write a workbook of one or more sheets and return the path to it.
+ *
+ * A report is not a list. It opens with a title block — who, what, which
+ * period, when it was produced — and only then the table, so the row that
+ * freezes and carries the filters is wherever the table's header lands, not
+ * row 1. Each sheet says where that is.
+ *
+ * Each sheet is an array of:
+ *   name     sheet tab name (Excel allows 31 characters)
+ *   rows     list of rows, each a list of cells
+ *   widths   column widths in characters
+ *   header   1-based row number of the table header; 0 for none
+ *   freeze   freeze the rows above and including the header (default: yes)
+ *   filter   filter dropdowns on the header (default: yes)
+ *   filterTo last row the filter covers — the data, not a totals row beneath
+ *            it, which would otherwise be sorted in among the data
+ *   heights  [row number => height in points]
+ *   footer   text printed at the foot of every page, beside "Page n of m"
+ *   portrait print upright rather than landscape
+ *
+ * $props sets the file's own properties (title, subject, creator), which is
+ * what Explorer and Finder show and what a document system files it under.
+ */
+function xlsxWriteBook(array $sheets, array $defs, array $props = []): ?string
+{
     if (!class_exists('ZipArchive')) {
-        error_log('xlsxWrite: ZipArchive is not available');
+        error_log('xlsxWriteBook: ZipArchive is not available');
         return null;
     }
+    if (!$sheets) return null;
 
     [$stylesXml, $map] = xlsxStyles($defs);
+
+    $sheetXml = [];
+    $names    = [];
+    $defined  = [];
+    foreach (array_values($sheets) as $si => $sh) {
+        // Excel truncates sheet names at 31 and rejects these characters outright.
+        $name = mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]/u', '-', (string)($sh['name'] ?? '')) ?: 'Sheet' . ($si + 1), 0, 31);
+        while (in_array($name, $names, true)) $name = mb_substr($name, 0, 28) . ' ' . ($si + 1);
+        $names[] = $name;
+
+        [$xml, $hdr, $nCols, $lastRow] = xlsxSheetXml($sh, $map);
+        $sheetXml[] = $xml;
+
+        $quoted = "'" . str_replace("'", "''", $name) . "'";
+        if ($hdr > 0 && empty($sh['legacy'])) {
+            // Print the table header again at the top of every printed page.
+            $defined[] = '<definedName name="_xlnm.Print_Titles" localSheetId="' . $si . '">'
+                       . xlsxEsc($quoted) . '!$' . $hdr . ':$' . $hdr . '</definedName>';
+        }
+        if ($hdr > 0 && ($sh['filter'] ?? true) && empty($sh['legacy'])) {
+            $to = max($hdr, (int)($sh['filterTo'] ?? $hdr));
+            $defined[] = '<definedName name="_xlnm._FilterDatabase" localSheetId="' . $si . '" hidden="1">'
+                       . xlsxEsc($quoted) . '!$A$' . $hdr . ':$' . xlsxCol($nCols - 1) . '$' . $to . '</definedName>';
+        }
+    }
+
+    $tmp = tempnam(sys_get_temp_dir(), 'xlsx');
+    if ($tmp === false) return null;
+
+    $zip = new ZipArchive();
+    if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) { @unlink($tmp); return null; }
+
+    $hasProps = !empty($props);
+    $types = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+           . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+           . '<Default Extension="xml" ContentType="application/xml"/>'
+           . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
+    foreach ($sheetXml as $i => $_) {
+        $types .= '<Override PartName="/xl/worksheets/sheet' . ($i + 1) . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+    }
+    $types .= '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+            . ($hasProps ? '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+                         . '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' : '')
+            . '</Types>';
+    $zip->addFromString('[Content_Types].xml', $types);
+
+    $zip->addFromString('_rels/.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      . '<Relationship Id="rId1" Target="xl/workbook.xml"'
+      . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>'
+      . ($hasProps
+          ? '<Relationship Id="rId2" Target="docProps/core.xml"'
+            . ' Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>'
+            . '<Relationship Id="rId3" Target="docProps/app.xml"'
+            . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"/>'
+          : '')
+      . '</Relationships>');
+
+    $sheetsList = '';
+    $wbRels     = '';
+    foreach ($names as $i => $name) {
+        $sheetsList .= '<sheet name="' . xlsxEsc($name) . '" sheetId="' . ($i + 1) . '" r:id="rId' . ($i + 1) . '"/>';
+        $wbRels     .= '<Relationship Id="rId' . ($i + 1) . '" Target="worksheets/sheet' . ($i + 1) . '.xml"'
+                     . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>';
+    }
+    $zip->addFromString('xl/workbook.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+      . ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      . '<sheets>' . $sheetsList . '</sheets>'
+      . ($defined ? '<definedNames>' . implode('', $defined) . '</definedNames>' : '')
+      . '</workbook>');
+
+    $zip->addFromString('xl/_rels/workbook.xml.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      . $wbRels
+      . '<Relationship Id="rId' . (count($names) + 1) . '" Target="styles.xml"'
+      . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>'
+      . '</Relationships>');
+
+    $zip->addFromString('xl/styles.xml', $stylesXml);
+    foreach ($sheetXml as $i => $xml) {
+        $zip->addFromString('xl/worksheets/sheet' . ($i + 1) . '.xml', $xml);
+    }
+
+    if ($hasProps) {
+        $now = gmdate('Y-m-d\TH:i:s\Z');
+        $zip->addFromString('docProps/core.xml',
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          . '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"'
+          . ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/"'
+          . ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+          . '<dc:title>' . xlsxEsc((string)($props['title'] ?? '')) . '</dc:title>'
+          . '<dc:subject>' . xlsxEsc((string)($props['subject'] ?? '')) . '</dc:subject>'
+          . '<dc:creator>' . xlsxEsc((string)($props['creator'] ?? '')) . '</dc:creator>'
+          . '<cp:lastModifiedBy>' . xlsxEsc((string)($props['creator'] ?? '')) . '</cp:lastModifiedBy>'
+          . '<dcterms:created xsi:type="dcterms:W3CDTF">' . $now . '</dcterms:created>'
+          . '<dcterms:modified xsi:type="dcterms:W3CDTF">' . $now . '</dcterms:modified>'
+          . '</cp:coreProperties>');
+        $zip->addFromString('docProps/app.xml',
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          . '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
+          . '<Application>' . xlsxEsc((string)($props['company'] ?? 'Microsoft Excel')) . '</Application>'
+          . '<Company>' . xlsxEsc((string)($props['company'] ?? '')) . '</Company>'
+          . '</Properties>');
+    }
+
+    if (!$zip->close()) { @unlink($tmp); return null; }
+    return $tmp;
+}
+
+/**
+ * One worksheet's XML.
+ *
+ * @return array{0:string, 1:int, 2:int, 3:int}  xml, header row, columns, last row
+ */
+function xlsxSheetXml(array $sh, array $map): array
+{
+    $rows    = $sh['rows']   ?? [];
+    $widths  = $sh['widths'] ?? [];
+    $hdr     = (int)($sh['header'] ?? 0);
+    $heights = $sh['heights'] ?? [];
+    $legacy  = !empty($sh['legacy']);
+    $freeze  = $hdr > 0 && ($sh['freeze'] ?? true);
+    $filter  = $hdr > 0 && ($sh['filter'] ?? true);
 
     $cols = '';
     foreach ($widths as $i => $w) {
@@ -178,13 +378,19 @@ function xlsxWrite(string $sheetName, array $rows, array $widths, array $defs,
     $merges = [];
     foreach ($rows as $rIdx => $cells) {
         $r = $rIdx + 1;
-        $body .= '<row r="' . $r . '"' . ($rIdx === 0 ? ' ht="30" customHeight="1"' : '') . '>';
+        $ht = $heights[$r] ?? null;
+        $body .= '<row r="' . $r . '"' . ($ht ? ' ht="' . (float)$ht . '" customHeight="1"' : '') . '>';
         $c = 0;
         foreach ($cells as $cell) {
             $ref = xlsxCol($c) . $r;
             $s   = $map[$cell['s'] ?? ''] ?? 0;
-            if (($cell['t'] ?? 's') === 'n') {
+            $t   = $cell['t'] ?? 's';
+            if ($t === 'n') {
                 $body .= '<c r="' . $ref . '" s="' . $s . '"><v>'
+                       . rtrim(rtrim(number_format((float)$cell['v'], 4, '.', ''), '0'), '.')
+                       . '</v></c>';
+            } elseif ($t === 'f') {
+                $body .= '<c r="' . $ref . '" s="' . $s . '"><f>' . xlsxEsc((string)$cell['f']) . '</f><v>'
                        . rtrim(rtrim(number_format((float)$cell['v'], 4, '.', ''), '0'), '.')
                        . '</v></c>';
             } else {
@@ -208,14 +414,34 @@ function xlsxWrite(string $sheetName, array $rows, array $widths, array $defs,
     $nCols = max(1, count($widths));
     $nRows = max(1, count($rows));
     $dim   = 'A1:' . xlsxCol($nCols - 1) . $nRows;
+    $last  = xlsxCol($nCols - 1);
+    $below = 'A' . ($hdr + 1);
+    $filterTo = max($hdr, (int)($sh['filterTo'] ?? $hdr));
 
-    $sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    // Report sheets print fitted to the width of the paper, as many pages
+    // down as they need. sheetPr comes first in the sequence, ahead of
+    // dimension; pageSetup only honours fitToWidth when it is switched on here.
+    $sheetPr = $legacy ? '' : '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
+    $setup   = $legacy
+        ? '<pageSetup orientation="landscape" paperSize="9" fitToWidth="1"/>'
+        : '<pageSetup orientation="' . (!empty($sh['portrait']) ? 'portrait' : 'landscape')
+          . '" paperSize="9" fitToWidth="1" fitToHeight="0"/>';
+    $footer  = '';
+    if (!$legacy && !empty($sh['footer'])) {
+        // & is the header/footer language's escape character, so a literal one
+        // in the text has to be doubled or it swallows the letter after it.
+        $txt    = str_replace('&', '&&', (string)$sh['footer']);
+        $footer = '<headerFooter><oddFooter>' . xlsxEsc('&L&8' . $txt . '&R&8Page &P of &N') . '</oddFooter></headerFooter>';
+    }
+
+    $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        . $sheetPr
         . '<dimension ref="' . $dim . '"/>'
-        . '<sheetViews><sheetView workbookViewId="0">'
-        . ($freezeHeader
-            ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
-              . '<selection pane="bottomLeft" activeCell="A2" sqref="A2"/>'
+        . '<sheetViews><sheetView workbookViewId="0"' . ($legacy ? '' : ' showGridLines="0"') . '>'
+        . ($freeze
+            ? '<pane ySplit="' . $hdr . '" topLeftCell="' . $below . '" activePane="bottomLeft" state="frozen"/>'
+              . '<selection pane="bottomLeft" activeCell="' . $below . '" sqref="' . $below . '"/>'
             : '')
         . '</sheetView></sheetViews>'
         . '<sheetFormatPr defaultRowHeight="15"/>'
@@ -227,7 +453,8 @@ function xlsxWrite(string $sheetName, array $rows, array $widths, array $defs,
         //
         //   … sheetData, sheetCalcPr, sheetProtection, protectedRanges,
         //     scenarios, autoFilter, sortState, dataConsolidate,
-        //     customSheetViews, mergeCells, phoneticPr, …
+        //     customSheetViews, mergeCells, phoneticPr, …,
+        //     pageMargins, pageSetup, headerFooter, …
         //
         // Emitted the other way, Excel validates the part, fails on the
         // sequence and throws the whole worksheet away: "Replaced Part:
@@ -236,63 +463,18 @@ function xlsxWrite(string $sheetName, array $rows, array $widths, array $defs,
         // filter was affected, which is why it went unnoticed — a template or
         // a plain list has no merges.
         //
-        // Well-formedness checks do not catch this. The order is asserted by
-        // the export tests instead.
-        . ($autoFilter ? '<autoFilter ref="A1:' . xlsxCol($nCols - 1) . '1"/>' : '')
+        // Well-formedness checks do not catch this, so the order is checked
+        // against the schema sequence whenever this function changes.
+        . ($filter ? '<autoFilter ref="A' . $hdr . ':' . $last . $filterTo . '"/>' : '')
         . ($merges ? '<mergeCells count="' . count($merges) . '">'
             . implode('', array_map(fn($m) => '<mergeCell ref="' . $m . '"/>', $merges))
             . '</mergeCells>' : '')
-        . '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.3" footer="0.3"/>'
-        . '<pageSetup orientation="landscape" paperSize="9" fitToWidth="1"/>'
+        . '<pageMargins left="0.3" right="0.3" top="0.4" bottom="' . ($legacy ? '0.4' : '0.5') . '" header="0.3" footer="0.3"/>'
+        . $setup
+        . $footer
         . '</worksheet>';
 
-    // Excel truncates sheet names at 31 and rejects these characters outright.
-    $name = mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]/u', '-', $sheetName) ?: 'Sheet1', 0, 31);
-
-    $tmp = tempnam(sys_get_temp_dir(), 'xlsx');
-    if ($tmp === false) return null;
-
-    $zip = new ZipArchive();
-    if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) { @unlink($tmp); return null; }
-
-    $zip->addFromString('[Content_Types].xml',
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-      . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-      . '<Default Extension="xml" ContentType="application/xml"/>'
-      . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-      . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-      . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-      . '</Types>');
-
-    $zip->addFromString('_rels/.rels',
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-      . '<Relationship Id="rId1" Target="xl/workbook.xml"'
-      . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>'
-      . '</Relationships>');
-
-    $zip->addFromString('xl/workbook.xml',
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
-      . ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      . '<sheets><sheet name="' . xlsxEsc($name) . '" sheetId="1" r:id="rId1"/></sheets>'
-      . '</workbook>');
-
-    $zip->addFromString('xl/_rels/workbook.xml.rels',
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-      . '<Relationship Id="rId1" Target="worksheets/sheet1.xml"'
-      . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
-      . '<Relationship Id="rId2" Target="styles.xml"'
-      . ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>'
-      . '</Relationships>');
-
-    $zip->addFromString('xl/styles.xml', $stylesXml);
-    $zip->addFromString('xl/worksheets/sheet1.xml', $sheet);
-
-    if (!$zip->close()) { @unlink($tmp); return null; }
-    return $tmp;
+    return [$xml, $hdr, $nCols, $nRows];
 }
 
 /** Send the workbook and delete the temp file. */

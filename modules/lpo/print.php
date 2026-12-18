@@ -1,20 +1,36 @@
 <?php
+/**
+ * An LPO ready to print or save as PDF; or, with ?batch=, every order raised
+ * together in one go, one supplier per page, so a set can be printed and
+ * signed in one sitting rather than opened and printed one tab at a time.
+ */
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_lpo.php';
 requireLogin();
 canAccess('lpo') || die('Access denied.');
-$id=(int)($_GET['id']??0); if(!$id) redirect(BASE_URL.'/modules/lpo/index.php');
 $db=getDB();
-$stmt=$db->prepare("SELECT l.*,s.name AS supplier_name,s.contact_person,s.phone AS supplier_phone,s.email AS supplier_email,s.address AS supplier_address,s.pin_number AS supplier_pin FROM lpo l JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=?");
-$stmt->execute([$id]); $lpo=$stmt->fetch(); if(!$lpo) die('Not found');
-$items=$db->prepare("SELECT * FROM lpo_items WHERE lpo_id=? ORDER BY id"); $items->execute([$id]); $items=$items->fetchAll();
+$id=(int)($_GET['id']??0);
+$batch=preg_replace('/[^A-Za-z0-9]/','',(string)($_GET['batch']??''));
+$sheets=[];
+if($batch!==''){
+    $sheets=lpoBatch($db,$batch);
+}elseif($id){
+    $stmt=$db->prepare("SELECT l.*,s.name AS supplier_name,s.contact_person,s.phone AS supplier_phone,s.email AS supplier_email,s.address AS supplier_address,s.pin_number AS supplier_pin FROM lpo l JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=?");
+    $stmt->execute([$id]); if($row=$stmt->fetch()) $sheets=[$row];
+}
+if(!$sheets) die('Not found');
+$itemQ=$db->prepare("SELECT * FROM lpo_items WHERE lpo_id=? ORDER BY id");
 $company=['name'=>getSetting('company_name','Mascardi Showroom'),'address'=>getSetting('company_address','Nairobi, Kenya'),'phone'=>getSetting('company_phone',''),'email'=>getSetting('company_email',''),'pin'=>getSetting('company_pin','')];
+$backUrl=$batch!==''?'batch.php?ref='.urlencode($batch):'view.php?id='.(int)$sheets[0]['id'];
+$docTitle=count($sheets)>1?count($sheets).' LPOs: '.implode(', ',array_column($sheets,'lpo_number')):'LPO '.$sheets[0]['lpo_number'];
 ?><!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><title>LPO <?= e($lpo['lpo_number']) ?></title>
+<html lang="en"><head><meta charset="UTF-8"><title><?= e($docTitle) ?></title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css" rel="stylesheet">
-<style>body{background:#f1f5f9;font-size:13px}.print-wrapper{max-width:800px;margin:30px auto;background:#fff;padding:40px;box-shadow:0 2px 8px rgba(0,0,0,.1);border-radius:8px}@media print{body{background:#fff}.no-print{display:none!important}.print-wrapper{box-shadow:none;margin:0;padding:20px}}</style>
+<style>body{background:#f1f5f9;font-size:13px}.print-wrapper{max-width:800px;margin:30px auto;background:#fff;padding:40px;box-shadow:0 2px 8px rgba(0,0,0,.1);border-radius:8px}@media print{body{background:#fff}.no-print{display:none!important}.print-wrapper{box-shadow:none;margin:0;padding:20px}.print-wrapper+.print-wrapper{break-before:page;page-break-before:always}}</style>
 </head><body>
-<div class="no-print text-center py-3"><button onclick="window.print()" class="btn btn-primary"><i class="fa fa-print me-1"></i>Print / Save as PDF</button><a href="view.php?id=<?= $id ?>" class="btn btn-outline-secondary ms-2">Back</a></div>
+<div class="no-print text-center py-3"><button onclick="window.print()" class="btn btn-primary"><i class="fa fa-print me-1"></i>Print / Save as PDF</button><a href="<?= e($backUrl) ?>" class="btn btn-outline-secondary ms-2">Back</a><?php if(count($sheets)>1): ?><div class="small text-muted mt-2"><?= count($sheets) ?> orders, one per page</div><?php endif; ?></div>
+<?php foreach($sheets as $lpo): $itemQ->execute([(int)$lpo['id']]); $items=$itemQ->fetchAll(); ?>
 <div class="print-wrapper">
     <div class="row mb-4">
         <div class="col-6">
@@ -111,6 +127,6 @@ $company=['name'=>getSetting('company_name','Mascardi Showroom'),'address'=>getS
         <?= e($company['name']) ?> &bull; <?= e($company['phone']) ?> &bull; <?= e($company['email']) ?>
     </div>
 </div>
-</div>
+<?php endforeach; ?>
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
 </body></html>

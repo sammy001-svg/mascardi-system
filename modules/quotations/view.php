@@ -43,11 +43,29 @@ if(isset($_GET['status'])){
 // Convert to invoice
 if(isset($_GET['convert'])){
     canWrite('invoices') || die('Permission denied.');
+    /* One quotation, one invoice. A second press of the button (or the back
+       button replaying the link) used to raise a second invoice for the same
+       work; it now opens the one that exists. A deliberate second bill for the
+       same quotation is still possible from the invoice form, which warns. */
+    $already = $db->prepare("SELECT id, invoice_number FROM invoices WHERE quotation_id = ? AND status <> 'cancelled' ORDER BY id LIMIT 1");
+    $already->execute([$id]);
+    if ($prev = $already->fetch(PDO::FETCH_ASSOC)) {
+        setFlash('info', 'This quotation was already billed as ' . $prev['invoice_number'] . '.');
+        redirect(BASE_URL . '/modules/invoices/view.php?id=' . (int)$prev['id']);
+    }
+    /* The client travels with the bill. This insert used to leave client_id
+       out, so every invoice converted from a quotation was billed to nobody in
+       particular: absent from the client's statement and their portal. */
+    $party = wfResolveParty($db, ['client_id' => (int)($q['client_id'] ?? 0), 'job_id' => (int)($q['job_id'] ?? 0), 'car_id' => (int)$q['car_id']]);
+    $pick  = fn($a, $b) => trim((string)$a) !== '' ? $a : $b;
     try{
+        dbEnsureColumn($db, 'invoices', 'customer_kra_pin', 'VARCHAR(20) NULL AFTER customer_email');
         $db->beginTransaction();
         $invNum=nextNumber('invoices','invoice_number',getSetting('invoice_prefix','INV'));
-        $db->prepare("INSERT INTO invoices (invoice_number,quotation_id,car_id,job_id,date,due_date,customer_name,customer_phone,customer_email,subtotal,discount,tax_rate,tax_amount,total,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-           ->execute([$invNum,$id,$q['car_id'],$q['job_id'],date('Y-m-d'),date('Y-m-d',strtotime('+30 days')),$q['customer_name'],$q['customer_phone'],$q['customer_email'],$q['subtotal'],$q['discount'],$q['tax_rate'],$q['tax_amount'],$q['total'],$q['notes']]);
+        $db->prepare("INSERT INTO invoices (invoice_number,quotation_id,client_id,car_id,job_id,date,due_date,customer_name,customer_phone,customer_email,customer_kra_pin,subtotal,discount,tax_rate,tax_amount,total,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+           ->execute([$invNum,$id,$party['client_id'] ?: null,$q['car_id'],$q['job_id'],date('Y-m-d'),date('Y-m-d',strtotime('+30 days')),
+                      $pick($q['customer_name'],$party['name']),$pick($q['customer_phone'],$party['phone']),$pick($q['customer_email'],$party['email']),
+                      strtoupper($party['kra']) ?: null,$q['subtotal'],$q['discount'],$q['tax_rate'],$q['tax_amount'],$q['total'],$q['notes']]);
         $invId=(int)$db->lastInsertId();
         $iStmt=$db->prepare("INSERT INTO invoice_items (invoice_id,item_type,description,quantity,unit_price,total) VALUES (?,?,?,?,?,?)");
         foreach($items as $item) $iStmt->execute([$invId,$item['item_type'],$item['description'],$item['quantity'],$item['unit_price'],$item['total']]);

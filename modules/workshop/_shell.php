@@ -105,8 +105,10 @@ function wkNav(): array
 {
     $b = BASE_URL;
     return [
+        /* Matched on its own file, not the folder: the workshop's reports live
+           in the same folder, and the dashboard must not light up for them. */
         ['key' => '',              'label' => 'Dashboard',       'icon' => 'fa-gauge-high',
-         'url' => $b . '/modules/workshop/index.php',       'match' => '/modules/workshop/'],
+         'url' => $b . '/modules/workshop/index.php',       'match' => '/modules/workshop/index.php'],
 
         ['key' => 'clients',       'label' => 'Clients',          'icon' => 'fa-user-group',
          'url' => $b . '/modules/clients/index.php',        'match' => '/modules/clients/'],
@@ -150,8 +152,10 @@ function wkNav(): array
         ['key' => 'invoices',      'label' => 'Invoices',         'icon' => 'fa-receipt',
          'url' => $b . '/modules/invoices/index.php',       'match' => '/modules/invoices/'],
 
+        /* The workshop's own reports: the four checks and its income, each
+           downloadable. Not the company's report suite, which is the office's. */
         ['key' => 'reports',       'label' => 'Reports',          'icon' => 'fa-chart-column',
-         'url' => $b . '/modules/reports/workshop.php',     'match' => '/modules/reports/'],
+         'url' => $b . '/modules/workshop/reports.php',     'match' => '/modules/workshop/report'],
     ];
 }
 
@@ -195,9 +199,9 @@ function wkSidebar(): void
     <nav class="wk-nav" aria-label="Workshop">
     <?php foreach (wkNav() as $item):
         if ($item['key'] !== '' && !canAccess($item['key'])) continue;
-        $on = str_contains($uri, $item['match']);
-        /* The dashboard owns /modules/workshop/, so nothing else in the menu
-           should light up when a child page of it is open. */
+        $on = str_contains($uri, $item['match'])
+           // The dashboard is also /modules/workshop/ with no file named.
+           || ($item['key'] === '' && preg_match('~/modules/workshop/(\?|$)~', $uri));
     ?>
         <a class="wk-nav-item<?= $on ? ' on' : '' ?>" href="<?= e($item['url']) ?>"<?= $on ? ' aria-current="page"' : '' ?>>
             <i class="fa <?= e($item['icon']) ?>" aria-hidden="true"></i>

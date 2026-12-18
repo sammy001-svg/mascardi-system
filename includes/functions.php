@@ -233,6 +233,35 @@ function statusBadge(string $status): string {
  * wreckage of the old bug all simply do not count, which is what they were
  * always meant to do. Nothing has to be cleaned up first.
  */
+/**
+ * Adds a column if it is missing, and otherwise does nothing.
+ *
+ * Pages have long kept their schema current with a blind ALTER TABLE on every
+ * load, swallowing the "duplicate column" error. That is a failing DDL
+ * statement per page view, and in MySQL any ALTER TABLE, failing or not,
+ * silently commits whatever transaction is open on the connection. Asking
+ * first costs one indexed read, once per request.
+ *
+ * $definition is everything after the column name, e.g. "VARCHAR(20) NULL AFTER x".
+ */
+function dbEnsureColumn(PDO $db, string $table, string $column, string $definition): void {
+    static $seen = [];
+    $key = $table . '.' . $column;
+    if (isset($seen[$key])) return;
+    $seen[$key] = true;
+    try {
+        $st = $db->prepare("SELECT 1 FROM information_schema.COLUMNS
+                             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1");
+        $st->execute([$table, $column]);
+        if ($st->fetchColumn()) return;
+        $t = str_replace('`', '', $table);
+        $c = str_replace('`', '', $column);
+        $db->exec("ALTER TABLE `{$t}` ADD COLUMN `{$c}` {$definition}");
+    } catch (\Throwable $e) {
+        error_log("dbEnsureColumn {$key}: " . $e->getMessage());
+    }
+}
+
 function nextNumber(string $table, string $column, string $prefix): string {
     $db  = getDB();
     $off = strlen($prefix) + 2;

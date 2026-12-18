@@ -775,3 +775,196 @@ body.wk-embed .dataTables_wrapper input, body.wk-embed .dataTables_wrapper selec
 body.wk-embed .btn { border-radius: 11px; }
 body.wk-embed .nav-section { color: inherit; }
 body.wk-embed .badge.bg-purple  { background: var(--wk-c-plum-bg) !important; color: var(--wk-c-plum-fg) !important; }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Workshop reports (modules/workshop/reports.php)
+
+   Five reports under one switcher, a period chooser, and the same figures,
+   breakdowns and register the Excel and PDF downloads carry. Built from the
+   tokens above, so it is the dashboard's surface and ink in either theme.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+.wkr { display: flex; flex-direction: column; gap: 16px; }
+
+/* ── Head: what this is, and the period ──────────────────────────────────── */
+.wkr-head { display: flex; align-items: center; justify-content: space-between;
+            gap: 14px 24px; flex-wrap: wrap; padding: 18px 20px; }
+.wkr-head h1 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 3px; color: var(--wk-ink); }
+.wkr-head p  { margin: 0; font-size: 12.5px; color: var(--wk-ink-2); }
+.wkr-period  { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
+.wkr-period-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+                    letter-spacing: .07em; color: var(--wk-ink-3); margin: 0; }
+.wkr-period .form-select { width: auto; min-width: 150px; }
+.wkr-custom { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wkr-custom[hidden] { display: none; }
+.wkr-custom .form-control { width: auto; }
+.wkr-to { font-size: 12px; color: var(--wk-ink-3); }
+
+/* ── The switcher: one card per report, with its headline for the period ── */
+.wkr-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 10px; }
+.wkr-tab {
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+    padding: 12px 14px; border-radius: var(--wk-r);
+    background: var(--wk-surface); border: 1px solid var(--wk-line);
+    color: var(--wk-ink); text-decoration: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+.wkr-tab:hover { border-color: var(--wk-focus); box-shadow: var(--wk-shadow); color: var(--wk-ink); }
+.wkr-tab:focus-visible { outline: 0; box-shadow: 0 0 0 4px var(--wk-focus); }
+.wkr-tab.on { border-color: var(--wk-blue); box-shadow: 0 0 0 3px var(--wk-blue-soft); }
+.wkr-tab-ico {
+    width: 38px; height: 38px; border-radius: 11px; flex: 0 0 38px;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+    background: var(--wk-blue-soft); color: var(--wk-blue);
+}
+.wkr-tab.on .wkr-tab-ico { background: var(--wk-blue); color: #fff; }
+.wkr-tab-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.wkr-tab-top  { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wkr-tab-top strong { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+.wkr-tab-text em { font-style: normal; font-size: 11.5px; color: var(--wk-ink-2);
+                   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wkr-tab-n {
+    font-size: 10.5px; font-weight: 600; color: var(--wk-ink-2); white-space: nowrap;
+    background: var(--wk-surface-2); border: 1px solid var(--wk-line-soft);
+    border-radius: 999px; padding: 2px 8px; font-variant-numeric: tabular-nums;
+}
+.wkr-tab.on .wkr-tab-n { background: var(--wk-blue-soft); color: var(--wk-c-info-fg); border-color: transparent; }
+
+/* ── The report's own bar: its name, its period, and the downloads ────────── */
+.wkr-bar { display: flex; align-items: center; justify-content: space-between;
+           gap: 14px 20px; flex-wrap: wrap; padding: 16px 20px; }
+.wkr-bar-text { min-width: 0; flex: 1 1 420px; }
+.wkr-bar h2 { font-size: 16.5px; font-weight: 700; margin: 0 0 4px; color: var(--wk-ink);
+              display: flex; align-items: center; gap: 10px; }
+.wkr-bar h2 i { color: var(--wk-blue); font-size: 15px; }
+.wkr-bar p { margin: 0; font-size: 12.5px; color: var(--wk-ink-2); max-width: 820px; }
+.wkr-bar p strong { color: var(--wk-ink); font-weight: 600; }
+.wkr-dl { display: flex; gap: 8px; flex-shrink: 0; }
+.wkr-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 16px; border-radius: 11px; font-size: 13px; font-weight: 600;
+    text-decoration: none; color: #fff; border: 0;
+    transition: filter .15s ease, box-shadow .15s ease;
+}
+.wkr-btn i { font-size: 15px; }
+/* The two colours each format is known by, so the right button is found
+   without reading it. White on both clears 4.5:1 in either theme. */
+.wkr-btn-xlsx { background: #107c41; }
+.wkr-btn-pdf  { background: #b42318; }
+.wkr-btn:hover { color: #fff; filter: brightness(1.1); box-shadow: var(--wk-shadow); }
+.wkr-btn:focus-visible { outline: 0; box-shadow: 0 0 0 4px var(--wk-focus); color: #fff; }
+
+/* ── Headline figures ────────────────────────────────────────────────────── */
+/* All on one row when they fit; six go three-by-two on a laptop rather than
+   five and one left over; and below that, as many as fit. */
+.wkr-kpis { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1500px) { .wkr-kpis[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .wkr-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important; } }
+.wkr-kpi {
+    position: relative; overflow: hidden; min-width: 0;
+    display: flex; flex-direction: column; gap: 3px; padding: 14px 16px 13px 19px;
+}
+/* The tone is a rule down the edge, never the only signal: the label says
+   what the figure is and the note says how to read it. */
+.wkr-kpi::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+                   background: var(--wkr-tone, var(--wk-blue)); }
+.wkr-kpi-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em;
+                 color: var(--wk-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wkr-kpi-value { font-size: clamp(18px, 1.55vw, 22px); font-weight: 700; letter-spacing: -.02em;
+                 color: var(--wk-ink); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wkr-kpi-value small { font-size: 11px; font-weight: 600; color: var(--wk-ink-3); letter-spacing: .02em; margin-right: 5px; }
+.wkr-kpi-note { font-size: 11.5px; color: var(--wk-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Breakdowns, side by side where the screen allows ────────────────────── */
+.wkr-group { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.wkr-cell  { min-width: 0; max-width: 100%; }
+.wkr-cell > .wkr-panel { width: 100%; }
+.wkr-panel .wk-panel-head h2 i { margin-right: 0; }
+.wkr-tw { padding: 4px 8px 10px; overflow-x: auto; }
+.wkr-t th, .wkr-t td { padding: 8px 9px; white-space: nowrap; }
+/* A long heading over a short figure wraps onto two lines rather than
+   widening the column, or the panel, past what the figures need. */
+.wkr-t th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
+.wkr-t th.n { text-align: right; }
+/* A long customer or mechanic name wraps inside its cell rather than widening
+   the panel past the width it was given. */
+.wkr-t td.tx { white-space: normal; }
+.wkr-t tbody tr:last-child td { border-bottom: 0; }
+.wkr-t tfoot td { font-weight: 700; color: var(--wk-ink); background: var(--wk-surface-2);
+                  border-top: 1.5px solid var(--wk-line); border-bottom: 0; }
+.wkr-share { display: inline-block; vertical-align: middle; width: 44px; height: 6px; margin-right: 8px;
+             border-radius: 3px; background: var(--wk-line-soft); overflow: hidden; }
+.wkr-share i { display: block; height: 100%; border-radius: 3px; background: var(--wk-s1); }
+.wkr-empty { text-align: center !important; color: var(--wk-ink-3); font-style: italic;
+             padding: 22px 10px !important; white-space: normal !important; }
+
+/* ── The register ────────────────────────────────────────────────────────── */
+.wkr-reg-body { padding: 12px 16px 14px; }
+.wkr-reg { font-size: 12.5px; }
+.wkr-reg th.n, .wkr-reg td.n { text-align: right; font-variant-numeric: tabular-nums; }
+/* style.css pads every table cell 16px a side (24px at the ends) with
+   !important, which across ten columns is the width of two more. Only a more
+   specific !important can answer it. */
+body.wk-embed table.wkr-reg > thead > tr > th,
+body.wk-embed table.wkr-reg > tbody > tr > td,
+body.wk-embed table.wkr-reg > tfoot > tr > td { padding: 10px 8px !important; }
+body.wk-embed table.wkr-reg > thead > tr > th:first-child,
+body.wk-embed table.wkr-reg > tbody > tr > td:first-child,
+body.wk-embed table.wkr-reg > tfoot > tr > td:first-child { padding-left: 14px !important; }
+body.wk-embed table.wkr-reg > thead > tr > th:last-child,
+body.wk-embed table.wkr-reg > tbody > tr > td:last-child,
+body.wk-embed table.wkr-reg > tfoot > tr > td:last-child { padding-right: 14px !important; }
+/* DataTables keeps 26px clear on every heading for its sort arrows; across ten
+   columns that is a whole column's width. Twenty still clears them. */
+body.wk-embed table.dataTable.wkr-reg > thead > tr > th.sorting,
+body.wk-embed table.dataTable.wkr-reg > thead > tr > th.sorting_asc,
+body.wk-embed table.dataTable.wkr-reg > thead > tr > th.sorting_desc { padding-right: 20px !important; }
+body.wk-embed table.wkr-reg > thead > tr > th { white-space: normal; line-height: 1.3; vertical-align: bottom; }
+.wkr-reg td { white-space: nowrap; vertical-align: middle; }
+/* Names wrap rather than push the register wider than the screen. A name is
+   never broken inside a word, so no column can be squeezed past legibility. */
+.wkr-reg td.tx { white-space: normal; line-height: 1.35; }
+/* What folds under a name: a registration and chassis under the vehicle. */
+.wkr-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--wk-ink-3);
+           font-variant-numeric: tabular-nums; }
+.wkr-reg a { color: var(--wk-blue); font-weight: 600; text-decoration: none; }
+.wkr-reg a:hover { text-decoration: underline; }
+.wkr-reg tfoot td { font-weight: 700; color: var(--wk-ink); background: var(--wk-surface-2);
+                    border-top: 2px solid var(--wk-line); }
+.wkr-reg-foot { margin: 10px 0 0; font-size: 11.5px; color: var(--wk-ink-3); }
+
+/* ── What the figures mean ───────────────────────────────────────────────── */
+.wkr-notes { padding: 2px 4px 0; }
+.wkr-notes h3 { font-size: 12.5px; font-weight: 700; color: var(--wk-ink-2); margin: 0 0 6px;
+                display: flex; align-items: center; gap: 8px; }
+.wkr-notes h3 i { color: var(--wk-ink-3); }
+.wkr-notes ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--wk-ink-2); line-height: 1.65; max-width: 980px; }
+
+/* ── When a report cannot be produced ────────────────────────────────────── */
+.wkr-fail { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; }
+.wkr-fail > i { color: var(--wk-critical); font-size: 18px; margin-top: 2px; }
+.wkr-fail strong { color: var(--wk-ink); }
+.wkr-fail p { margin: 4px 0 0; font-size: 12.5px; color: var(--wk-ink-2); }
+
+@media (max-width: 820px) {
+    .wkr-head, .wkr-bar { padding: 14px; }
+    .wkr-dl { width: 100%; }
+    .wkr-btn { flex: 1; justify-content: center; }
+    .wkr-reg-body { padding: 10px; }
+}
+/* On a phone the five reports are one row to swipe along, not a column of
+   cards the report has to be scrolled past before it starts. */
+@media (max-width: 600px) {
+    .wkr-tabs {
+        display: flex; overflow-x: auto; gap: 8px; margin: 0 -14px; padding: 2px 14px 6px;
+        scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    }
+    .wkr-tabs::-webkit-scrollbar { display: none; }
+    .wkr-tab { flex: 0 0 auto; min-width: 210px; scroll-snap-align: start; }
+    .wkr-period { width: 100%; }
+    .wkr-period .form-select { flex: 1; }
+}
+@media print {
+    .wkr-tabs, .wkr-period, .wkr-dl { display: none !important; }
+    .wkr-cell { flex-basis: 100% !important; }
+}
