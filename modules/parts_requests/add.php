@@ -98,6 +98,7 @@ if ($preJobId) {
         $jq = $db->prepare("
             SELECT j.id, j.job_number, j.car_id, j.quick_assessment_id,
                    c.make, c.model, c.registration_number, c.chassis_number,
+                   c.owner_name, c.owner_phone,
                    cl.id AS client_id, cl.name AS client_name,
                    cl.phone AS client_phone, cl.email AS client_email
               FROM workshop_jobs j
@@ -117,8 +118,8 @@ if ($preJobId) {
         $pre['car_model']        = $preJob['model'] ?? '';
         $pre['car_registration'] = $preJob['registration_number'] ?? '';
         $pre['car_chassis']      = $preJob['chassis_number'] ?? '';
-        $pre['client_name']      = $preJob['client_name'] ?? '';
-        $pre['client_phone']     = $preJob['client_phone'] ?? '';
+        $pre['client_name']      = ($preJob['client_name'] ?: ($preJob['owner_name'] ?? ''));
+        $pre['client_phone']     = ($preJob['client_phone'] ?: ($preJob['owner_phone'] ?? ''));
         $pre['client_email']     = $preJob['client_email'] ?? '';
         if (!$preQaId && $preJob['quick_assessment_id']) {
             $preQaId = (int)$preJob['quick_assessment_id'];
@@ -427,30 +428,30 @@ wfRail(wfStepOf('parts_requests'), wfContext([
                                 have on file.
                             </div>
                         </div>
-<div class="col-md-6">
+                        <div class="col-md-6">
                             <label class="form-label small fw-semibold">Make</label>
                             <input type="text" name="car_make" id="carMake" class="form-control"
                                    placeholder="e.g. Toyota"
-                                   value="<?= e($_POST['car_make'] ?? '') ?>">
+                                   value="<?= e($fieldVal('car_make')) ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Model</label>
                             <input type="text" name="car_model" id="carModel" class="form-control"
                                    placeholder="e.g. Hilux"
-                                   value="<?= e($_POST['car_model'] ?? '') ?>">
+                                   value="<?= e($fieldVal('car_model')) ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Registration No.</label>
                             <input type="text" name="car_registration" id="carReg" class="form-control text-uppercase"
                                    placeholder="KDA 000Q"
-                                   value="<?= e($_POST['car_registration'] ?? '') ?>"
+                                   value="<?= e($fieldVal('car_registration')) ?>"
                                    oninput="this.value=this.value.toUpperCase()">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Chassis Number</label>
                             <input type="text" name="car_chassis" id="carChassis" class="form-control"
                                    placeholder="Auto-filled if linked"
-                                   value="<?= e($_POST['car_chassis'] ?? '') ?>">
+                                   value="<?= e($fieldVal('car_chassis')) ?>">
                         </div>
                     </div>
                 </div>
@@ -481,18 +482,40 @@ wfRail(wfStepOf('parts_requests'), wfContext([
                     </tr>
                 </thead>
                 <tbody id="partsBody">
+                    <?php
+                    $postPartNos   = $_POST['part_number'] ?? [];
+                    $postPartNames = $_POST['part_name']   ?? [];
+                    $postQtys      = $_POST['qty']         ?? [];
+                    $postItemNotes = $_POST['item_notes']  ?? [];
+                    $initialRows   = [];
+                    if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_array($postPartNames) && count($postPartNames) > 0) {
+                        foreach ($postPartNames as $ri => $rName) {
+                            $initialRows[] = [
+                                'part_number' => (string)($postPartNos[$ri]   ?? ''),
+                                'part_name'   => (string)$rName,
+                                'qty'         => (string)($postQtys[$ri]      ?? '1'),
+                                'notes'       => (string)($postItemNotes[$ri] ?? ''),
+                            ];
+                        }
+                    }
+                    if (!$initialRows) {
+                        $initialRows[] = ['part_number' => '', 'part_name' => '', 'qty' => '1', 'notes' => ''];
+                    }
+                    foreach ($initialRows as $rIdx => $rIt):
+                    ?>
                     <tr class="part-row">
-                        <td class="ps-3 text-muted row-num">1</td>
-                        <td><input type="text" name="part_number[]" class="form-control form-control-sm" placeholder="e.g. OIL-001"></td>
-                        <td><input type="text" name="part_name[]" class="form-control form-control-sm" placeholder="Part name / description" required></td>
-                        <td><input type="number" name="qty[]" class="form-control form-control-sm" min="0.01" step="0.01" value="1" required></td>
-                        <td><input type="text" name="item_notes[]" class="form-control form-control-sm" placeholder="Any additional note…"></td>
+                        <td class="ps-3 text-muted row-num"><?= $rIdx + 1 ?></td>
+                        <td><input type="text" name="part_number[]" class="form-control form-control-sm" placeholder="e.g. OIL-001" value="<?= e($rIt['part_number']) ?>"></td>
+                        <td><input type="text" name="part_name[]" class="form-control form-control-sm" placeholder="Part name / description" value="<?= e($rIt['part_name']) ?>" required></td>
+                        <td><input type="number" name="qty[]" class="form-control form-control-sm" min="0.01" step="0.01" value="<?= e($rIt['qty'] !== '' ? $rIt['qty'] : '1') ?>" required></td>
+                        <td><input type="text" name="item_notes[]" class="form-control form-control-sm" placeholder="Any additional note…" value="<?= e($rIt['notes']) ?>"></td>
                         <td class="pe-2">
                             <button type="button" class="btn btn-xs btn-outline-danger remove-row" title="Remove row">
                                 <i class="fa fa-trash"></i>
                             </button>
                         </td>
                     </tr>
+                    <?php endforeach; ?>
                 </tbody>
             </table>
             </div>
@@ -517,46 +540,115 @@ wfRail(wfStepOf('parts_requests'), wfContext([
 
 </form>
 
-<?php include __DIR__ . '/../../includes/footer.php'; ?>
-
+<?php
+$extraJs = <<<'JS'
 <script>
-$(function () {
+(function () {
+    function setField(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.value = val || '';
+    }
+
+    // ── Dynamic rows (bound first, zero external library dependency) ─────
+    var partsBody  = document.getElementById('partsBody');
+    var addPartBtn = document.getElementById('addPartBtn');
+
+    function renumberRows() {
+        if (!partsBody) return;
+        var rows = partsBody.querySelectorAll('.part-row');
+        rows.forEach(function (r, i) {
+            var n = r.querySelector('.row-num');
+            if (n) n.textContent = i + 1;
+            var rm = r.querySelector('.remove-row');
+            if (rm) {
+                rm.disabled = (rows.length <= 1);
+                rm.style.opacity = (rows.length <= 1) ? '0.4' : '';
+            }
+        });
+    }
+
+    function createPartRow() {
+        var tr = document.createElement('tr');
+        tr.className = 'part-row';
+        tr.innerHTML =
+            '<td class="ps-3 text-muted row-num"></td>' +
+            '<td><input type="text" name="part_number[]" class="form-control form-control-sm" placeholder="e.g. OIL-001"></td>' +
+            '<td><input type="text" name="part_name[]" class="form-control form-control-sm" placeholder="Part name / description" required></td>' +
+            '<td><input type="number" name="qty[]" class="form-control form-control-sm" min="0.01" step="0.01" value="1" required></td>' +
+            '<td><input type="text" name="item_notes[]" class="form-control form-control-sm" placeholder="Any additional note\u2026"></td>' +
+            '<td class="pe-2"><button type="button" class="btn btn-xs btn-outline-danger remove-row" title="Remove row"><i class="fa fa-trash"></i></button></td>';
+        return tr;
+    }
+
+    if (partsBody) {
+        partsBody.addEventListener('click', function (e) {
+            var btn = e.target.closest && e.target.closest('.remove-row');
+            if (!btn) return;
+            var rows = partsBody.querySelectorAll('.part-row');
+            var row  = btn.closest('.part-row');
+            if (!row) return;
+            if (rows.length > 1) {
+                row.remove();
+                renumberRows();
+            } else {
+                row.querySelectorAll('input').forEach(function (inp) {
+                    inp.value = inp.type === 'number' ? '1' : '';
+                });
+            }
+        });
+        renumberRows();
+    }
+
+    if (addPartBtn && partsBody) {
+        addPartBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            var newRow = createPartRow();
+            partsBody.appendChild(newRow);
+            renumberRows();
+            var nameInp = newRow.querySelector('input[name="part_name[]"]');
+            if (nameInp) nameInp.focus();
+        });
+    }
 
     // ── Assessment → auto-fill client + vehicle ──────────────────────────
+    var assessSel = document.getElementById('assessmentSelect');
     function applyAssessmentFill() {
-        const opt = $('#assessmentSelect').find(':selected')[0];
-        const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+        if (!assessSel) return;
+        var opt = assessSel.options[assessSel.selectedIndex];
         if (!opt || !opt.value) {
             ['clientName','clientPhone','clientEmail','carMake','carModel','carReg','carChassis']
-                .forEach(id => set(id, ''));
+                .forEach(function (id) { setField(id, ''); });
             return;
         }
-        set('clientName',  opt.dataset.clientName);
-        set('clientPhone', opt.dataset.clientPhone);
-        set('clientEmail', opt.dataset.clientEmail);
-        set('carMake',     opt.dataset.carMake);
-        set('carModel',    opt.dataset.carModel);
-        set('carReg',      (opt.dataset.carReg || '').toUpperCase());
-        set('carChassis',  opt.dataset.chassis);
+        setField('clientName',  opt.dataset.clientName);
+        setField('clientPhone', opt.dataset.clientPhone);
+        setField('clientEmail', opt.dataset.clientEmail);
+        setField('carMake',     opt.dataset.carMake);
+        setField('carModel',    opt.dataset.carModel);
+        setField('carReg',      (opt.dataset.carReg || '').toUpperCase());
+        setField('carChassis',  opt.dataset.chassis);
     }
-    $('#assessmentSelect').on('select2:select select2:clear', applyAssessmentFill);
+    if (assessSel) {
+        assessSel.addEventListener('change', applyAssessmentFill);
+        if (window.jQuery) {
+            window.jQuery(assessSel).on('select2:select select2:clear', applyAssessmentFill);
+        }
+    }
 
     // ── Vehicle from inventory ───────────────────────────────────────────
-    // Picking a real vehicle fills the details from its record and locks the
-    // chassis, because that is the number the whole document is identified by
-    // and a typed one is how the quote and the service booking came to disagree.
     var fleetSel = document.getElementById('fleetCar');
     function applyFleet() {
+        if (!fleetSel) return;
         var chassis = document.getElementById('carChassis');
         var opt = fleetSel.options[fleetSel.selectedIndex];
         if (!opt || !opt.value) {
             if (chassis) { chassis.readOnly = false; chassis.title = ''; }
             return;
         }
-        set('carMake',    opt.dataset.make);
-        set('carModel',   opt.dataset.model);
-        set('carReg',     (opt.dataset.reg || '').toUpperCase());
-        set('carChassis', opt.dataset.chassis);
+        setField('carMake',    opt.dataset.make);
+        setField('carModel',   opt.dataset.model);
+        setField('carReg',     (opt.dataset.reg || '').toUpperCase());
+        setField('carChassis', opt.dataset.chassis);
         if (chassis) {
             chassis.readOnly = true;
             chassis.title = 'Taken from the vehicle record. Clear the vehicle above to type one.';
@@ -564,38 +656,10 @@ $(function () {
     }
     if (fleetSel) {
         fleetSel.addEventListener('change', applyFleet);
-        applyFleet();   // a re-rendered form after a validation error
+        applyFleet();
     }
-
-    // ── Dynamic rows ─────────────────────────────────────────────────────
-    function renumberRows() {
-        document.querySelectorAll('#partsBody .part-row').forEach((r, i) => {
-            const n = r.querySelector('.row-num');
-            if (n) n.textContent = i + 1;
-        });
-    }
-
-    function initRow(row) {
-        row.querySelector('.remove-row').addEventListener('click', function () {
-            if (document.querySelectorAll('.part-row').length > 1) {
-                row.remove();
-                renumberRows();
-            }
-        });
-    }
-
-    document.querySelectorAll('.part-row').forEach(initRow);
-
-    document.getElementById('addPartBtn').addEventListener('click', function () {
-        const template = document.querySelector('.part-row');
-        const clone    = template.cloneNode(true);
-        clone.querySelectorAll('input').forEach(inp => {
-            inp.value = inp.type === 'number' ? '1' : '';
-        });
-        document.getElementById('partsBody').appendChild(clone);
-        initRow(clone);
-        renumberRows();
-        clone.querySelector('input[name="part_name[]"]').focus();
-    });
-});
+})();
 </script>
+JS;
+include __DIR__ . '/../../includes/footer.php';
+?>

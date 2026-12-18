@@ -331,54 +331,98 @@ include __DIR__ . '/../../includes/header.php';
 
 </form>
 
-<?php include __DIR__ . '/../../includes/footer.php'; ?>
-
+<?php
+$extraJs = <<<'JS'
 <script>
-$(function () {
-
-    // ── Assessment → auto-fill client + vehicle ──────────────────────────
-    $('#assessmentSelect').on('select2:select select2:clear', function () {
-        const opt = $('#assessmentSelect').find(':selected')[0];
-        const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
-        if (!opt || !opt.value) return;
-        set('clientName',  opt.dataset.clientName);
-        set('clientPhone', opt.dataset.clientPhone);
-        set('clientEmail', opt.dataset.clientEmail);
-        set('carMake',     opt.dataset.carMake);
-        set('carModel',    opt.dataset.carModel);
-        set('carReg',      (opt.dataset.carReg || '').toUpperCase());
-        set('carChassis',  opt.dataset.chassis);
-    });
-
-    // ── Dynamic rows ─────────────────────────────────────────────────────
-    function renumberRows() {
-        document.querySelectorAll('#partsBody .part-row').forEach((r, i) => {
-            const n = r.querySelector('.row-num');
-            if (n) n.textContent = i + 1;
-        });
+(function () {
+    function setField(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.value = val || '';
     }
 
-    function initRow(row) {
-        row.querySelector('.remove-row').addEventListener('click', function () {
-            if (document.querySelectorAll('.part-row').length > 1) {
-                row.remove();
-                renumberRows();
+    // ── Dynamic rows (zero external library dependency) ──────────────────
+    var partsBody  = document.getElementById('partsBody');
+    var addPartBtn = document.getElementById('addPartBtn');
+
+    function renumberRows() {
+        if (!partsBody) return;
+        var rows = partsBody.querySelectorAll('.part-row');
+        rows.forEach(function (r, i) {
+            var n = r.querySelector('.row-num');
+            if (n) n.textContent = i + 1;
+            var rm = r.querySelector('.remove-row');
+            if (rm) {
+                rm.disabled = (rows.length <= 1);
+                rm.style.opacity = (rows.length <= 1) ? '0.4' : '';
             }
         });
     }
 
-    document.querySelectorAll('.part-row').forEach(initRow);
+    function createPartRow() {
+        var tr = document.createElement('tr');
+        tr.className = 'part-row';
+        tr.innerHTML =
+            '<td class="ps-3 text-muted row-num"></td>' +
+            '<td><input type="text" name="part_number[]" class="form-control form-control-sm" placeholder="e.g. OIL-001"></td>' +
+            '<td><input type="text" name="part_name[]" class="form-control form-control-sm" placeholder="Part name / description" required></td>' +
+            '<td><input type="number" name="qty[]" class="form-control form-control-sm" min="0.01" step="0.01" value="1" required></td>' +
+            '<td><input type="text" name="item_notes[]" class="form-control form-control-sm" placeholder="Any additional note\u2026"></td>' +
+            '<td class="pe-2"><button type="button" class="btn btn-xs btn-outline-danger remove-row" title="Remove row"><i class="fa fa-trash"></i></button></td>';
+        return tr;
+    }
 
-    document.getElementById('addPartBtn').addEventListener('click', function () {
-        const template = document.querySelector('.part-row');
-        const clone    = template.cloneNode(true);
-        clone.querySelectorAll('input').forEach(inp => {
-            inp.value = inp.type === 'number' ? '1' : '';
+    if (partsBody) {
+        partsBody.addEventListener('click', function (e) {
+            var btn = e.target.closest && e.target.closest('.remove-row');
+            if (!btn) return;
+            var rows = partsBody.querySelectorAll('.part-row');
+            var row  = btn.closest('.part-row');
+            if (!row) return;
+            if (rows.length > 1) {
+                row.remove();
+                renumberRows();
+            } else {
+                row.querySelectorAll('input').forEach(function (inp) {
+                    inp.value = inp.type === 'number' ? '1' : '';
+                });
+            }
         });
-        document.getElementById('partsBody').appendChild(clone);
-        initRow(clone);
         renumberRows();
-        clone.querySelector('input[name="part_name[]"]').focus();
-    });
-});
+    }
+
+    if (addPartBtn && partsBody) {
+        addPartBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            var newRow = createPartRow();
+            partsBody.appendChild(newRow);
+            renumberRows();
+            var nameInp = newRow.querySelector('input[name="part_name[]"]');
+            if (nameInp) nameInp.focus();
+        });
+    }
+
+    // ── Assessment → auto-fill client + vehicle ──────────────────────────
+    var assessSel = document.getElementById('assessmentSelect');
+    function applyAssessmentFill() {
+        if (!assessSel) return;
+        var opt = assessSel.options[assessSel.selectedIndex];
+        if (!opt || !opt.value) return;
+        setField('clientName',  opt.dataset.clientName);
+        setField('clientPhone', opt.dataset.clientPhone);
+        setField('clientEmail', opt.dataset.clientEmail);
+        setField('carMake',     opt.dataset.carMake);
+        setField('carModel',    opt.dataset.carModel);
+        setField('carReg',      (opt.dataset.carReg || '').toUpperCase());
+        setField('carChassis',  opt.dataset.chassis);
+    }
+    if (assessSel) {
+        assessSel.addEventListener('change', applyAssessmentFill);
+        if (window.jQuery) {
+            window.jQuery(assessSel).on('select2:select select2:clear', applyAssessmentFill);
+        }
+    }
+})();
 </script>
+JS;
+include __DIR__ . '/../../includes/footer.php';
+?>
