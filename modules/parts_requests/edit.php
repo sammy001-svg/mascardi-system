@@ -1,15 +1,21 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_assessment.php';
 requireWrite('parts_requests');
 $db   = getDB();
 $user = authUser();
+prAssessmentEnsure($db);
 
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/parts_requests/index.php');
 
 $stmt = $db->prepare("
-    SELECT pr.*, qa.assessment_number
+    SELECT pr.*,
+           COALESCE(pr.assessment_id, j.assessment_id) AS resolved_assessment_id,
+           qa.assessment_number
     FROM parts_requests pr
+    LEFT JOIN workshop_jobs j ON j.id = pr.job_id
     LEFT JOIN quick_assessments qa ON qa.id = pr.quick_assessment_id
     WHERE pr.id = ?
 ");
@@ -29,45 +35,25 @@ $existingItems = $db->prepare("SELECT * FROM parts_request_items WHERE request_i
 $existingItems->execute([$id]);
 $existingItems = $existingItems->fetchAll();
 
-// Quick Assessments for the selector
-$assessments = [];
-try {
-    $assessments = $db->query("
-        SELECT qa.id, qa.assessment_number, qa.assessment_date,
-               qa.client_name, qa.client_phone,
-               COALESCE(NULLIF(qa.client_email,''), cl.email) AS client_email,
-               qa.car_make, qa.car_model, qa.car_registration,
-               -- A correlated subquery, not a join. Joining on the registration
-               -- multiplied the row: an assessment with a blank plate matched every
-               -- car with a blank plate, so one assessment appeared once per such
-               -- car, and duplicate plates did the same. A scalar subquery can only
-               -- ever return one value, so the list is one row per assessment.
-               COALESCE(
-                   c.chassis_number,
-                   -- Only when the plate identifies ONE car. Two vehicles can carry the
-                   -- same registration in the records, and taking the lower id put a
-                   -- confident but wrong chassis on the quote — one that disagreed with
-                   -- what the service booking showed for the very same vehicle. A blank
-                   -- field somebody fills in is honest; a wrong chassis on paperwork is not.
-                   (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(c2.chassis_number) END
-                      FROM cars c2
-                     WHERE qa.car_id IS NULL
-                       AND NULLIF(TRIM(qa.car_registration), '') IS NOT NULL
-                       AND c2.registration_number = qa.car_registration)
-               ) AS chassis_number
-        FROM quick_assessments qa
-        LEFT JOIN clients cl  ON cl.id  = qa.client_id
-        LEFT JOIN cars c      ON c.id   = qa.car_id
-        ORDER BY qa.id DESC
-        LIMIT 150
-    ")->fetchAll(PDO::FETCH_ASSOC);
-} catch (\Throwable $e) { $assessments = []; }
+$resolvedAssessId = (int)($req['resolved_assessment_id'] ?? 0);
+if (!$resolvedAssessId && empty($req['quick_assessment_id']) && !empty($req['car_id'])) {
+    try {
+        $la = $db->prepare("SELECT id FROM car_assessments WHERE car_id = ? ORDER BY id DESC LIMIT 1");
+        $la->execute([(int)$req['car_id']]);
+        $resolvedAssessId = (int)($la->fetchColumn() ?: 0);
+    } catch (\Throwable $_e) {}
+}
+$linkedAssessment = $resolvedAssessId ? prLoadCarAssessment($db, $resolvedAssessId) : null;
+if (!$linkedAssessment) $resolvedAssessId = 0;
+$linkedQa = (!$linkedAssessment && !empty($req['quick_assessment_id']))
+          ? prLoadQuickAssessment($db, (int)$req['quick_assessment_id']) : null;
 
 $errors = [];
 $d = $req; // working data, overwritten on POST
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $d['quick_assessment_id'] = (int)($_POST['assessment_id'] ?? 0) ?: null;
+    $d['assessment_id']       = $resolvedAssessId ?: null;
+    $d['quick_assessment_id'] = $req['quick_assessment_id'] ?: null;
     $d['client_name']         = trim($_POST['client_name']    ?? '');
     $d['client_phone']        = trim($_POST['client_phone']   ?? '');
     $d['client_email']        = trim($_POST['client_email']   ?? '');
@@ -102,12 +88,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $db->prepare("
                 UPDATE parts_requests SET
-                    quick_assessment_id=?, client_name=?, client_phone=?, client_email=?,
+                    assessment_id=?, quick_assessment_id=?, client_name=?, client_phone=?, client_email=?,
                     car_make=?, car_model=?, car_registration=?, car_chassis=?,
                     notes=?, updated_at=NOW()
                 WHERE id=?
             ")->execute([
-                $d['quick_assessment_id'],
+                $d['assessment_id'], $d['quick_assessment_id'],
                 $d['client_name'] ?: null, $d['client_phone'] ?: null, $d['client_email'] ?: null,
                 $d['car_make'] ?: null, $d['car_model'] ?: null,
                 $d['car_registration'] ?: null, $d['car_chassis'] ?: null,
@@ -158,34 +144,72 @@ include __DIR__ . '/../../includes/header.php';
 
 <form method="POST" id="qrEditForm">
 
-    <!-- ── Quick Assessment ───────────────────────────────────────────────── -->
+    <!-- ── Assessment (auto-filled & locked) ──────────────────────────────── -->
     <div class="card mb-4 border-primary border-opacity-50">
         <div class="card-header fw-semibold bg-primary bg-opacity-10">
-            <i class="fa fa-magnifying-glass-chart me-2 text-primary"></i>Quick Assessment
-            <span class="text-muted fw-normal small ms-1">— select to auto-fill client &amp; vehicle details</span>
+            <i class="fa fa-clipboard-check me-2 text-primary"></i>Assessment
+            <span class="text-muted fw-normal small ms-1">— automatically populated from the workflow</span>
         </div>
         <div class="card-body">
-            <select name="assessment_id" id="assessmentSelect" class="form-select select2">
-                <option value="">— No linked assessment / Walk-in —</option>
-                <?php foreach ($assessments as $qa): ?>
-                <option value="<?= $qa['id'] ?>"
-                        data-client-name="<?= e($qa['client_name']    ?? '') ?>"
-                        data-client-phone="<?= e($qa['client_phone']   ?? '') ?>"
-                        data-client-email="<?= e($qa['client_email']   ?? '') ?>"
-                        data-car-make="<?= e($qa['car_make']       ?? '') ?>"
-                        data-car-model="<?= e($qa['car_model']      ?? '') ?>"
-                        data-car-reg="<?= e($qa['car_registration'] ?? '') ?>"
-                        data-chassis="<?= e($qa['chassis_number']  ?? '') ?>"
-                        <?= ($d['quick_assessment_id'] == $qa['id']) ? 'selected' : '' ?>>
-                    <?= e($qa['assessment_number']) ?>
-                    — <?= e($qa['client_name'] ?: 'No name') ?>
-                    <?php if ($qa['car_make']): ?>
-                     (<?= e(trim($qa['car_make'] . ' ' . $qa['car_model'])) ?><?= $qa['car_registration'] ? ' · ' . e($qa['car_registration']) : '' ?>)
+            <input type="hidden" name="car_assessment_id" value="<?= (int)$resolvedAssessId ?>">
+            <div class="form-control d-flex align-items-center gap-2 flex-wrap"
+                 style="background:var(--surface-alt,#f8fafc);cursor:default;min-height:40px"
+                 aria-readonly="true">
+                <?php if ($linkedAssessment):
+                    $caVeh = trim(($linkedAssessment['make'] ?? '') . ' ' . ($linkedAssessment['model'] ?? ''));
+                    if (!empty($linkedAssessment['registration_number'])) {
+                        $caVeh = trim($caVeh . ' · ' . strtoupper((string)$linkedAssessment['registration_number']));
+                    }
+                    $caIc = (int)($linkedAssessment['issue_count'] ?? 0);
+                ?>
+                    <span class="badge text-white" style="background:<?= e($linkedAssessment['badge_color']) ?>;font-size:11.5px">
+                        <i class="fa <?= e($linkedAssessment['badge_icon']) ?> me-1"></i><?= e($linkedAssessment['badge_short']) ?>
+                    </span>
+                    <a href="<?= BASE_URL ?>/modules/assessments/view.php?id=<?= (int)$linkedAssessment['id'] ?>"
+                       target="_blank" class="fw-semibold text-decoration-none">
+                        <?= e($linkedAssessment['type_label']) ?>
+                    </a>
+                    <?php if (!empty($linkedAssessment['assessment_date'])): ?>
+                    <span class="text-muted small">· <?= fmtDate($linkedAssessment['assessment_date']) ?></span>
                     <?php endif; ?>
-                    — <?= fmtDate($qa['assessment_date']) ?>
-                </option>
-                <?php endforeach; ?>
-            </select>
+                    <?php if (!empty($linkedAssessment['overall_status'])): ?>
+                    <span class="text-muted small">
+                        · Condition: <strong><?= e(ucfirst((string)$linkedAssessment['overall_status'])) ?></strong><?= $caIc > 0 ? ' (' . $caIc . ' issue' . ($caIc === 1 ? '' : 's') . ')' : '' ?>
+                    </span>
+                    <?php endif; ?>
+                    <?php if ($caVeh || !empty($linkedAssessment['resolved_client_name'])): ?>
+                    <span class="text-muted small text-truncate">
+                        — <?= e(implode(' · ', array_filter([$linkedAssessment['resolved_client_name'] ?? '', $caVeh]))) ?>
+                    </span>
+                    <?php endif; ?>
+                    <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from assessment"></i>
+                <?php elseif ($linkedQa):
+                    $qaVeh = trim(($linkedQa['car_make'] ?? '') . ' ' . ($linkedQa['car_model'] ?? ''));
+                    if (!empty($linkedQa['car_registration'])) {
+                        $qaVeh = trim($qaVeh . ' · ' . strtoupper((string)$linkedQa['car_registration']));
+                    }
+                ?>
+                    <span class="badge bg-primary" style="font-size:11.5px">
+                        <i class="fa fa-clipboard-check me-1"></i>ASSESSMENT
+                    </span>
+                    <a href="<?= BASE_URL ?>/modules/quick_assessments/view.php?id=<?= (int)$linkedQa['id'] ?>"
+                       target="_blank" class="fw-semibold text-decoration-none">
+                        <?= e($linkedQa['assessment_number']) ?>
+                    </a>
+                    <?php if (!empty($linkedQa['assessment_date'])): ?>
+                    <span class="text-muted small">· <?= fmtDate($linkedQa['assessment_date']) ?></span>
+                    <?php endif; ?>
+                    <?php if ($qaVeh || !empty($linkedQa['client_name'])): ?>
+                    <span class="text-muted small text-truncate">
+                        — <?= e(implode(' · ', array_filter([$linkedQa['client_name'] ?? '', $qaVeh]))) ?>
+                    </span>
+                    <?php endif; ?>
+                    <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from assessment"></i>
+                <?php else: ?>
+                    <span class="text-muted">Direct / Walk-in (no linked assessment)</span>
+                    <i class="fa fa-lock text-muted small ms-auto" title="Automatically populated"></i>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
 
@@ -399,27 +423,6 @@ $extraJs = <<<'JS'
             var nameInp = newRow.querySelector('input[name="part_name[]"]');
             if (nameInp) nameInp.focus();
         });
-    }
-
-    // ── Assessment → auto-fill client + vehicle ──────────────────────────
-    var assessSel = document.getElementById('assessmentSelect');
-    function applyAssessmentFill() {
-        if (!assessSel) return;
-        var opt = assessSel.options[assessSel.selectedIndex];
-        if (!opt || !opt.value) return;
-        setField('clientName',  opt.dataset.clientName);
-        setField('clientPhone', opt.dataset.clientPhone);
-        setField('clientEmail', opt.dataset.clientEmail);
-        setField('carMake',     opt.dataset.carMake);
-        setField('carModel',    opt.dataset.carModel);
-        setField('carReg',      (opt.dataset.carReg || '').toUpperCase());
-        setField('carChassis',  opt.dataset.chassis);
-    }
-    if (assessSel) {
-        assessSel.addEventListener('change', applyAssessmentFill);
-        if (window.jQuery) {
-            window.jQuery(assessSel).on('select2:select select2:clear', applyAssessmentFill);
-        }
     }
 })();
 </script>

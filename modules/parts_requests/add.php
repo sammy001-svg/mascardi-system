@@ -1,10 +1,12 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_assessment.php';
 requireWrite('parts_requests');
 $pageTitle = 'New Quote Request';
 $db   = getDB();
 $user = authUser();
+prAssessmentEnsure($db);
 
 // ── Inline migration (runs once, safe to repeat) ──────────────────────────
 foreach ([
@@ -33,11 +35,48 @@ foreach ([
 // work on a vehicle that has already been handed over.
 try {
     $fleet = $db->query(
-        "SELECT id, make, model, year, registration_number, chassis_number, car_type
-           FROM cars
-       ORDER BY make, model"
+        "SELECT c.id, c.make, c.model, c.year, c.registration_number, c.chassis_number, c.car_type,
+                COALESCE(cl.name, scl.name, c.owner_name)  AS owner_display_name,
+                COALESCE(cl.phone, scl.phone, c.owner_phone) AS owner_display_phone,
+                COALESCE(cl.email, scl.email, c.owner_email) AS owner_display_email
+           FROM cars c
+      LEFT JOIN clients cl  ON cl.id  = c.client_id
+      LEFT JOIN clients scl ON scl.id = c.service_client_id
+       ORDER BY c.make, c.model"
     )->fetchAll(PDO::FETCH_ASSOC);
 } catch (\Throwable $e) { $fleet = []; }
+
+$latestAssessByCar = [];
+try {
+    $laRows = $db->query("
+        SELECT ca.id, ca.car_id, ca.assessment_type, ca.assessment_date, ca.overall_status,
+               (SELECT COUNT(*) FROM assessment_items ai
+                 WHERE ai.assessment_id = ca.id AND ai.`condition` <> 'good') AS issue_count
+          FROM car_assessments ca
+          JOIN (
+              SELECT car_id, MAX(id) AS max_id
+                FROM car_assessments
+            GROUP BY car_id
+          ) latest ON latest.max_id = ca.id
+    ")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($laRows as $lar) {
+        [$bShort, $bColor] = prAssessmentBadge($lar['assessment_type'] ?? '');
+        $ic = (int)($lar['issue_count'] ?? 0);
+        $cond = !empty($lar['overall_status'])
+              ? ucfirst((string)$lar['overall_status']) . ($ic > 0 ? " ({$ic} issue" . ($ic === 1 ? '' : 's') . ')' : '')
+              : '';
+        $latestAssessByCar[(int)$lar['car_id']] = [
+            'id'    => (int)$lar['id'],
+            'short' => $bShort,
+            'color' => $bColor,
+            'label' => implode(' · ', array_filter([
+                prAssessmentTypeLabel($lar['assessment_type'] ?? ''),
+                !empty($lar['assessment_date']) ? fmtDate($lar['assessment_date']) : '',
+                $cond,
+            ])),
+        ];
+    }
+} catch (\Throwable $e) { $latestAssessByCar = []; }
 
 // One-time backfill: link requests raised before car_id existed, but ONLY where
 // the identifier picks out a single vehicle. Chassis first, because it is the
@@ -85,25 +124,29 @@ $errors = [];
    cannot put one client's details on another's paperwork. */
 wfJobAssessmentMigrate($db);
 
-$preJobId   = (int)($_GET['job_id'] ?? 0);
-$preCarId   = (int)($_GET['car_id'] ?? 0);
-$preQaId    = (int)($_GET['quick_assessment_id'] ?? 0);
-$preJob     = null;
-$pre        = ['client_name' => '', 'client_phone' => '', 'client_email' => '',
-               'car_make' => '', 'car_model' => '', 'car_registration' => '',
-               'car_chassis' => '', 'car_id' => '', 'assessment_id' => ''];
+$preJobId    = (int)($_POST['job_id']              ?? $_GET['job_id']              ?? 0);
+$preCarId    = (int)($_POST['car_id']              ?? $_GET['car_id']              ?? 0);
+$preAssessId = (int)($_POST['car_assessment_id']   ?? $_GET['assessment_id']       ?? 0);
+$preQaId     = (int)($_POST['quick_assessment_id'] ?? $_GET['quick_assessment_id'] ?? 0);
+$preJob      = null;
+$pre         = ['client_name' => '', 'client_phone' => '', 'client_email' => '',
+                'car_make' => '', 'car_model' => '', 'car_registration' => '',
+                'car_chassis' => '', 'car_id' => ''];
 
 if ($preJobId) {
     try {
         $jq = $db->prepare("
-            SELECT j.id, j.job_number, j.car_id, j.quick_assessment_id,
+            SELECT j.id, j.job_number, j.car_id, j.booking_id, j.assessment_id, j.quick_assessment_id,
                    c.make, c.model, c.registration_number, c.chassis_number,
-                   c.owner_name, c.owner_phone,
-                   cl.id AS client_id, cl.name AS client_name,
-                   cl.phone AS client_phone, cl.email AS client_email
+                   c.owner_name, c.owner_phone, c.owner_email,
+                   COALESCE(cl.name, scl.name, sb.client_name)   AS client_name,
+                   COALESCE(cl.phone, scl.phone, sb.client_phone) AS client_phone,
+                   COALESCE(cl.email, scl.email, sb.client_email) AS client_email
               FROM workshop_jobs j
-         LEFT JOIN cars    c  ON c.id  = j.car_id
-         LEFT JOIN clients cl ON cl.id = c.client_id
+         LEFT JOIN cars             c   ON c.id   = j.car_id
+         LEFT JOIN clients          cl  ON cl.id  = c.client_id
+         LEFT JOIN clients          scl ON scl.id = c.service_client_id
+         LEFT JOIN service_bookings sb  ON sb.id  = j.booking_id
              WHERE j.id = ?
         ");
         $jq->execute([$preJobId]);
@@ -113,18 +156,63 @@ if ($preJobId) {
     if (!$preJob) {
         $preJobId = 0;   // a job that is not there carries nothing
     } else {
+        if (!$preCarId && !empty($preJob['car_id'])) $preCarId = (int)$preJob['car_id'];
         $pre['car_id']           = $preJob['car_id'] ?: '';
         $pre['car_make']         = $preJob['make'] ?? '';
         $pre['car_model']        = $preJob['model'] ?? '';
         $pre['car_registration'] = $preJob['registration_number'] ?? '';
         $pre['car_chassis']      = $preJob['chassis_number'] ?? '';
-        $pre['client_name']      = ($preJob['client_name'] ?: ($preJob['owner_name'] ?? ''));
+        $pre['client_name']      = ($preJob['client_name']  ?: ($preJob['owner_name']  ?? ''));
         $pre['client_phone']     = ($preJob['client_phone'] ?: ($preJob['owner_phone'] ?? ''));
-        $pre['client_email']     = $preJob['client_email'] ?? '';
-        if (!$preQaId && $preJob['quick_assessment_id']) {
+        $pre['client_email']     = ($preJob['client_email'] ?: ($preJob['owner_email'] ?? ''));
+        if (!$preAssessId && !empty($preJob['assessment_id'])) {
+            $preAssessId = (int)$preJob['assessment_id'];
+        }
+        if (!$preAssessId && !empty($preJob['booking_id'])) {
+            try {
+                $ba = $db->prepare("SELECT id FROM car_assessments WHERE booking_id = ? ORDER BY id DESC LIMIT 1");
+                $ba->execute([(int)$preJob['booking_id']]);
+                $preAssessId = (int)($ba->fetchColumn() ?: 0);
+            } catch (\Throwable $_e) {}
+        }
+        if (!$preQaId && !empty($preJob['quick_assessment_id'])) {
             $preQaId = (int)$preJob['quick_assessment_id'];
         }
     }
+}
+
+/* Fallback to the latest assessment on the vehicle when arriving from a job or
+   vehicle whose job row did not carry assessment_id directly. */
+if (!$preAssessId && !$preQaId && $preCarId && isset($latestAssessByCar[$preCarId])) {
+    $preAssessId = (int)$latestAssessByCar[$preCarId]['id'];
+}
+
+$linkedAssessment = $preAssessId ? prLoadCarAssessment($db, $preAssessId) : null;
+if (!$linkedAssessment) $preAssessId = 0;
+if ($linkedAssessment) {
+    if (!$preCarId && !empty($linkedAssessment['car_id'])) $preCarId = (int)$linkedAssessment['car_id'];
+    $pre['car_id']           = $pre['car_id']           ?: ($linkedAssessment['car_id'] ?: '');
+    $pre['car_make']         = $pre['car_make']         ?: ($linkedAssessment['make'] ?? '');
+    $pre['car_model']        = $pre['car_model']        ?: ($linkedAssessment['model'] ?? '');
+    $pre['car_registration'] = $pre['car_registration'] ?: ($linkedAssessment['registration_number'] ?? '');
+    $pre['car_chassis']      = $pre['car_chassis']      ?: ($linkedAssessment['chassis_number'] ?? '');
+    $pre['client_name']      = $pre['client_name']      ?: ($linkedAssessment['resolved_client_name'] ?? '');
+    $pre['client_phone']     = $pre['client_phone']     ?: ($linkedAssessment['resolved_client_phone'] ?? '');
+    $pre['client_email']     = $pre['client_email']     ?: ($linkedAssessment['resolved_client_email'] ?? '');
+}
+
+$linkedQa = (!$linkedAssessment && $preQaId) ? prLoadQuickAssessment($db, $preQaId) : null;
+if (!$linkedQa && !$linkedAssessment) $preQaId = 0;
+if ($linkedQa) {
+    if (!$preCarId && !empty($linkedQa['car_id'])) $preCarId = (int)$linkedQa['car_id'];
+    $pre['car_id']           = $pre['car_id']           ?: ($linkedQa['car_id'] ?: '');
+    $pre['car_make']         = $pre['car_make']         ?: ($linkedQa['car_make'] ?? '');
+    $pre['car_model']        = $pre['car_model']        ?: ($linkedQa['car_model'] ?? '');
+    $pre['car_registration'] = $pre['car_registration'] ?: ($linkedQa['car_registration'] ?? '');
+    $pre['car_chassis']      = $pre['car_chassis']      ?: ($linkedQa['resolved_chassis'] ?? '');
+    $pre['client_name']      = $pre['client_name']      ?: ($linkedQa['client_name'] ?? '');
+    $pre['client_phone']     = $pre['client_phone']     ?: ($linkedQa['client_phone'] ?? '');
+    $pre['client_email']     = $pre['client_email']     ?: ($linkedQa['resolved_client_email'] ?? '');
 }
 
 /* A vehicle may also be named on its own, when the request starts from the
@@ -133,9 +221,12 @@ if (!$pre['car_id'] && $preCarId) {
     try {
         $cq = $db->prepare("
             SELECT c.id, c.make, c.model, c.registration_number, c.chassis_number,
-                   cl.name AS client_name, cl.phone AS client_phone, cl.email AS client_email
+                   COALESCE(cl.name, scl.name, c.owner_name)   AS client_name,
+                   COALESCE(cl.phone, scl.phone, c.owner_phone) AS client_phone,
+                   COALESCE(cl.email, scl.email, c.owner_email) AS client_email
               FROM cars c
-         LEFT JOIN clients cl ON cl.id = c.client_id
+         LEFT JOIN clients cl  ON cl.id  = c.client_id
+         LEFT JOIN clients scl ON scl.id = c.service_client_id
              WHERE c.id = ?
         ");
         $cq->execute([$preCarId]);
@@ -145,13 +236,12 @@ if (!$pre['car_id'] && $preCarId) {
             $pre['car_model']        = $cr['model'] ?? '';
             $pre['car_registration'] = $cr['registration_number'] ?? '';
             $pre['car_chassis']      = $cr['chassis_number'] ?? '';
-            $pre['client_name']      = $pre['client_name'] ?: ($cr['client_name']  ?? '');
+            $pre['client_name']      = $pre['client_name']  ?: ($cr['client_name']  ?? '');
             $pre['client_phone']     = $pre['client_phone'] ?: ($cr['client_phone'] ?? '');
             $pre['client_email']     = $pre['client_email'] ?: ($cr['client_email'] ?? '');
         }
     } catch (\Throwable $e) {}
 }
-if ($preQaId) $pre['assessment_id'] = $preQaId;
 
 /** What a field should show: what was just typed wins over what we prefilled. */
 $fieldVal = function (string $k) use ($pre): string {
@@ -160,42 +250,19 @@ $fieldVal = function (string $k) use ($pre): string {
     return (string)($pre[$k] ?? '');
 };
 
-// Quick Assessments for the selector
-$assessments = [];
-try {
-    $assessments = $db->query("
-        SELECT qa.id, qa.assessment_number, qa.assessment_date,
-               qa.client_name, qa.client_phone,
-               COALESCE(NULLIF(qa.client_email,''), cl.email) AS client_email,
-               qa.car_make, qa.car_model, qa.car_registration,
-               -- A correlated subquery, not a join. Joining on the registration
-               -- multiplied the row: an assessment with a blank plate matched every
-               -- car with a blank plate, so one assessment appeared once per such
-               -- car, and duplicate plates did the same. A scalar subquery can only
-               -- ever return one value, so the list is one row per assessment.
-               COALESCE(
-                   c.chassis_number,
-                   -- Only when the plate identifies ONE car. Two vehicles can carry the
-                   -- same registration in the records, and taking the lower id put a
-                   -- confident but wrong chassis on the quote — one that disagreed with
-                   -- what the service booking showed for the very same vehicle. A blank
-                   -- field somebody fills in is honest; a wrong chassis on paperwork is not.
-                   (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(c2.chassis_number) END
-                      FROM cars c2
-                     WHERE qa.car_id IS NULL
-                       AND NULLIF(TRIM(qa.car_registration), '') IS NOT NULL
-                       AND c2.registration_number = qa.car_registration)
-               ) AS chassis_number
-        FROM quick_assessments qa
-        LEFT JOIN clients cl  ON cl.id  = qa.client_id
-        LEFT JOIN cars c      ON c.id   = qa.car_id
-        ORDER BY qa.id DESC
-        LIMIT 150
-    ")->fetchAll(PDO::FETCH_ASSOC);
-} catch (\Throwable $e) { $assessments = []; }
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $assessmentId = (int)($_POST['assessment_id'] ?? 0) ?: null;
+    $carAssessId  = (int)($_POST['car_assessment_id']   ?? 0) ?: null;
+    $qaId         = (int)($_POST['quick_assessment_id'] ?? 0) ?: null;
+    if ($carAssessId) {
+        $av = $db->prepare("SELECT id FROM car_assessments WHERE id = ?");
+        $av->execute([$carAssessId]);
+        if (!$av->fetchColumn()) $carAssessId = null;
+    }
+    if ($qaId) {
+        $qv = $db->prepare("SELECT id FROM quick_assessments WHERE id = ?");
+        $qv->execute([$qaId]);
+        if (!$qv->fetchColumn()) $qaId = null;
+    }
     // The job this request belongs to, carried through the form as a hidden
     // field so it survives a validation bounce.
     $jobId        = (int)($_POST['job_id'] ?? 0) ?: null;
@@ -254,15 +321,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         $db->beginTransaction();
         try {
+            if (!$carAssessId && !$qaId && $carId && isset($latestAssessByCar[$carId])) {
+                $carAssessId = (int)$latestAssessByCar[$carId]['id'];
+            }
             $reqNum = nextNumber('parts_requests', 'request_number', 'QR');
             $db->prepare("
                 INSERT INTO parts_requests
-                    (request_number, quick_assessment_id, job_id, mechanic_id, requested_by,
+                    (request_number, quick_assessment_id, assessment_id, job_id, mechanic_id, requested_by,
                      client_name, client_phone, client_email,
                      car_make, car_model, car_registration, car_chassis, car_id, notes)
-                VALUES (?,?,?,?,?, ?,?,?, ?,?,?,?,?,?)
+                VALUES (?,?,?,?,?,?, ?,?,?, ?,?,?,?,?,?)
             ")->execute([
-                $reqNum, $assessmentId, $jobId, null, $user['id'],
+                $reqNum, $qaId, $carAssessId, $jobId, null, $user['id'],
                 $clientName ?: null, $clientPhone ?: null, $clientEmail ?: null,
                 $carMake ?: null, $carModel ?: null, $carReg ?: null, $carChassis ?: null, $carId,
                 $notes ?: null,
@@ -297,10 +367,11 @@ include __DIR__ . '/../../includes/header.php';
    whoever is at this desk can see the parts request sits between the job card
    and the quotation, and reach either without going back to a menu. */
 wfRail(wfStepOf('parts_requests'), wfContext([
-    'job_id' => $preJobId,
-    'car_id' => (int)($pre['car_id'] ?: 0),
+    'job_id'              => $preJobId,
+    'car_id'              => (int)($pre['car_id'] ?: 0),
+    'assessment_id'       => $preAssessId,
     'quick_assessment_id' => $preQaId,
-]));
+]), null, [], false);
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -315,51 +386,96 @@ wfRail(wfStepOf('parts_requests'), wfContext([
 <?php endif; ?>
 
 <?php if ($preJob): ?>
-<div class="alert alert-info d-flex align-items-center gap-2 py-2 mb-3">
-    <i class="fa fa-screwdriver-wrench"></i>
-    <span>
-        Raising parts for job card
-        <a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$preJob['id'] ?>" class="fw-semibold"><?= e($preJob['job_number']) ?></a>
-        <?php if ($preJob['make']): ?>
-            — <?= e(trim($preJob['make'] . ' ' . $preJob['model'])) ?><?= $preJob['registration_number'] ? ' · ' . e($preJob['registration_number']) : '' ?>
-        <?php endif; ?>.
-        Client and vehicle below came from that job.
-    </span>
+<div class="card mb-3" style="border-left:4px solid #0284c7">
+    <div class="card-body py-2 px-3 d-flex align-items-center gap-2">
+        <i class="fa fa-screwdriver-wrench text-info"></i>
+        <span>
+            Raising parts for job card
+            <a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$preJob['id'] ?>" class="fw-semibold"><?= e($preJob['job_number']) ?></a>
+            <?php if ($preJob['make']): ?>
+                — <?= e(trim($preJob['make'] . ' ' . $preJob['model'])) ?><?= $preJob['registration_number'] ? ' · ' . e($preJob['registration_number']) : '' ?>
+            <?php endif; ?>.
+            Assessment, client and vehicle details below are populated automatically.
+        </span>
+    </div>
 </div>
 <?php endif; ?>
 
 <form method="POST" id="qrForm">
-<?php /* Keeps the job this request was raised against across a failed submit. */ ?>
-<input type="hidden" name="job_id" value="<?= (int)($_POST['job_id'] ?? $preJobId) ?>">
+<?php /* Keeps the job and assessment this request was raised against across a failed submit. */ ?>
+<input type="hidden" name="job_id" value="<?= (int)$preJobId ?>">
+<input type="hidden" name="car_assessment_id" id="carAssessmentId" value="<?= (int)$preAssessId ?>">
+<input type="hidden" name="quick_assessment_id" id="quickAssessmentId" value="<?= (int)$preQaId ?>">
 
-    <!-- ── Quick Assessment (top, full width) ─────────────────────────────── -->
+    <!-- ── Assessment (top, full width, auto-filled & locked) ─────────────── -->
     <div class="card mb-4 border-primary border-opacity-50">
         <div class="card-header fw-semibold bg-primary bg-opacity-10">
-            <i class="fa fa-magnifying-glass-chart me-2 text-primary"></i>Quick Assessment
-            <span class="text-muted fw-normal small ms-1">— select to auto-fill client &amp; vehicle details</span>
+            <i class="fa fa-clipboard-check me-2 text-primary"></i>Assessment
+            <span class="text-muted fw-normal small ms-1">— automatically populated from the workflow</span>
         </div>
         <div class="card-body">
-            <select name="assessment_id" id="assessmentSelect" class="form-select select2">
-                <option value="">— No linked assessment / Walk-in —</option>
-                <?php foreach ($assessments as $qa): ?>
-                <option value="<?= $qa['id'] ?>"
-                        data-client-name="<?= e($qa['client_name']    ?? '') ?>"
-                        data-client-phone="<?= e($qa['client_phone']   ?? '') ?>"
-                        data-client-email="<?= e($qa['client_email']   ?? '') ?>"
-                        data-car-make="<?= e($qa['car_make']       ?? '') ?>"
-                        data-car-model="<?= e($qa['car_model']      ?? '') ?>"
-                        data-car-reg="<?= e($qa['car_registration'] ?? '') ?>"
-                        data-chassis="<?= e($qa['chassis_number']  ?? '') ?>"
-                        <?= $fieldVal('assessment_id') === (string)$qa['id'] ? 'selected' : '' ?>>
-                    <?= e($qa['assessment_number']) ?>
-                    — <?= e($qa['client_name'] ?: 'No name') ?>
-                    <?php if ($qa['car_make']): ?>
-                     (<?= e(trim($qa['car_make'] . ' ' . $qa['car_model'])) ?><?= $qa['car_registration'] ? ' · ' . e($qa['car_registration']) : '' ?>)
+            <div id="assessmentAutoBox"
+                 class="form-control d-flex align-items-center gap-2 flex-wrap"
+                 style="background:var(--surface-alt,#f8fafc);cursor:default;min-height:40px"
+                 aria-readonly="true"
+                 data-locked="<?= ($linkedAssessment || $linkedQa) ? '1' : '0' ?>">
+                <?php if ($linkedAssessment):
+                    $caVeh = trim(($linkedAssessment['make'] ?? '') . ' ' . ($linkedAssessment['model'] ?? ''));
+                    if (!empty($linkedAssessment['registration_number'])) {
+                        $caVeh = trim($caVeh . ' · ' . strtoupper((string)$linkedAssessment['registration_number']));
+                    }
+                    $caIc = (int)($linkedAssessment['issue_count'] ?? 0);
+                ?>
+                    <span class="badge text-white" style="background:<?= e($linkedAssessment['badge_color']) ?>;font-size:11.5px">
+                        <i class="fa <?= e($linkedAssessment['badge_icon']) ?> me-1"></i><?= e($linkedAssessment['badge_short']) ?>
+                    </span>
+                    <a href="<?= BASE_URL ?>/modules/assessments/view.php?id=<?= (int)$linkedAssessment['id'] ?>"
+                       target="_blank" class="fw-semibold text-decoration-none">
+                        <?= e($linkedAssessment['type_label']) ?>
+                    </a>
+                    <?php if (!empty($linkedAssessment['assessment_date'])): ?>
+                    <span class="text-muted small">· <?= fmtDate($linkedAssessment['assessment_date']) ?></span>
                     <?php endif; ?>
-                    — <?= fmtDate($qa['assessment_date']) ?>
-                </option>
-                <?php endforeach; ?>
-            </select>
+                    <?php if (!empty($linkedAssessment['overall_status'])): ?>
+                    <span class="text-muted small">
+                        · Condition: <strong><?= e(ucfirst((string)$linkedAssessment['overall_status'])) ?></strong><?= $caIc > 0 ? ' (' . $caIc . ' issue' . ($caIc === 1 ? '' : 's') . ')' : '' ?>
+                    </span>
+                    <?php endif; ?>
+                    <?php if ($caVeh || !empty($linkedAssessment['resolved_client_name'])): ?>
+                    <span class="text-muted small text-truncate">
+                        — <?= e(implode(' · ', array_filter([$linkedAssessment['resolved_client_name'] ?? '', $caVeh]))) ?>
+                    </span>
+                    <?php endif; ?>
+                    <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from assessment"></i>
+                <?php elseif ($linkedQa):
+                    $qaVeh = trim(($linkedQa['car_make'] ?? '') . ' ' . ($linkedQa['car_model'] ?? ''));
+                    if (!empty($linkedQa['car_registration'])) {
+                        $qaVeh = trim($qaVeh . ' · ' . strtoupper((string)$linkedQa['car_registration']));
+                    }
+                ?>
+                    <span class="badge bg-primary" style="font-size:11.5px">
+                        <i class="fa fa-clipboard-check me-1"></i>ASSESSMENT
+                    </span>
+                    <a href="<?= BASE_URL ?>/modules/quick_assessments/view.php?id=<?= (int)$linkedQa['id'] ?>"
+                       target="_blank" class="fw-semibold text-decoration-none">
+                        <?= e($linkedQa['assessment_number']) ?>
+                    </a>
+                    <?php if (!empty($linkedQa['assessment_date'])): ?>
+                    <span class="text-muted small">· <?= fmtDate($linkedQa['assessment_date']) ?></span>
+                    <?php endif; ?>
+                    <?php if ($qaVeh || !empty($linkedQa['client_name'])): ?>
+                    <span class="text-muted small text-truncate">
+                        — <?= e(implode(' · ', array_filter([$linkedQa['client_name'] ?? '', $qaVeh]))) ?>
+                    </span>
+                    <?php endif; ?>
+                    <i class="fa fa-lock text-muted small ms-auto" title="Automatically filled from assessment"></i>
+                <?php else: ?>
+                    <span id="assessmentAutoDynamic" class="text-muted">
+                        <?= $preJob ? 'No assessment recorded on this job yet — vehicle and client details populated from the job card.' : 'Auto-populates when opened from an assessment / job card (or when a vehicle is selected below).' ?>
+                    </span>
+                    <i class="fa fa-lock text-muted small ms-auto" title="Automatically populated"></i>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
 
@@ -409,12 +525,21 @@ wfRail(wfStepOf('parts_requests'), wfContext([
                             </label>
                             <select name="car_id" id="fleetCar" class="form-select">
                                 <option value="">— not one of ours / type it below —</option>
-                                <?php foreach ($fleet as $fc): ?>
+                                <?php foreach ($fleet as $fc):
+                                    $fcAssess = $latestAssessByCar[(int)$fc['id']] ?? null;
+                                ?>
                                     <option value="<?= (int)$fc['id'] ?>"
                                             data-make="<?= e($fc['make']) ?>"
                                             data-model="<?= e($fc['model']) ?>"
                                             data-reg="<?= e($fc['registration_number'] ?? '') ?>"
                                             data-chassis="<?= e($fc['chassis_number'] ?? '') ?>"
+                                            data-client-name="<?= e($fc['owner_display_name'] ?? '') ?>"
+                                            data-client-phone="<?= e($fc['owner_display_phone'] ?? '') ?>"
+                                            data-client-email="<?= e($fc['owner_display_email'] ?? '') ?>"
+                                            data-assess-id="<?= $fcAssess ? (int)$fcAssess['id'] : '' ?>"
+                                            data-assess-short="<?= e($fcAssess['short'] ?? '') ?>"
+                                            data-assess-color="<?= e($fcAssess['color'] ?? '') ?>"
+                                            data-assess-label="<?= e($fcAssess['label'] ?? '') ?>"
                                             <?= $fieldVal('car_id') === (string)$fc['id'] ? 'selected' : '' ?>>
                                         <?= e(trim(($fc['year'] ? $fc['year'] . ' ' : '') . $fc['make'] . ' ' . $fc['model'])) ?>
                                         <?= $fc['registration_number'] ? ' — ' . e($fc['registration_number']) : '' ?>
@@ -610,39 +735,25 @@ $extraJs = <<<'JS'
         });
     }
 
-    // ── Assessment → auto-fill client + vehicle ──────────────────────────
-    var assessSel = document.getElementById('assessmentSelect');
-    function applyAssessmentFill() {
-        if (!assessSel) return;
-        var opt = assessSel.options[assessSel.selectedIndex];
-        if (!opt || !opt.value) {
-            ['clientName','clientPhone','clientEmail','carMake','carModel','carReg','carChassis']
-                .forEach(function (id) { setField(id, ''); });
-            return;
-        }
-        setField('clientName',  opt.dataset.clientName);
-        setField('clientPhone', opt.dataset.clientPhone);
-        setField('clientEmail', opt.dataset.clientEmail);
-        setField('carMake',     opt.dataset.carMake);
-        setField('carModel',    opt.dataset.carModel);
-        setField('carReg',      (opt.dataset.carReg || '').toUpperCase());
-        setField('carChassis',  opt.dataset.chassis);
-    }
-    if (assessSel) {
-        assessSel.addEventListener('change', applyAssessmentFill);
-        if (window.jQuery) {
-            window.jQuery(assessSel).on('select2:select select2:clear', applyAssessmentFill);
-        }
-    }
+    // ── Vehicle from inventory (also auto-populates Assessment & Client when standalone) ──
+    var fleetSel  = document.getElementById('fleetCar');
+    var assessBox = document.getElementById('assessmentAutoBox');
+    var assessDyn = document.getElementById('assessmentAutoDynamic');
+    var assessHid = document.getElementById('carAssessmentId');
 
-    // ── Vehicle from inventory ───────────────────────────────────────────
-    var fleetSel = document.getElementById('fleetCar');
-    function applyFleet() {
+    function applyFleet(fromUserChange) {
         if (!fleetSel) return;
         var chassis = document.getElementById('carChassis');
         var opt = fleetSel.options[fleetSel.selectedIndex];
+        var isLockedAssess = assessBox && assessBox.getAttribute('data-locked') === '1';
+
         if (!opt || !opt.value) {
             if (chassis) { chassis.readOnly = false; chassis.title = ''; }
+            if (!isLockedAssess && assessDyn) {
+                if (assessHid) assessHid.value = '0';
+                assessDyn.textContent = 'Auto-populates when opened from an assessment / job card (or when a vehicle is selected below).';
+                assessDyn.className = 'text-muted';
+            }
             return;
         }
         setField('carMake',    opt.dataset.make);
@@ -653,10 +764,29 @@ $extraJs = <<<'JS'
             chassis.readOnly = true;
             chassis.title = 'Taken from the vehicle record. Clear the vehicle above to type one.';
         }
+        if (fromUserChange) {
+            var cn = document.getElementById('clientName');
+            if (cn && !cn.value && opt.dataset.clientName) {
+                setField('clientName',  opt.dataset.clientName);
+                setField('clientPhone', opt.dataset.clientPhone);
+                setField('clientEmail', opt.dataset.clientEmail);
+            }
+        }
+        if (!isLockedAssess && assessDyn) {
+            if (opt.dataset.assessId) {
+                if (assessHid) assessHid.value = opt.dataset.assessId;
+                assessDyn.className = 'fw-semibold text-primary';
+                assessDyn.textContent = (opt.dataset.assessShort ? '[' + opt.dataset.assessShort + '] ' : '') + opt.dataset.assessLabel;
+            } else {
+                if (assessHid) assessHid.value = '0';
+                assessDyn.className = 'text-muted';
+                assessDyn.textContent = 'No prior assessment on file for this vehicle.';
+            }
+        }
     }
     if (fleetSel) {
-        fleetSel.addEventListener('change', applyFleet);
-        applyFleet();
+        fleetSel.addEventListener('change', function () { applyFleet(true); });
+        applyFleet(false);
     }
 })();
 </script>

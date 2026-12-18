@@ -1,9 +1,12 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_assessment.php';
 requireLogin();
 canAccess('parts_requests') || die('Access denied.');
 $pageTitle = 'Quote Requests';
 $db   = getDB();
+prAssessmentEnsure($db);
 $user = authUser();
 $role = $user['role'];
 
@@ -28,10 +31,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_id'])) {
 $requests = $db->query("
     SELECT pr.*,
            COALESCE(pr.client_name, m.name, 'Walk-in')  AS display_client,
+           MAX(ca.id) AS ca_id, MAX(ca.assessment_type) AS ca_type,
            qa.assessment_number,
            COUNT(pri.id) AS item_count
     FROM parts_requests pr
-    LEFT JOIN mechanics m    ON m.id  = pr.mechanic_id
+    LEFT JOIN mechanics m          ON m.id  = pr.mechanic_id
+    LEFT JOIN workshop_jobs j      ON j.id  = pr.job_id
+    LEFT JOIN car_assessments ca   ON ca.id = COALESCE(pr.assessment_id, j.assessment_id)
     LEFT JOIN quick_assessments qa ON qa.id = pr.quick_assessment_id
     LEFT JOIN parts_request_items pri ON pri.request_id = pr.id
     GROUP BY pr.id
@@ -99,7 +105,13 @@ include __DIR__ . '/../../includes/header.php';
                     <td class="fw-medium small"><?= e($r['display_client']) ?></td>
                     <td class="text-muted small"><?= $vehicle ? e($vehicle) : '—' ?></td>
                     <td class="text-muted small">
-                        <?php if ($r['assessment_number']): ?>
+                        <?php if (!empty($r['ca_id'])):
+                            [$bShort, $bColor] = prAssessmentBadge($r['ca_type'] ?? '');
+                        ?>
+                        <a href="<?= BASE_URL ?>/modules/assessments/view.php?id=<?= (int)$r['ca_id'] ?>" class="text-decoration-none">
+                            <span class="badge text-white" style="background:<?= e($bColor) ?>"><?= e($bShort) ?></span>
+                        </a>
+                        <?php elseif ($r['assessment_number']): ?>
                         <a href="<?= BASE_URL ?>/modules/quick_assessments/view.php?id=<?= $r['quick_assessment_id'] ?>" class="text-decoration-none">
                             <?= e($r['assessment_number']) ?>
                         </a>

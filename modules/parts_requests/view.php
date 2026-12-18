@@ -1,9 +1,11 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_assessment.php';
 requireLogin();
 canAccess('parts_requests') || die('Access denied.');
 $db   = getDB();
+prAssessmentEnsure($db);
 $user = authUser();
 $role = $user['role'];
 
@@ -12,6 +14,7 @@ if (!$id) redirect(BASE_URL . '/modules/parts_requests/index.php');
 
 $stmt = $db->prepare("
     SELECT pr.*,
+           ca.id AS ca_id, ca.assessment_type AS ca_type, ca.assessment_date AS ca_date,
            qa.assessment_number, qa.assessment_date,
            m.name AS mechanic_name,
            -- When the request is linked to a vehicle, the vehicle is the truth.
@@ -23,6 +26,8 @@ $stmt = $db->prepare("
            COALESCE(NULLIF(c.model, ''), pr.car_model) AS model_shown,
            c.id AS linked_car_id
     FROM parts_requests pr
+    LEFT JOIN workshop_jobs j     ON j.id  = pr.job_id
+    LEFT JOIN car_assessments ca  ON ca.id = COALESCE(pr.assessment_id, j.assessment_id)
     LEFT JOIN quick_assessments qa ON qa.id = pr.quick_assessment_id
     LEFT JOIN mechanics m ON m.id = pr.mechanic_id
     LEFT JOIN cars c ON c.id = pr.car_id
@@ -155,6 +160,7 @@ wfRail(wfStepOf('parts_requests'), wfContext([
     'parts_request_id'    => $id,
     'job_id'              => (int)($req['job_id'] ?? 0),
     'car_id'              => (int)($req['linked_car_id'] ?? 0),
+    'assessment_id'       => (int)($req['ca_id'] ?? $req['assessment_id'] ?? 0),
     'quick_assessment_id' => (int)($req['quick_assessment_id'] ?? 0),
 ]));
 ?>
@@ -282,11 +288,19 @@ wfRail(wfStepOf('parts_requests'), wfContext([
                 <?php else: ?>
                 <span class="text-muted">No vehicle details recorded.</span>
                 <?php endif; ?>
-                <?php if ($req['assessment_number']): ?>
+                <?php if (!empty($req['ca_id'])): ?>
+                <div class="mt-3 pt-2 border-top">
+                    <span class="text-muted small">Linked Assessment: </span>
+                    <a href="<?= BASE_URL ?>/modules/assessments/view.php?id=<?= (int)$req['ca_id'] ?>" class="fw-medium text-decoration-none">
+                        <i class="fa fa-clipboard-check me-1 text-primary"></i><?= e(prAssessmentTypeLabel($req['ca_type'] ?? '')) ?>
+                        <?php if (!empty($req['ca_date'])): ?><span class="text-muted small"> · <?= fmtDate($req['ca_date']) ?></span><?php endif; ?>
+                    </a>
+                </div>
+                <?php elseif ($req['assessment_number']): ?>
                 <div class="mt-3 pt-2 border-top">
                     <span class="text-muted small">Linked Assessment: </span>
                     <a href="<?= BASE_URL ?>/modules/quick_assessments/view.php?id=<?= $req['quick_assessment_id'] ?>" class="fw-medium text-decoration-none">
-                        <i class="fa fa-magnifying-glass-chart me-1 text-primary"></i><?= e($req['assessment_number']) ?>
+                        <i class="fa fa-clipboard-check me-1 text-primary"></i><?= e($req['assessment_number']) ?>
                     </a>
                 </div>
                 <?php endif; ?>

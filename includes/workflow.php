@@ -128,7 +128,7 @@ function wfSteps(): array
         ['n' => 4, 'key' => 'jobs',             'short' => 'Job Card',  'label' => 'Job Card',
          'icon' => 'fa-screwdriver-wrench',   'needs' => ['car_id']],
         ['n' => 5, 'key' => 'parts_requests',   'short' => 'Parts',     'label' => 'Parts Needed',
-         'icon' => 'fa-gears',                'needs' => [], 'needs_any' => ['job_id', 'car_id', 'quick_assessment_id']],
+         'icon' => 'fa-gears',                'needs' => [], 'needs_any' => ['job_id', 'car_id', 'assessment_id', 'quick_assessment_id']],
         ['n' => 6, 'key' => 'quotations',       'short' => 'Quotation', 'label' => 'Quotation',
          'icon' => 'fa-file-invoice',         'needs' => [], 'needs_any' => ['parts_request_id', 'job_id', 'car_id', 'booking_id', 'client_id']],
         ['n' => 7, 'key' => 'lpo',              'short' => 'LPO',       'label' => 'Purchase Order',
@@ -210,7 +210,7 @@ function wfStepUrl(int $n, array $ctx): ?string
         'service_bookings' => ['client_id', 'car_id'],
         'assessments'      => ['car_id', 'booking_id', 'client_id'],
         'jobs'             => ['car_id', 'assessment_id', 'quick_assessment_id', 'booking_id'],
-        'parts_requests'   => ['job_id', 'car_id', 'quick_assessment_id'],
+        'parts_requests'   => ['job_id', 'car_id', 'assessment_id', 'quick_assessment_id'],
         'quotations'       => ['job_id', 'car_id', 'client_id', 'booking_id', 'parts_request_id'],
         /* The quotation travels too. "Next: Purchase Order" on a quotation is
            the workshop saying "order what we just quoted" -- and until the id

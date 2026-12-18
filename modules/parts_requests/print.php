@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_assessment.php';
 requireLogin();
 canAccess('parts_requests') || die('Access denied.');
 
@@ -7,12 +9,16 @@ $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/parts_requests/index.php');
 
 $db = getDB();
+prAssessmentEnsure($db);
 
 $stmt = $db->prepare("
     SELECT pr.*,
+           ca.id AS ca_id, ca.assessment_type AS ca_type, ca.assessment_date AS ca_date,
            qa.assessment_number, qa.assessment_date,
            u.name AS created_by_name
     FROM parts_requests pr
+    LEFT JOIN workshop_jobs j      ON j.id  = pr.job_id
+    LEFT JOIN car_assessments ca   ON ca.id = COALESCE(pr.assessment_id, j.assessment_id)
     LEFT JOIN quick_assessments qa ON qa.id = pr.quick_assessment_id
     LEFT JOIN users u ON u.id = pr.requested_by
     WHERE pr.id = ?
@@ -209,7 +215,13 @@ $statusLabels = [
                     <span class="info-sub">Chassis: <code style="font-size:11px"><?= e($req['car_chassis']) ?></code></span>
                     <?php endif; ?>
                 </div>
-                <?php if ($req['assessment_number']): ?>
+                <?php if (!empty($req['ca_id'])): ?>
+                <div class="info-sub mt-2" style="border-top:1px solid #f1f5f9;padding-top:6px">
+                    <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#94a3b8">Linked Assessment</span><br>
+                    <?= e(prAssessmentTypeLabel($req['ca_type'] ?? '')) ?>
+                    <?php if (!empty($req['ca_date'])): ?>— <?= fmtDate($req['ca_date']) ?><?php endif; ?>
+                </div>
+                <?php elseif ($req['assessment_number']): ?>
                 <div class="info-sub mt-2" style="border-top:1px solid #f1f5f9;padding-top:6px">
                     <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#94a3b8">Linked Assessment</span><br>
                     <?= e($req['assessment_number']) ?>
