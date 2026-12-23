@@ -29,6 +29,7 @@ $allowedSubs = array_filter($incSecs, static function ($_, $sk): bool {
     return match ($sk) {
         'quotation' => canAccess('quotations') || canAccess('invoices'),
         'invoice'   => canAccess('invoices'),
+        'internal'  => canAccess('cars') || canAccess('crm') || canAccess('invoices') || canAccess('reports'),
         'lpo'       => canAccess('lpo') || canAccess('invoices'),
         'expense'   => canAccess('expenses') || canAccess('invoices'),
         default     => canAccess('invoices') || canAccess('payments'),
@@ -95,7 +96,7 @@ include __DIR__ . '/../../includes/header.php';
     <section class="wk-card wkr-head">
         <div class="wkr-head-text">
             <h1>Finance reports</h1>
-            <p>Quotations, invoices, LPOs, income, and expenses for any period &mdash; ready to download as Excel or PDF.</p>
+            <p>Quotations, invoices, internal service charges, LPOs, income, and expenses for any period &mdash; ready to download as Excel or PDF.</p>
         </div>
         <form class="wkr-period" method="get" action="">
             <input type="hidden" name="sub" value="<?= e($inc['sub']) ?>">
@@ -140,31 +141,6 @@ include __DIR__ . '/../../includes/header.php';
         </a>
         <?php endforeach; ?>
     </nav>
-
-    <?php if (!empty($allowedSubs[$inc['sub']]['has_scope'])): ?>
-    <section class="wk-card wkr-subbar" aria-label="Service type">
-        <div class="wkr-subpills">
-            <span class="wk-sub-note" style="font-weight:600;color:var(--wk-ink-2);padding:0 4px">
-                <i class="fa <?= e($allowedSubs[$inc['sub']]['icon']) ?> me-1" aria-hidden="true"></i>
-                <?= e($allowedSubs[$inc['sub']]['short']) ?> scope:
-            </span>
-        </div>
-        <div class="wkr-scope-switch" role="group" aria-label="Service type">
-            <?php foreach ($incScopes as $ck => $cv):
-                $cOn = $inc['scope'] === $ck;
-                $cnt = (int)($incHeads[$inc['sub'] . '_' . $ck] ?? 0);
-            ?>
-            <a class="wkr-scope-btn<?= $cOn ? ' on' : '' ?>"
-               href="<?= e($finRepUrl(['sub' => $inc['sub'], 'scope' => $ck])) ?>"
-               title="<?= e($cv['desc']) ?>">
-                <i class="fa <?= $ck === 'internal' ? 'fa-warehouse' : 'fa-user-check' ?>" aria-hidden="true"></i>
-                <span><?= e($cv['short']) ?></span>
-                <span class="wkr-tab-n"><?= number_format($cnt) ?></span>
-            </a>
-            <?php endforeach; ?>
-        </div>
-    </section>
-    <?php endif; ?>
 
     <?php if (!$R): ?>
     <section class="wk-card wkr-fail" role="alert">

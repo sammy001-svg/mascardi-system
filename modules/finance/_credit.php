@@ -81,10 +81,6 @@ function creditBook(PDO $db, array $f = []): array
     $year = !empty($f['year']) ? (int)$f['year'] : 0;
     $runningOnly = array_key_exists('running_only', $f) ? !empty($f['running_only']) : ($year > 0);
 
-    if ($year > 0) {
-        $where[] = "YEAR(COALESCE(a.agreement_date, DATE(a.created_at))) = ?";
-        $args[]  = $year;
-    }
     if ($runningOnly) {
         $where[] = "a.status <> 'completed'";
     }
@@ -156,8 +152,9 @@ function creditBook(PDO $db, array $f = []): array
         return [];
     }
 
-    $today  = (string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d'));
-    $cfg    = creditReminderConfig();
+    $today   = (string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d'));
+    $curYear = (int)substr($today, 0, 4);
+    $cfg     = creditReminderConfig();
 
     foreach ($rows as &$r) {
         $dueTotal  = (float)($r['due_total'] ?? 0);
@@ -191,9 +188,15 @@ function creditBook(PDO $db, array $f = []): array
         $r['days_over'] = !empty($r['oldest_overdue'])
             ? max(0, (int)((strtotime($today) - strtotime((string)$r['oldest_overdue'])) / 86400)) : 0;
         $r['standing']  = creditStanding($r, $today, $cfg['before']);
+        $r['issued_year'] = creditIssuedYear($r, $curYear);
         $r['car']       = trim(($r['year'] ? $r['year'] . ' ' : '') . ($r['make'] ?? '') . ' ' . ($r['model'] ?? ''));
     }
     unset($r);
+
+    // Year filter uses the effective origination year (never a future year such as 2027 in 2026).
+    if ($year > 0) {
+        $rows = array_values(array_filter($rows, static fn ($r) => (int)$r['issued_year'] === $year));
+    }
 
     // Selecting a specific year shows only credits given in that year that are still running.
     if ($runningOnly) {
@@ -210,20 +213,47 @@ function creditBook(PDO $db, array $f = []): array
 }
 
 /**
+ * Effective calendar year a credit agreement was issued, capped at $maxYear
+ * (so a future-dated agreement_date or deferred schedule start never creates a
+ * future-year bucket like 2027 while still in 2026).
+ */
+function creditIssuedYear(array $r, ?int $maxYear = null): int
+{
+    $maxYr = $maxYear ?? (int)date('Y');
+    $pickYear = static function (?string $raw): int {
+        $s = substr(trim((string)$raw), 0, 10);
+        if ($s === '' || $s === '0000-00-00') return 0;
+        $yr = (int)substr($s, 0, 4);
+        return $yr >= 2000 ? $yr : 0;
+    };
+
+    $agrYr = $pickYear($r['agreement_date'] ?? null);
+    if ($agrYr > 0 && $agrYr <= $maxYr) return $agrYr;
+
+    $saleYr = $pickYear($r['sale_agreement_date'] ?? null);
+    if ($saleYr > 0 && $saleYr <= $maxYr) return $saleYr;
+
+    $crtYr = $pickYear($r['created_at'] ?? null);
+    if ($crtYr > 0 && $crtYr <= $maxYr) return $crtYr;
+
+    $fallback = $agrYr ?: ($saleYr ?: $crtYr);
+    return $fallback > 0 ? min($fallback, $maxYr) : $maxYr;
+}
+
+/**
  * Available credit-origination years that have issued credits not yet cleared.
  *
  * @return array<int, array{year:int, running:int, outstanding:float}>
  */
 function creditYearsSummary(PDO $db): array
 {
-    $out = [];
+    $today   = (string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d'));
+    $curYear = (int)substr($today, 0, 4);
+    $out     = [];
 
     foreach (creditBook($db, ['running_only' => true]) as $r) {
-        $d = !empty($r['agreement_date']) && $r['agreement_date'] !== '0000-00-00'
-            ? (string)$r['agreement_date']
-            : substr((string)($r['created_at'] ?? ''), 0, 10);
-        $yr = (int)substr($d, 0, 4);
-        if ($yr < 2000) continue;
+        $yr = (int)($r['issued_year'] ?? creditIssuedYear($r, $curYear));
+        if ($yr < 2000 || $yr > $curYear) continue;
         $out[$yr] ??= ['year' => $yr, 'running' => 0, 'outstanding' => 0.0];
         $out[$yr]['running']++;
         $out[$yr]['outstanding'] += (float)$r['balance'];
@@ -637,6 +667,10 @@ function creditEditTerms(PDO $db, int $agreementId, array $in, int $userId): arr
         if (!$dt || $dt->format('Y-m-d') !== $d) {
             return $fail('The ' . str_replace('_', ' ', $lbl) . ' is not a valid date.');
         }
+    }
+    $curYear = (int)substr((string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d')), 0, 4);
+    if ((int)substr($agrDate, 0, 4) > $curYear) {
+        return $fail('The agreement date cannot be in a future year (' . substr($agrDate, 0, 4) . ').');
     }
 
     // What has actually been paid in, ignoring anything already reversed.

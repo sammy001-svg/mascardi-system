@@ -42,6 +42,7 @@
 
 require_once __DIR__ . '/_shell.php';
 require_once __DIR__ . '/../assessments/_schema.php';
+require_once __DIR__ . '/../lpo/_lpo.php';
 
 if (!function_exists('wkrCatalog')) {
 
@@ -794,15 +795,16 @@ function wkrBuild(PDO $db, string $key, array $p, array $opts = []): array
     return match ($inc['sub']) {
         'quotation' => wkrQuotationReport($db, $p, $inc['scope']),
         'invoice'   => wkrInvoiceScopeReport($db, $p, $inc['scope']),
+        'internal'  => wkrInternalServiceReport($db, $p),
         'lpo'       => wkrLpoReport($db, $p),
         'expense'   => wkrExpenseReport($db, $p),
         default     => wkrIncomeReport($db, $p) + ['sub' => 'income', 'scope' => ''],
     };
 }
 
-/* ── Income section split: Quotation, Invoice, LPO, Income & Expense ────── */
+/* ── Income section split: Quotation, Invoice, Internal Service, LPO, Income & Expense ── */
 
-/** The five sections under Workshop Income. */
+/** The six sections under Workshop Income. */
 function wkrIncomeSections(): array
 {
     return [
@@ -810,15 +812,22 @@ function wkrIncomeSections(): array
             'short'     => 'Quotation',
             'title'     => 'Service Quotations',
             'icon'      => 'fa-file-lines',
-            'desc'      => 'Estimates raised for Client Service (CS) or Internal inventory cars.',
-            'has_scope' => true,
+            'desc'      => 'Workshop estimates and quotations raised in the period.',
+            'has_scope' => false,
         ],
         'invoice' => [
             'short'     => 'Invoice',
             'title'     => 'Workshop Invoices',
             'icon'      => 'fa-file-invoice-dollar',
-            'desc'      => 'Bills raised for Client Service (CS) or Internal inventory cars.',
-            'has_scope' => true,
+            'desc'      => 'Workshop invoices raised, collected, and outstanding.',
+            'has_scope' => false,
+        ],
+        'internal' => [
+            'short'     => 'Internal Service',
+            'title'     => 'Internal Service — Inventory Billing',
+            'icon'      => 'fa-warehouse',
+            'desc'      => 'Vehicle charges billed on inventory cars (plates, registration, valuation, detailing, etc.).',
+            'has_scope' => false,
         ],
         'lpo' => [
             'short'     => 'LPO',
@@ -844,7 +853,7 @@ function wkrIncomeSections(): array
     ];
 }
 
-/** The two billing sides for Quotation and Invoice reports. */
+/** The two legacy billing scopes (kept for optional URL filtering). */
 function wkrIncomeScopes(): array
 {
     return [
@@ -861,7 +870,7 @@ function wkrIncomeScopes(): array
     ];
 }
 
-/** Normalise the chosen Income sub-section and (where applicable) CS/Internal scope. */
+/** Normalise the chosen Income sub-section and optional legacy scope. */
 function wkrNormalizeIncomeOpts(array $q): array
 {
     $secs  = wkrIncomeSections();
@@ -869,8 +878,11 @@ function wkrNormalizeIncomeOpts(array $q): array
     if (!isset($secs[$sub])) $sub = 'income';
     $scope = '';
     if (!empty($secs[$sub]['has_scope'])) {
-        $raw   = (string)($q['scope'] ?? 'cs');
-        $scope = isset(wkrIncomeScopes()[$raw]) ? $raw : 'cs';
+        $raw   = (string)($q['scope'] ?? 'all');
+        $scope = isset(wkrIncomeScopes()[$raw]) ? $raw : 'all';
+    } elseif (in_array($sub, ['quotation', 'invoice'], true)) {
+        $raw   = (string)($q['scope'] ?? '');
+        $scope = isset(wkrIncomeScopes()[$raw]) ? $raw : 'all';
     }
     return ['sub' => $sub, 'scope' => $scope];
 }
@@ -898,13 +910,15 @@ function wkrDbHas(PDO $db, string $table, ?string $column = null): bool
 /** SQL condition matching vehicles billed from Mascardi inventory (Internal Service). */
 function wkrInternalCondSql(string $docAlias, string $carAlias = 'c', string $clientAlias = 'cl'): string
 {
-    return "(COALESCE({$carAlias}.car_type, '') = 'inventory'"
-         . " OR LOWER(COALESCE(NULLIF({$docAlias}.customer_name, ''), NULLIF({$clientAlias}.name, ''), '')) LIKE '%mascardi%')";
+    return "(COALESCE({$carAlias}.car_type, '') IN ('inventory', 'trade_in')"
+         . " OR LOWER(COALESCE({$docAlias}.customer_name, '')) LIKE '%mascardi%'"
+         . " OR LOWER(COALESCE({$clientAlias}.name, '')) LIKE '%mascardi%')";
 }
 
-/** SQL predicate for either 'internal' or 'cs' scope. */
+/** SQL predicate for optional 'internal' or 'cs' scope ('all'/empty matches all rows). */
 function wkrScopeSql(string $scope, string $docAlias, string $carAlias = 'c', string $clientAlias = 'cl'): string
 {
+    if ($scope === '' || $scope === 'all') return '1=1';
     $internal = wkrInternalCondSql($docAlias, $carAlias, $clientAlias);
     return $scope === 'internal' ? $internal : "(NOT {$internal})";
 }
@@ -946,11 +960,12 @@ function wkrLpoStatus(string $s): array
     ][$s] ?? [ucfirst($s), 'mute'];
 }
 
-/** Service Quotations report split into Client Service (CS) and Internal Service (inventory). */
-function wkrQuotationReport(PDO $db, array $p, string $scope): array
+/** Service Quotations report (all quotations by default, or filtered by CS/Internal if requested). */
+function wkrQuotationReport(PDO $db, array $p, string $scope = 'all'): array
 {
     $sec       = wkrIncomeSections()['quotation'];
-    $scopeInfo = wkrIncomeScopes()[$scope] ?? wkrIncomeScopes()['cs'];
+    $isFiltered = isset(wkrIncomeScopes()[$scope]);
+    $scopeInfo = $isFiltered ? wkrIncomeScopes()[$scope] : null;
     $scopeCond = wkrScopeSql($scope, 'q');
     $args      = [$p['from'], $p['to']];
 
@@ -1091,6 +1106,8 @@ function wkrQuotationReport(PDO $db, array $p, string $scope): array
     }
 
     $whoCol = $scope === 'internal' ? 'Vehicle / Account' : 'Customer';
+    $scopeTitleSuffix = $scopeInfo ? ' — ' . $scopeInfo['short'] : '';
+    $scopeRegPrefix   = $scopeInfo ? strtolower($scopeInfo['short']) . ' ' : '';
     $groups = [
         [
             ['title' => 'Quoted by type', 'aside' => 'before discounts and VAT', 'span' => 1, 'min' => 340,
@@ -1129,7 +1146,7 @@ function wkrQuotationReport(PDO $db, array $p, string $scope): array
     ];
 
     $register = [
-        'title' => 'Register of ' . strtolower($scopeInfo['short']) . ' quotations',
+        'title' => 'Register of ' . $scopeRegPrefix . 'quotations',
         'aside' => wkrPlural($n, 'quotation'),
         'cols'  => [
             ['label' => 'Quotation',  'type' => 'text',  'w' => 8,   'xw' => 16],
@@ -1148,20 +1165,22 @@ function wkrQuotationReport(PDO $db, array $p, string $scope): array
         'total' => ['Total', null, wkrPlural($n, 'quotation'), '', '', '', $T['net'], $T['vat'], $T['total'], '', null],
         'hrefs' => $hrefs,
         'href_col' => 0,
-        'empty' => 'No ' . strtolower($scopeInfo['short']) . ' quotations were raised in this period.',
+        'empty' => 'No ' . $scopeRegPrefix . 'quotations were raised in this period.',
     ];
 
     return [
         'key'       => 'income',
         'sub'       => 'quotation',
-        'scope'     => $scope,
+        'scope'     => $isFiltered ? $scope : '',
         'short'     => $sec['short'],
-        'title'     => $sec['title'] . ' — ' . $scopeInfo['short'],
-        'doc_title' => 'Workshop Quotations — ' . $scopeInfo['short'],
+        'title'     => $sec['title'] . $scopeTitleSuffix,
+        'doc_title' => 'Workshop Quotations' . $scopeTitleSuffix,
         'icon'      => $sec['icon'],
         'blurb'     => $scope === 'internal'
             ? 'Quotations raised for vehicles billed from Mascardi inventory during the period.'
-            : 'Quotations raised for external client service (CS) vehicles during the period.',
+            : ($scope === 'cs'
+                ? 'Quotations raised for external client service (CS) vehicles during the period.'
+                : 'Service quotations raised across the workshop during the period.'),
         'period'    => $p,
         'kpis'      => $kpis,
         'groups'    => $groups,
@@ -1169,20 +1188,23 @@ function wkrQuotationReport(PDO $db, array $p, string $scope): array
         'notes'     => [
             $scope === 'internal'
                 ? 'Internal Service includes quotations linked to inventory vehicles (cars in stock) or billed to Mascardi.'
-                : 'Client Service (CS) includes quotations for customer-owned and external service vehicles.',
+                : ($scope === 'cs'
+                    ? 'Client Service (CS) includes quotations for customer-owned and external service vehicles.'
+                    : 'Includes all service quotations dated within the period; vehicle charges billed on inventory cars are reported under Internal Service.'),
             'Each quotation is counted once on its quotation date.',
             'Approved / Converted counts quotations accepted by the customer or converted into an invoice.',
         ],
     ];
 }
 
-/** Workshop Invoices report filtered to either Client Service (CS) or Internal Service (inventory). */
-function wkrInvoiceScopeReport(PDO $db, array $p, string $scope): array
+/** Workshop Invoices report (all invoices by default, or filtered by CS/Internal if requested). */
+function wkrInvoiceScopeReport(PDO $db, array $p, string $scope = 'all'): array
 {
-    $sec       = wkrIncomeSections()['invoice'];
-    $scopeInfo = wkrIncomeScopes()[$scope] ?? wkrIncomeScopes()['cs'];
-    $scopeCond = wkrScopeSql($scope, 'i');
-    $args      = [$p['from'], $p['to']];
+    $sec        = wkrIncomeSections()['invoice'];
+    $isFiltered = isset(wkrIncomeScopes()[$scope]);
+    $scopeInfo  = $isFiltered ? wkrIncomeScopes()[$scope] : null;
+    $scopeCond  = wkrScopeSql($scope, 'i');
+    $args       = [$p['from'], $p['to']];
 
     $st = $db->prepare("
         SELECT i.id, i.invoice_number, i.date, i.due_date, i.status,
@@ -1339,6 +1361,8 @@ function wkrInvoiceScopeReport(PDO $db, array $p, string $scope): array
     }
 
     $whoCol = $scope === 'internal' ? 'Account / Billed to' : 'Customer';
+    $scopeTitleSuffix = $scopeInfo ? ' — ' . $scopeInfo['short'] : '';
+    $scopeRegPrefix   = $scopeInfo ? strtolower($scopeInfo['short']) . ' ' : '';
     $groups = [
         [
             ['title' => 'By type', 'aside' => 'before discounts and VAT', 'span' => 1, 'min' => 340,
@@ -1382,7 +1406,7 @@ function wkrInvoiceScopeReport(PDO $db, array $p, string $scope): array
     ];
 
     $register = [
-        'title' => 'Register of ' . strtolower($scopeInfo['short']) . ' invoices',
+        'title' => 'Register of ' . $scopeRegPrefix . 'invoices',
         'aside' => wkrPlural($n, 'invoice'),
         'cols'  => [
             ['label' => 'Invoice',      'type' => 'text',  'w' => 7.5, 'xw' => 15],
@@ -1405,20 +1429,22 @@ function wkrInvoiceScopeReport(PDO $db, array $p, string $scope): array
                     $T['net'], $T['vat'], $T['total'], $T['paid'], $T['bal'], '', null, null],
         'hrefs' => $hrefs,
         'href_col' => 0,
-        'empty' => 'No ' . strtolower($scopeInfo['short']) . ' invoices were raised in this period.',
+        'empty' => 'No ' . $scopeRegPrefix . 'invoices were raised in this period.',
     ];
 
     return [
         'key'       => 'income',
         'sub'       => 'invoice',
-        'scope'     => $scope,
+        'scope'     => $isFiltered ? $scope : '',
         'short'     => $sec['short'],
-        'title'     => $sec['title'] . ' — ' . $scopeInfo['short'],
-        'doc_title' => 'Workshop Invoices — ' . $scopeInfo['short'],
+        'title'     => $sec['title'] . $scopeTitleSuffix,
+        'doc_title' => 'Workshop Invoices' . $scopeTitleSuffix,
         'icon'      => $sec['icon'],
         'blurb'     => $scope === 'internal'
             ? 'Workshop invoices for vehicles billed from Mascardi inventory during the period.'
-            : 'Workshop invoices billed to Client Service (CS) customers during the period.',
+            : ($scope === 'cs'
+                ? 'Workshop invoices billed to Client Service (CS) customers during the period.'
+                : 'Workshop invoices raised in the period, with collections and balances.'),
         'period'    => $p,
         'kpis'      => $kpis,
         'groups'    => $groups,
@@ -1426,10 +1452,297 @@ function wkrInvoiceScopeReport(PDO $db, array $p, string $scope): array
         'notes'     => [
             $scope === 'internal'
                 ? 'Internal Service covers invoices for inventory vehicles (cars in stock) or billed internally to Mascardi.'
-                : 'Client Service (CS) covers invoices for customer-owned and external service vehicles.',
+                : ($scope === 'cs'
+                    ? 'Client Service (CS) covers invoices for customer-owned and external service vehicles.'
+                    : 'Includes all active invoices dated within the period; vehicle charges billed on inventory cars are reported under Internal Service.'),
             'Cancelled invoices are left out' . ((int)$cancelN > 0
                 ? ': ' . wkrPlural((int)$cancelN, 'invoice') . ' worth KES ' . number_format((float)$cancelV, 2) . '.'
                 : '; none were cancelled in this period.'),
+        ],
+    ];
+}
+
+/** Internal Service report: Vehicle Charges (car_charges) recorded on inventory vehicles & collections. */
+function wkrInternalServiceReport(PDO $db, array $p): array
+{
+    $sec = wkrIncomeSections()['internal'];
+    $hasCharges = wkrDbHas($db, 'car_charges');
+    $hasUsers   = wkrDbHas($db, 'users');
+    $hasLeads   = wkrDbHas($db, 'crm_leads');
+    $hasPay     = wkrDbHas($db, 'crm_lead_charge_payments');
+
+    $list = [];
+    if ($hasCharges) {
+        $recSel  = $hasUsers ? 'u.name AS recorded_by_name' : "'' AS recorded_by_name";
+        $recJoin = $hasUsers ? 'LEFT JOIN users u ON u.id = cc.created_by' : '';
+        $st = $db->prepare("
+            SELECT cc.id, cc.car_id, cc.item, cc.amount, cc.notes,
+                   DATE(COALESCE(cc.created_at, c.created_at)) AS charge_date,
+                   {$recSel},
+                   c.make, c.model, c.year, c.registration_number, c.chassis_number,
+                   c.car_type, c.status AS car_status, c.owner_name,
+                   cl.name AS car_client_name
+            FROM car_charges cc
+            JOIN cars c ON c.id = cc.car_id
+            LEFT JOIN clients cl ON cl.id = c.client_id
+            {$recJoin}
+            WHERE DATE(COALESCE(cc.created_at, c.created_at)) BETWEEN ? AND ?
+            ORDER BY DATE(COALESCE(cc.created_at, c.created_at)), cc.car_id, cc.id
+        ");
+        $st->execute([$p['from'], $p['to']]);
+        $list = $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    $carIds = array_values(array_unique(array_map(fn($r) => (int)$r['car_id'], $list)));
+    $leadByCar = [];
+    $paidByCar = [];
+    if ($carIds && $hasLeads) {
+        $in = implode(',', array_fill(0, count($carIds), '?'));
+        try {
+            $ls = $db->prepare("SELECT id, pinned_car_id, name, phone, status FROM crm_leads WHERE pinned_car_id IN ($in) ORDER BY id DESC");
+            $ls->execute($carIds);
+            foreach ($ls->fetchAll(PDO::FETCH_ASSOC) as $lr) {
+                $cid = (int)$lr['pinned_car_id'];
+                if (!isset($leadByCar[$cid])) {
+                    $leadByCar[$cid] = trim((string)($lr['name'] ?? ''));
+                }
+            }
+        } catch (\Throwable $e) {}
+        if ($hasPay) {
+            try {
+                $ps = $db->prepare("
+                    SELECT l.pinned_car_id AS car_id, COALESCE(SUM(p.amount), 0) AS paid
+                    FROM crm_lead_charge_payments p
+                    JOIN crm_leads l ON l.id = p.lead_id
+                    WHERE l.pinned_car_id IN ($in) AND p.voided_at IS NULL
+                    GROUP BY l.pinned_car_id
+                ");
+                $ps->execute($carIds);
+                foreach ($ps->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+                    $paidByCar[(int)$pr['car_id']] = (float)$pr['paid'];
+                }
+            } catch (\Throwable $e) {}
+        }
+    }
+
+    $vehTypeMeta = static function (string $ct, string $cs): array {
+        if ($ct === 'inventory')      return ['Inventory Stock',     'info'];
+        if ($ct === 'trade_in')       return ['Trade-In Stock',      'warn'];
+        if ($ct === 'sale_on_behalf') return ['Sale on Behalf',      'accent'];
+        if ($cs === 'delivered')      return ['Delivered (Ex-Stock)','good'];
+        return ['Stock / Vehicle', 'mute'];
+    };
+
+    $tot      = 0.0;
+    $byItem   = [];
+    $byType   = [];
+    $byCar    = [];
+    $months   = wkrMonthBuckets($p, ['cars' => [], 'n' => 0, 'total' => 0.0]);
+    $rows     = [];
+    $hrefs    = [];
+
+    foreach ($list as $i => $r) {
+        $cid  = (int)$r['car_id'];
+        $amt  = (float)$r['amount'];
+        $item = trim((string)$r['item']) ?: 'Charge';
+        $dt   = (string)($r['charge_date'] ?: $p['from']);
+        $veh  = trim(($r['year'] ? $r['year'] . ' ' : '') . $r['make'] . ' ' . $r['model']);
+        $reg  = strtoupper(trim((string)($r['registration_number'] ?? '')));
+        $chas = trim((string)($r['chassis_number'] ?? ''));
+        $who  = ($leadByCar[$cid] ?? '') ?: trim((string)($r['car_client_name'] ?? '')) ?: trim((string)($r['owner_name'] ?? '')) ?: 'Mascardi Inventory';
+        [$tLabel, $tTone] = $vehTypeMeta((string)($r['car_type'] ?? ''), (string)($r['car_status'] ?? ''));
+
+        $tot += $amt;
+
+        $byItem[$item] ??= ['n' => 0, 'cars' => [], 'total' => 0.0];
+        $byItem[$item]['n']++;
+        $byItem[$item]['cars'][$cid] = true;
+        $byItem[$item]['total'] += $amt;
+
+        $byType[$tLabel] ??= ['tone' => $tTone, 'cars' => [], 'n' => 0, 'total' => 0.0];
+        $byType[$tLabel]['cars'][$cid] = true;
+        $byType[$tLabel]['n']++;
+        $byType[$tLabel]['total'] += $amt;
+
+        $byCar[$cid] ??= [
+            'veh' => $veh . ($reg !== '' ? ' (' . $reg . ')' : ($chas !== '' ? ' (' . $chas . ')' : '')),
+            'who' => $who,
+            'n'   => 0,
+            'tot' => 0.0,
+        ];
+        $byCar[$cid]['n']++;
+        $byCar[$cid]['tot'] += $amt;
+
+        $mk = substr($dt, 0, 7);
+        if (isset($months[$mk])) {
+            $months[$mk]['cars'][$cid] = true;
+            $months[$mk]['n']++;
+            $months[$mk]['total'] += $amt;
+        }
+
+        $rows[] = [
+            $dt,
+            $veh,
+            $reg,
+            $chas,
+            ['t' => $tLabel, 'tone' => $tTone],
+            $who,
+            $item,
+            trim((string)($r['notes'] ?? '')),
+            trim((string)($r['recorded_by_name'] ?? '')),
+            $amt,
+        ];
+        $hrefs[$i] = BASE_URL . '/modules/cars/view.php?id=' . $cid . '#charges';
+    }
+
+    $nItems = count($list);
+    $nCars  = count($byCar);
+
+    // Note: crm_lead_charge_payments pays against total charges on each car
+    $allChargesByCar = [];
+    if ($carIds && $hasCharges) {
+        $in = implode(',', array_fill(0, count($carIds), '?'));
+        try {
+            $cs = $db->prepare("SELECT car_id, COALESCE(SUM(amount), 0) FROM car_charges WHERE car_id IN ($in) GROUP BY car_id");
+            $cs->execute($carIds);
+            $allChargesByCar = $cs->fetchAll(PDO::FETCH_KEY_PAIR);
+        } catch (\Throwable $e) {}
+    }
+
+    $totCollected = 0.0;
+    $totOutstanding = 0.0;
+    foreach ($byCar as $cid => $cd) {
+        $carFullCharge = (float)($allChargesByCar[$cid] ?? $cd['tot']);
+        $paid = min($carFullCharge, (float)($paidByCar[$cid] ?? 0.0));
+        $totCollected   += $paid;
+        $totOutstanding += max(0.0, round($carFullCharge - $paid, 2));
+    }
+
+    uasort($byItem, fn($a, $b) => $b['total'] <=> $a['total']);
+    uasort($byType, fn($a, $b) => $b['total'] <=> $a['total']);
+    uasort($byCar,  fn($a, $b) => $b['tot']   <=> $a['tot']);
+
+    $topItemKey = array_key_first($byItem);
+    $topItemVal = $topItemKey !== null ? $byItem[$topItemKey]['total'] : 0.0;
+
+    $kpis = [
+        ['label' => 'Charges Billed', 'value' => $tot, 'type' => 'money',
+         'note' => wkrPlural($nCars, 'vehicle') . ' · ' . wkrPlural($nItems, 'item'), 'tone' => 'accent'],
+        ['label' => 'Collected (Lead Payments)', 'value' => $totCollected, 'type' => 'money',
+         'note' => ($tot > 0 ? number_format(min(100.0, ($totCollected / max($tot, 1.0)) * 100), 1) . '% collected' : 'No charges billed'),
+         'tone' => 'good'],
+        ['label' => 'Outstanding Charges', 'value' => $totOutstanding, 'type' => 'money',
+         'note' => 'Across billed inventory cars', 'tone' => $totOutstanding > 0 ? 'warn' : 'good'],
+        ['label' => 'Vehicles Billed', 'value' => $nCars, 'type' => 'int',
+         'note' => $nCars ? 'Avg KES ' . number_format($tot / $nCars, 0) . ' / car' : 'None in period', 'tone' => 'info'],
+        ['label' => 'Top Charge Item', 'value' => $topItemVal, 'type' => 'money',
+         'note' => $topItemKey ?? 'None recorded', 'tone' => 'mute'],
+    ];
+
+    $itemRows = [];
+    foreach ($byItem as $k => $c) {
+        $itemRows[] = [$k, $c['n'], count($c['cars']), $c['total'], wkrShare($c['total'], $tot)];
+    }
+
+    $typeRows = [];
+    foreach ($byType as $k => $c) {
+        $typeRows[] = [['t' => $k, 'tone' => $c['tone']], count($c['cars']), $c['n'], $c['total'], wkrShare($c['total'], $tot)];
+    }
+
+    $monthRows = [];
+    foreach ($months as $mm) {
+        $monthRows[] = [$mm['label'], count($mm['cars']), $mm['n'], $mm['total'], wkrShare($mm['total'], $tot)];
+    }
+
+    $carRows = [];
+    foreach (array_slice($byCar, 0, 12, true) as $cid => $cd) {
+        $carFullCharge = (float)($allChargesByCar[$cid] ?? $cd['tot']);
+        $paid = min($carFullCharge, (float)($paidByCar[$cid] ?? 0.0));
+        $bal  = max(0.0, round($carFullCharge - $paid, 2));
+        $carRows[] = [$cd['veh'], $cd['who'], $cd['n'], $cd['tot'], $paid, $bal];
+    }
+
+    $groups = [
+        [
+            ['title' => 'By charge item', 'span' => 1.25, 'min' => 420,
+             'cols'  => [['label' => 'Charge Item', 'type' => 'text', 'w' => 2.2],
+                         ['label' => 'Entries', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Vehicles', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $itemRows,
+             'total' => ['Total', $nItems, $nCars, $tot, $tot > 0 ? 1.0 : null],
+             'empty' => 'No vehicle charges recorded in this period.'],
+            ['title' => 'By vehicle stock status', 'span' => 1, 'min' => 380,
+             'cols'  => [['label' => 'Status', 'type' => 'chip', 'w' => 1.8],
+                         ['label' => 'Vehicles', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Items', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $typeRows,
+             'total' => ['Total', $nCars, $nItems, $tot, $tot > 0 ? 1.0 : null],
+             'empty' => 'No vehicle charges recorded in this period.'],
+        ],
+        [
+            ['title' => 'By month', 'aside' => 'by charge date', 'span' => 1, 'min' => 380,
+             'cols'  => [['label' => 'Month', 'type' => 'text', 'w' => 1.6, 'wrap' => false],
+                         ['label' => 'Vehicles', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Items', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Charged (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $monthRows,
+             'total' => ['Total', $nCars, $nItems, $tot, $tot > 0 ? 1.0 : null]],
+            ['title' => 'Top inventory vehicles billed', 'aside' => 'top ' . min(12, count($byCar)), 'span' => 1.3, 'min' => 480,
+             'cols'  => [['label' => 'Vehicle', 'type' => 'text', 'w' => 2.4],
+                         ['label' => 'Client / Account', 'type' => 'text', 'w' => 1.8],
+                         ['label' => 'Items', 'type' => 'int', 'w' => 0.8],
+                         ['label' => 'Charged', 'type' => 'money', 'w' => 1.6],
+                         ['label' => 'Collected', 'type' => 'money', 'w' => 1.6],
+                         ['label' => 'Balance', 'type' => 'money', 'w' => 1.6]],
+             'rows'  => $carRows,
+             'empty' => 'No inventory vehicle charges recorded in this period.'],
+        ],
+    ];
+
+    $register = [
+        'title' => 'Register of inventory vehicle charges',
+        'aside' => wkrPlural($nItems, 'charge') . ' · ' . wkrPlural($nCars, 'vehicle'),
+        'cols'  => [
+            ['label' => 'Date',         'type' => 'date',  'w' => 6.4, 'xw' => 13],
+            ['label' => 'Vehicle',      'type' => 'text',  'w' => 12,  'xw' => 26, 'sub' => [2, 3]],
+            ['label' => 'Reg. No.',     'type' => 'text',  'w' => 6.5, 'xw' => 13, 'screen' => false],
+            ['label' => 'Chassis',      'type' => 'text',  'w' => 8,   'xw' => 18, 'screen' => false],
+            ['label' => 'Stock Status', 'type' => 'chip',  'w' => 7.2, 'xw' => 16],
+            ['label' => 'Client / Account', 'type' => 'text', 'w' => 10, 'xw' => 22],
+            ['label' => 'Charge Item',  'type' => 'text',  'w' => 11,  'xw' => 22, 'sub' => [7]],
+            ['label' => 'Notes',        'type' => 'text',  'w' => 9,   'xw' => 22, 'screen' => false],
+            ['label' => 'Recorded By',  'type' => 'text',  'w' => 7.5, 'xw' => 16],
+            ['label' => 'Amount',       'type' => 'money', 'w' => 7.8, 'xw' => 16, 'sum' => true],
+        ],
+        'rows'     => $rows,
+        'total'    => [null, wkrPlural($nCars, 'vehicle'), '', '', '', '', wkrPlural($nItems, 'item'), '', '', $tot],
+        'hrefs'    => $hrefs,
+        'href_col' => 1,
+        'empty'    => 'No inventory vehicle charges were recorded in this period.',
+    ];
+
+    return [
+        'key'       => 'income',
+        'sub'       => 'internal',
+        'scope'     => '',
+        'short'     => $sec['short'],
+        'title'     => $sec['title'],
+        'doc_title' => 'Internal Service — Inventory Vehicle Billing',
+        'icon'      => $sec['icon'],
+        'blurb'     => 'Ancillary vehicle charges billed on inventory cars (plates, registration, transfer, insurance, valuation, detailing, etc.) and lead collections.',
+        'period'    => $p,
+        'kpis'      => $kpis,
+        'groups'    => $groups,
+        'register'  => $register,
+        'notes'     => [
+            'Covers vehicle charges (car_charges) recorded on inventory vehicles dated within the selected period.',
+            'Collected and Outstanding reflect non-voided ancillary charge receipts recorded on linked CRM deals.',
+            'Click any vehicle row in the register to inspect or update its ancillary charges.',
         ],
     ];
 }
@@ -1629,27 +1942,33 @@ function wkrLpoReport(PDO $db, array $p): array
     ];
 }
 
-/** Workshop Expenses report for the period. */
+/** Workshop Expenses report for the period (including auto-recorded paid & unpaid LPOs). */
 function wkrExpenseReport(PDO $db, array $p): array
 {
+    lpoSchemaEnsure($db);
     $sec = wkrIncomeSections()['expense'];
     $catLabels = [
+        'lpo' => 'LPO / Parts & Supplies',
         'salaries' => 'Salaries & Wages', 'rent' => 'Rent & Premises', 'fuel' => 'Fuel & Transport',
         'utilities' => 'Utilities', 'marketing' => 'Marketing & Ads', 'maintenance' => 'Premises Maintenance',
         'office' => 'Office & Stationery', 'insurance' => 'Insurance', 'taxes' => 'Taxes & Levies', 'other' => 'Other',
     ];
-    $methodLabels = ['cash' => 'Cash', 'mpesa' => 'M-Pesa', 'bank' => 'Bank Transfer', 'cheque' => 'Cheque'];
+    $methodLabels = ['cash' => 'Cash', 'mpesa' => 'M-Pesa', 'bank' => 'Bank Transfer', 'cheque' => 'Cheque', 'unpaid' => 'Unpaid'];
 
     $list = [];
     if (wkrDbHas($db, 'expenses')) {
-        $hasRec = wkrDbHas($db, 'expenses', 'recorded_by');
-        $hasNum = wkrDbHas($db, 'expenses', 'expense_number');
-        $numCol = $hasNum ? 'e.expense_number' : "CONCAT('EXP-', e.id) AS expense_number";
-        $recCol = $hasRec ? 'u.name AS recorded_by_name' : "'' AS recorded_by_name";
+        $hasRec  = wkrDbHas($db, 'expenses', 'recorded_by');
+        $hasNum  = wkrDbHas($db, 'expenses', 'expense_number');
+        $hasLpo  = wkrDbHas($db, 'expenses', 'lpo_id');
+        $hasPst  = wkrDbHas($db, 'expenses', 'payment_status');
+        $numCol  = $hasNum ? 'e.expense_number' : "CONCAT('EXP-', e.id) AS expense_number";
+        $recCol  = $hasRec ? 'u.name AS recorded_by_name' : "'' AS recorded_by_name";
+        $lpoCol  = $hasLpo ? 'e.lpo_id' : 'NULL AS lpo_id';
+        $pstCol  = $hasPst ? "COALESCE(e.payment_status, 'paid') AS payment_status" : "'paid' AS payment_status";
         $recJoin = $hasRec ? 'LEFT JOIN users u ON u.id = e.recorded_by' : '';
         $st = $db->prepare("
-            SELECT e.id, {$numCol}, e.category, e.description, e.amount, e.expense_date,
-                   e.payment_method, e.reference, e.vendor, {$recCol}
+            SELECT e.id, {$numCol}, {$lpoCol}, e.category, e.description, e.amount, e.expense_date,
+                   e.payment_method, {$pstCol}, e.reference, e.vendor, {$recCol}
             FROM expenses e
             {$recJoin}
             WHERE DATE(e.expense_date) BETWEEN ? AND ?
@@ -1659,21 +1978,31 @@ function wkrExpenseReport(PDO $db, array $p): array
         $list = $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    $tot    = 0.0;
-    $byCat  = [];
-    $byMeth = [];
-    $byVend = [];
-    $months = wkrMonthBuckets($p, ['n' => 0, 'total' => 0.0]);
-    $rows   = [];
-    $hrefs  = [];
-    $canEdit = canWrite('expenses');
+    $tot      = 0.0;
+    $paidTot  = 0.0;
+    $unpaidTot = 0.0;
+    $byCat    = [];
+    $byMeth   = [];
+    $byVend   = [];
+    $months   = wkrMonthBuckets($p, ['n' => 0, 'total' => 0.0]);
+    $rows     = [];
+    $hrefs    = [];
+    $canEdit  = canWrite('expenses');
+    $payTone  = static fn(string $ps): array => match ($ps) {
+        'unpaid'  => ['Unpaid', 'critical'],
+        'partial' => ['Partial', 'warn'],
+        default   => ['Paid', 'good'],
+    };
 
     foreach ($list as $i => $r) {
         $amt = (float)$r['amount'];
         $cat = (string)($r['category'] ?? 'other');
         $mth = (string)($r['payment_method'] ?? 'cash');
+        $pst = (string)($r['payment_status'] ?? 'paid');
         $vnd = trim((string)($r['vendor'] ?? '')) ?: 'Unspecified vendor';
         $tot += $amt;
+        if ($pst === 'unpaid') $unpaidTot += $amt;
+        elseif ($pst === 'paid') $paidTot += $amt;
 
         $byCat[$cat]   = ($byCat[$cat] ?? ['n' => 0, 'total' => 0.0]);
         $byCat[$cat]['n']++; $byCat[$cat]['total'] += $amt;
@@ -1690,6 +2019,7 @@ function wkrExpenseReport(PDO $db, array $p): array
             $months[$mk]['total'] += $amt;
         }
 
+        [$pLbl, $pTn] = $payTone($pst);
         $rows[] = [
             (string)$r['expense_number'],
             substr((string)$r['expense_date'], 0, 10),
@@ -1697,11 +2027,16 @@ function wkrExpenseReport(PDO $db, array $p): array
             (string)$r['description'],
             trim((string)($r['vendor'] ?? '')),
             $methodLabels[$mth] ?? ucfirst($mth),
+            ['t' => $pLbl, 'tone' => $pTn],
             trim((string)($r['reference'] ?? '')),
             trim((string)($r['recorded_by_name'] ?? '')),
             $amt,
         ];
-        if ($canEdit) $hrefs[$i] = BASE_URL . '/modules/expenses/edit.php?id=' . (int)$r['id'];
+        if (!empty($r['lpo_id'])) {
+            $hrefs[$i] = BASE_URL . '/modules/lpo/view.php?id=' . (int)$r['lpo_id'];
+        } elseif ($canEdit) {
+            $hrefs[$i] = BASE_URL . '/modules/expenses/edit.php?id=' . (int)$r['id'];
+        }
     }
     $n = count($list);
 
@@ -1716,11 +2051,13 @@ function wkrExpenseReport(PDO $db, array $p): array
 
     $kpis = [
         ['label' => 'Total Expenses', 'value' => $tot, 'type' => 'money',
-         'note' => wkrPlural($n, 'expense'), 'tone' => 'critical'],
+         'note' => wkrPlural($n, 'expense') . ($unpaidTot > 0 ? ' (incl. unpaid LPOs)' : ''), 'tone' => 'critical'],
+        ['label' => 'Paid Expenses', 'value' => $paidTot, 'type' => 'money',
+         'note' => $tot > 0 ? number_format(($paidTot / $tot) * 100, 1) . '% settled' : 'None settled', 'tone' => 'good'],
+        ['label' => 'Unpaid LPOs', 'value' => $unpaidTot, 'type' => 'money',
+         'note' => $unpaidTot > 0 ? 'Awaiting supplier payment' : 'No unpaid LPOs', 'tone' => $unpaidTot > 0 ? 'warn' : 'good'],
         ['label' => 'Top Category', 'value' => $topCatVal, 'type' => 'money',
-         'note' => $topCatKey !== null ? ($catLabels[$topCatKey] ?? ucfirst($topCatKey)) : 'None recorded', 'tone' => 'warn'],
-        ['label' => 'Top Payment Method', 'value' => $topMetVal, 'type' => 'money',
-         'note' => $topMetKey !== null ? ($methodLabels[$topMetKey] ?? ucfirst($topMetKey)) : 'None recorded', 'tone' => 'info'],
+         'note' => $topCatKey !== null ? ($catLabels[$topCatKey] ?? ucfirst($topCatKey)) : 'None recorded', 'tone' => 'info'],
         ['label' => 'Average Expense', 'value' => $n ? $tot / $n : 0, 'type' => 'money',
          'note' => 'per entry', 'tone' => 'mute'],
     ];
@@ -1788,18 +2125,19 @@ function wkrExpenseReport(PDO $db, array $p): array
         'cols'  => [
             ['label' => 'Expense No.', 'type' => 'text',  'w' => 8,   'xw' => 16],
             ['label' => 'Date',        'type' => 'date',  'w' => 6.4, 'xw' => 13],
-            ['label' => 'Category',    'type' => 'text',  'w' => 10,  'xw' => 20],
-            ['label' => 'Description', 'type' => 'text',  'w' => 15,  'xw' => 32, 'sub' => [4, 6]],
+            ['label' => 'Category',    'type' => 'text',  'w' => 10,  'xw' => 22],
+            ['label' => 'Description', 'type' => 'text',  'w' => 14,  'xw' => 30, 'sub' => [4, 7]],
             ['label' => 'Vendor',      'type' => 'text',  'w' => 9,   'xw' => 20, 'screen' => false],
-            ['label' => 'Method',      'type' => 'text',  'w' => 6.8, 'xw' => 14],
+            ['label' => 'Method',      'type' => 'text',  'w' => 6.4, 'xw' => 13],
+            ['label' => 'Payment',     'type' => 'chip',  'w' => 5.8, 'xw' => 12],
             ['label' => 'Reference',   'type' => 'text',  'w' => 7,   'xw' => 15, 'screen' => false],
             ['label' => 'Recorded By', 'type' => 'text',  'w' => 8,   'xw' => 18],
             ['label' => 'Amount',      'type' => 'money', 'w' => 8,   'xw' => 16, 'sum' => true],
         ],
         'rows'  => $rows,
-        'total' => ['Total', null, wkrPlural($n, 'expense'), '', '', '', '', '', $tot],
+        'total' => ['Total', null, wkrPlural($n, 'expense'), '', '', '', '', '', '', $tot],
         'hrefs' => $hrefs,
-        'href_col' => $canEdit ? 0 : null,
+        'href_col' => $hrefs ? 0 : null,
         'empty' => 'No expenses were recorded in this period.',
     ];
 
@@ -1811,31 +2149,32 @@ function wkrExpenseReport(PDO $db, array $p): array
         'title'     => $sec['title'],
         'doc_title' => 'Workshop Expense Report',
         'icon'      => $sec['icon'],
-        'blurb'     => 'Operational expenses recorded for the period, broken down by category, payment method, and vendor.',
+        'blurb'     => 'Operational expenses and LPO obligations (paid and unpaid) recorded for the period.',
         'period'    => $p,
         'kpis'      => $kpis,
         'groups'    => $groups,
         'register'  => $register,
         'notes'     => [
-            'Expenses are drawn from the recorded expense ledger by expense date.',
-            'Parts purchase orders are reported separately under LPO; internal stock vehicle maintenance billing is under Quotation/Invoice → Internal Service.',
+            'All non-cancelled LPOs (both paid and unpaid) are automatically recorded as expenses under LPO / Parts & Supplies.',
+            'Payment status shows Paid, Partial, or Unpaid; LPO payments recorded on the LPO screen update both the LPO and its linked expense.',
         ],
     ];
 }
 
-/** Compact badges for the five Income sections (and CS vs Internal split) shown in the modal & pills. */
+/** Compact badges for the six Income sections shown in the modal & tabs. */
 function wkrIncomeHeadlines(PDO $db, array $p): array
 {
     $out = [
-        'quotation'    => '',
-        'quotation_cs' => 0,
+        'quotation'          => '',
+        'quotation_cs'       => 0,
         'quotation_internal' => 0,
-        'invoice'      => '',
-        'invoice_cs'   => 0,
-        'invoice_internal' => 0,
-        'lpo'          => '',
-        'income'       => '',
-        'expense'      => '',
+        'invoice'            => '',
+        'invoice_cs'         => 0,
+        'invoice_internal'   => 0,
+        'internal'           => '',
+        'lpo'                => '',
+        'income'             => '',
+        'expense'            => '',
     ];
     $args = [$p['from'], $p['to']];
     try {
@@ -1875,12 +2214,24 @@ function wkrIncomeHeadlines(PDO $db, array $p): array
     } catch (\Throwable $e) {}
 
     try {
+        if (wkrDbHas($db, 'car_charges')) {
+            $st = $db->prepare("SELECT COALESCE(SUM(cc.amount), 0)
+                                FROM car_charges cc
+                                JOIN cars c ON c.id = cc.car_id
+                                WHERE DATE(COALESCE(cc.created_at, c.created_at)) BETWEEN ? AND ?");
+            $st->execute($args);
+            $out['internal'] = wkrCompactMoney((float)$st->fetchColumn());
+        }
+    } catch (\Throwable $e) {}
+
+    try {
         $st = $db->prepare("SELECT COALESCE(SUM(total), 0) FROM lpo WHERE date BETWEEN ? AND ? AND status <> 'cancelled'");
         $st->execute($args);
         $out['lpo'] = wkrCompactMoney((float)$st->fetchColumn());
     } catch (\Throwable $e) {}
 
     try {
+        lpoSchemaEnsure($db);
         if (wkrDbHas($db, 'expenses')) {
             $st = $db->prepare("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE DATE(expense_date) BETWEEN ? AND ?");
             $st->execute($args);

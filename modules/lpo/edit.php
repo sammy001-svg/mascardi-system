@@ -90,6 +90,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $iStmt->execute([$id, $invId, $desc, $qty, $unit, $price, $qty * $price]);
             }
 
+            lpoSyncExpense($db, $id, (int)(authUser()['id'] ?? 0) ?: null);
+
             $db->commit();
             logActivity('update', 'lpo', $id, "Updated LPO {$lpo['lpo_number']}");
             setFlash('success', "LPO {$lpo['lpo_number']} updated.");

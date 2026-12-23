@@ -1,12 +1,15 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../lpo/_lpo.php';
 requireLogin();
 canAccess('expenses') || redirect(BASE_URL . '/index.php');
 
 $pageTitle = 'Expenses';
 $db = getDB();
+lpoSchemaEnsure($db);
 
 $filterCat    = $_GET['cat']    ?? '';
+$filterPay    = $_GET['pay']    ?? '';
 $filterPeriod = $_GET['period'] ?? 'this_month';
 $search       = trim($_GET['q'] ?? '');
 
@@ -34,6 +37,7 @@ switch ($filterPeriod) {
 }
 
 $categories = [
+    'lpo'         => ['label' => 'LPO / Parts & Supplies', 'icon' => 'fa-cart-shopping',   'color' => '#0284c7'],
     'salaries'    => ['label' => 'Salaries & Wages',     'icon' => 'fa-users',              'color' => '#2563eb'],
     'rent'        => ['label' => 'Rent & Premises',      'icon' => 'fa-building',            'color' => '#7c3aed'],
     'fuel'        => ['label' => 'Fuel & Transport',     'icon' => 'fa-gas-pump',            'color' => '#d97706'],
@@ -49,6 +53,10 @@ $categories = [
 $where  = ['DATE(e.expense_date) BETWEEN ? AND ?'];
 $params = [$dateFrom, $dateTo];
 if ($filterCat) { $where[] = 'e.category = ?'; $params[] = $filterCat; }
+if (in_array($filterPay, ['paid', 'partial', 'unpaid'], true)) {
+    $where[] = "COALESCE(e.payment_status, 'paid') = ?";
+    $params[] = $filterPay;
+}
 if ($search)    {
     $where[] = '(e.description LIKE ? OR e.vendor LIKE ? OR e.reference LIKE ?)';
     $params  = array_merge($params, ["%$search%", "%$search%", "%$search%"]);
@@ -120,6 +128,12 @@ include __DIR__ . '/../../includes/header.php';
                 <option value="<?= $k ?>" <?= $filterCat===$k?'selected':'' ?>><?= $c['label'] ?></option>
                 <?php endforeach; ?>
             </select>
+            <select name="pay" class="form-select form-select-sm" style="width:140px">
+                <option value="">All Payment</option>
+                <option value="paid" <?= $filterPay==='paid'?'selected':'' ?>>Paid</option>
+                <option value="partial" <?= $filterPay==='partial'?'selected':'' ?>>Partial</option>
+                <option value="unpaid" <?= $filterPay==='unpaid'?'selected':'' ?>>Unpaid</option>
+            </select>
             <input type="text" name="q" class="form-control form-control-sm" style="width:200px"
                    placeholder="Search description, vendor…" value="<?= e($search) ?>">
             <button class="btn btn-sm btn-primary"><i class="fa fa-filter me-1"></i>Filter</button>
@@ -169,6 +183,7 @@ include __DIR__ . '/../../includes/header.php';
                     <th>Description</th>
                     <th>Vendor</th>
                     <th>Method</th>
+                    <th>Status</th>
                     <th>Reference</th>
                     <th class="text-end">Amount</th>
                     <th>Recorded By</th>
@@ -178,6 +193,7 @@ include __DIR__ . '/../../includes/header.php';
             <tbody>
             <?php foreach ($expenses as $exp):
                 $ci = $categories[$exp['category']] ?? ['label'=>ucfirst($exp['category']),'color'=>'#64748b','icon'=>'fa-circle-dot'];
+                $expPayStat = (string)($exp['payment_status'] ?? 'paid');
             ?>
             <tr>
                 <td class="ps-3 text-muted small"><?= fmtDate($exp['expense_date'],'d M Y') ?></td>
@@ -186,24 +202,39 @@ include __DIR__ . '/../../includes/header.php';
                         <i class="fa <?= $ci['icon'] ?> me-1"></i><?= $ci['label'] ?>
                     </span>
                 </td>
-                <td class="fw-medium"><?= e($exp['description']) ?></td>
+                <td class="fw-medium">
+                    <?php if (!empty($exp['lpo_id'])): ?>
+                    <a href="<?= BASE_URL ?>/modules/lpo/view.php?id=<?= (int)$exp['lpo_id'] ?>" class="text-decoration-none fw-semibold">
+                        <?= e($exp['description']) ?>
+                    </a>
+                    <?php else: ?>
+                    <?= e($exp['description']) ?>
+                    <?php endif; ?>
+                </td>
                 <td class="small text-muted"><?= e($exp['vendor'] ?: '—') ?></td>
                 <td><span class="badge bg-light text-dark border" style="font-size:11px"><?= ucfirst($exp['payment_method']) ?></span></td>
+                <td><?= statusBadge($expPayStat) ?></td>
                 <td><code style="font-size:11px"><?= e($exp['reference'] ?: '—') ?></code></td>
                 <td class="text-end fw-semibold text-danger"><?= money((float)$exp['amount']) ?></td>
                 <td class="small text-muted"><?= e($exp['recorded_by_name'] ?? '—') ?></td>
                 <td class="pe-3">
                     <div class="d-flex gap-1">
+                        <?php if (!empty($exp['lpo_id'])): ?>
+                        <a href="<?= BASE_URL ?>/modules/lpo/view.php?id=<?= (int)$exp['lpo_id'] ?>#lpoPayments"
+                           class="btn btn-xs btn-outline-primary" title="Manage LPO & Payment">
+                            <i class="fa fa-truck-ramp-box"></i>
+                        </a>
+                        <?php endif; ?>
                         <?php if ($exp['receipt_file']): ?>
                         <a href="<?= BASE_URL ?>/uploads/receipts/<?= e(basename($exp['receipt_file'])) ?>"
                            target="_blank" class="btn btn-xs btn-outline-secondary" title="View Receipt">
                             <i class="fa fa-receipt"></i>
                         </a>
                         <?php endif; ?>
-                        <?php if (canWrite('expenses')): ?>
+                        <?php if (empty($exp['lpo_id']) && canWrite('expenses')): ?>
                         <a href="edit.php?id=<?= $exp['id'] ?>" class="btn btn-xs btn-outline-secondary"><i class="fa fa-pen"></i></a>
                         <?php endif; ?>
-                        <?php if (canEditDelete()): ?>
+                        <?php if (empty($exp['lpo_id']) && canEditDelete()): ?>
                         <form method="POST" action="delete.php" class="d-inline"
                               onsubmit="return confirm('Delete this expense?')">
                             <input type="hidden" name="id" value="<?= $exp['id'] ?>">

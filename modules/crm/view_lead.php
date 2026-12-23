@@ -1068,6 +1068,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($principal <= 0)                     $credErrors[] = 'Enter the credit amount.';
         if ($monthly <= 0)                       $credErrors[] = 'Enter the monthly payment.';
         if (!$firstDue || !strtotime($firstDue)) $credErrors[] = 'Set the first payment date.';
+        $curYear = (int)substr((string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d')), 0, 4);
+        if ((int)substr($agrDate, 0, 4) > $curYear) {
+            $credErrors[] = 'Agreement date cannot be in a future year (' . substr($agrDate, 0, 4) . ').';
+        }
         if ($penaltyType === 'percent' && ($penaltyVal < 0 || $penaltyVal > 100)) {
             $credErrors[] = 'A percentage penalty must be between 0 and 100.';
         }

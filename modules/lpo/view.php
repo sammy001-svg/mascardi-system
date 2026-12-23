@@ -2,18 +2,49 @@
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/notifications.php';
 require_once __DIR__ . '/../../includes/mailer.php';
+require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/_lpo.php';
+require_once __DIR__ . '/../finance/_accounts.php';
 requireLogin();
 canAccess('lpo') || die('Access denied.');
 $id=(int)($_GET['id']??0); if(!$id) redirect(BASE_URL.'/modules/lpo/index.php');
 $db=getDB();
+lpoSchemaEnsure($db);
 $stmt=$db->prepare("SELECT l.*,s.name AS supplier_name,s.contact_person,s.phone AS supplier_phone,s.email AS supplier_email,s.address AS supplier_address,s.pin_number AS supplier_pin,pr.request_number AS linked_qr_number,pr.id AS linked_qr_id FROM lpo l JOIN suppliers s ON s.id=l.supplier_id LEFT JOIN parts_requests pr ON pr.id=l.parts_request_id WHERE l.id=?");
 $stmt->execute([$id]); $lpo=$stmt->fetch();
 if(!$lpo){setFlash('error','Not found.');redirect(BASE_URL.'/modules/lpo/index.php');}
 $items=$db->prepare("SELECT * FROM lpo_items WHERE lpo_id=? ORDER BY id"); $items->execute([$id]); $items=$items->fetchAll();
 
+// Ensure this LPO is synced with expenses (unpaid, partial, or paid)
+lpoSyncExpense($db, $id);
+$stmt->execute([$id]);
+$lpo = $stmt->fetch();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['lpo_action'])) {
+    verifyCsrf();
+    $meId = (int)(authUser()['id'] ?? 0);
+    if ($_POST['lpo_action'] === 'record_payment') {
+        lpoCanPay() || die('Permission denied.');
+        $res = lpoRecordPayment($db, $id, $_POST, $meId);
+        if ($res['ok']) {
+            setFlash('success', "Recorded payment {$res['payment_number']} (" . money((float)$_POST['amount']) . "). LPO & Expense updated to " . ucfirst($res['payment_status']) . '.');
+        } else {
+            setFlash('error', $res['error']);
+        }
+        redirect('view.php?id=' . $id . '#lpoPayments');
+    } elseif ($_POST['lpo_action'] === 'void_payment') {
+        lpoCanVoidPayment() || die('Permission denied.');
+        $payId = (int)($_POST['payment_id'] ?? 0);
+        $res = lpoVoidPayment($db, $payId, $meId, (string)($_POST['void_reason'] ?? ''));
+        setFlash($res['ok'] ? 'success' : 'error', $res['ok'] ? 'Payment reversed and expense updated.' : $res['error']);
+        redirect('view.php?id=' . $id . '#lpoPayments');
+    }
+}
+
 if(isset($_GET['status'])){
     canWrite('lpo') || die('Permission denied.');
     $db->prepare("UPDATE lpo SET status=? WHERE id=?")->execute([$_GET['status'],$id]);
+    lpoSyncExpense($db, $id, (int)(authUser()['id'] ?? 0) ?: null);
     // Email supplier when LPO is marked sent
     if ($_GET['status'] === 'sent' && $lpo['supplier_email'] && filter_var($lpo['supplier_email'], FILTER_VALIDATE_EMAIL)) {
         $subj = "Purchase Order " . $lpo['lpo_number'] . " from " . getSetting('company_name', 'Mascardi System');
@@ -58,8 +89,14 @@ if(isset($_GET['status'])){
 }
 
 /* Where this order sits in the job, and the orders raised alongside it. */
-require_once __DIR__ . '/../../includes/workflow.php';
-require_once __DIR__ . '/_lpo.php';
+$lpoPayments = lpoPaymentsFor($db, $id, true);
+$lpoExpense  = lpoLinkedExpense($db, $id);
+$lpoTotal    = (float)$lpo['total'];
+$lpoPaid     = (float)($lpo['amount_paid'] ?? 0);
+$lpoBalance  = max(0.0, round($lpoTotal - $lpoPaid, 2));
+$lpoPayStat  = (string)($lpo['payment_status'] ?? lpoPaymentStatusFor($lpoTotal, $lpoPaid));
+$canPayLpo   = lpoCanPay() && $lpoBalance > 0.009 && (string)$lpo['status'] !== 'cancelled';
+
 $lpoQuote = null; $lpoJob = null;
 try {
     if (!empty($lpo['quotation_id'])) {
@@ -72,6 +109,76 @@ try {
     }
 } catch (\Throwable $e) {}
 $siblings = array_values(array_filter(lpoBatch($db, (string)($lpo['batch_ref'] ?? '')), fn($b) => (int)$b['id'] !== $id));
+
+if ($canPayLpo) {
+    ob_start();
+    $acctHtml = acctSelect($db, 'account_id', 0, 'form-select');
+    ?>
+    <style>
+    #lpoPayModal .modal-content{background:#ffffff !important;color:#101828 !important;border:1px solid #d0d9e8 !important;border-radius:16px !important;opacity:1 !important}
+    #lpoPayModal .modal-content::before,#lpoPayModal .modal-content::after{display:none !important}
+    [data-theme="dark"] #lpoPayModal .modal-content{background:#101a30 !important;color:#e6edf7 !important;border:1px solid #2a3f66 !important}
+    </style>
+    <div class="modal fade" id="lpoPayModal" tabindex="-1" aria-labelledby="lpoPayModalH" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form method="POST" class="modal-content">
+                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                <input type="hidden" name="lpo_action" value="record_payment">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0" id="lpoPayModalH"><i class="fa fa-money-bill-wave me-2 text-success"></i>Record LPO Payment</h5>
+                        <div class="text-muted small"><?= e($lpo['lpo_number']) ?> · <?= e($lpo['supplier_name']) ?></div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label fw-semibold">Amount (KES) <span class="text-danger">*</span></label>
+                            <input type="number" name="amount" class="form-control" step="0.01" min="0.01"
+                                   max="<?= number_format($lpoBalance, 2, '.', '') ?>"
+                                   value="<?= number_format($lpoBalance, 2, '.', '') ?>" required>
+                            <div class="form-text">Remaining balance: <?= money($lpoBalance) ?></div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label fw-semibold">Payment Date <span class="text-danger">*</span></label>
+                            <input type="date" name="payment_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label fw-semibold">Method <span class="text-danger">*</span></label>
+                            <select name="payment_method" class="form-select" required>
+                                <option value="bank">Bank Transfer</option>
+                                <option value="mpesa">M-Pesa</option>
+                                <option value="cash">Cash</option>
+                                <option value="cheque">Cheque</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label fw-semibold">Reference / Txn Code</label>
+                            <input type="text" name="reference" class="form-control" maxlength="120" placeholder="e.g. EFT / M-Pesa code">
+                        </div>
+                        <?php if ($acctHtml !== ''): ?>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">Paid From Account</label>
+                            <?= $acctHtml ?>
+                        </div>
+                        <?php endif; ?>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">Notes</label>
+                            <input type="text" name="notes" class="form-control" maxlength="255" placeholder="Optional payment note">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-success"><i class="fa fa-check me-1"></i>Save Payment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <?php
+    $extraModal = ob_get_clean();
+}
 
 $pageTitle=$lpo['lpo_number'];
 include __DIR__ . '/../../includes/header.php';
@@ -99,9 +206,14 @@ wfRail(wfStepOf('lpo'), wfContext([
     <a href="batch.php?ref=<?= e(urlencode((string)$lpo['batch_ref'])) ?>" class="ms-auto small">See all <?= count($siblings) + 1 ?> orders</a>
 </div>
 <?php endif; ?>
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h5 class="mb-0">LPO: <strong><?= e($lpo['lpo_number']) ?></strong> <?= statusBadge($lpo['status']) ?></h5>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h5 class="mb-0">LPO: <strong><?= e($lpo['lpo_number']) ?></strong> <?= statusBadge($lpo['status']) ?> <?= statusBadge($lpoPayStat) ?></h5>
     <div class="d-flex gap-2 flex-wrap">
+        <?php if ($canPayLpo): ?>
+        <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#lpoPayModal">
+            <i class="fa fa-money-bill-wave me-1"></i>Record Payment
+        </button>
+        <?php endif; ?>
         <a href="print.php?id=<?= $id ?>" class="btn btn-sm btn-outline-dark" target="_blank"><i class="fa fa-print me-1"></i>Print / PDF</a>
         <?php if($lpo['status']==='draft' && canWrite('lpo')): ?>
         <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
@@ -159,11 +271,23 @@ wfRail(wfStepOf('lpo'), wfContext([
                 <dt class="col-5 text-muted">Approved By</dt><dd class="col-7"><?= e($lpo['approved_by']??'—') ?></dd>
             </dl>
         </div></div>
-        <div class="card"><div class="card-header">Totals</div><div class="card-body">
+        <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><span>Totals &amp; Payment</span><?= statusBadge($lpoPayStat) ?></div><div class="card-body">
             <table class="table table-sm mb-0">
                 <tr><td class="text-muted">Subtotal</td><td class="text-end"><?= money($lpo['subtotal']) ?></td></tr>
                 <tr><td class="text-muted">VAT (<?= $lpo['tax_rate'] ?>%)</td><td class="text-end"><?= money($lpo['tax_amount']) ?></td></tr>
-                <tr class="table-warning"><td><strong>Total</strong></td><td class="text-end"><strong><?= money($lpo['total']) ?></strong></td></tr>
+                <tr class="table-warning"><td><strong>Total</strong></td><td class="text-end"><strong><?= money($lpoTotal) ?></strong></td></tr>
+                <tr><td class="text-muted">Amount Paid</td><td class="text-end text-success fw-semibold"><?= money($lpoPaid) ?></td></tr>
+                <tr><td class="text-muted">Balance Due</td><td class="text-end fw-bold <?= $lpoBalance > 0.009 ? 'text-danger' : 'text-success' ?>"><?= money($lpoBalance) ?></td></tr>
+                <?php if ($lpoExpense): ?>
+                <tr>
+                    <td class="text-muted">Expense Ref</td>
+                    <td class="text-end">
+                        <a href="<?= BASE_URL ?>/modules/expenses/index.php?period=all&q=<?= urlencode((string)$lpo['lpo_number']) ?>" class="small fw-semibold text-decoration-none">
+                            <?= e($lpoExpense['expense_number'] ?: 'Recorded') ?>
+                        </a>
+                    </td>
+                </tr>
+                <?php endif; ?>
             </table>
         </div></div>
     </div>
@@ -185,6 +309,66 @@ wfRail(wfStepOf('lpo'), wfContext([
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+            </div>
+        </div>
+        <div class="card mt-3" id="lpoPayments">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="fa fa-money-bill-wave me-2 text-success"></i>Supplier Payments</span>
+                <?php if ($canPayLpo): ?>
+                <button type="button" class="btn btn-xs btn-success" data-bs-toggle="modal" data-bs-target="#lpoPayModal">
+                    <i class="fa fa-plus me-1"></i>Record Payment
+                </button>
+                <?php endif; ?>
+            </div>
+            <div class="card-body p-0">
+                <?php if (!$lpoPayments): ?>
+                <div class="p-3 text-muted small">
+                    No payments recorded yet. This LPO is automatically tracked as an <strong>Unpaid</strong> expense (<?= money($lpoTotal) ?>).
+                </div>
+                <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0" style="font-size:13px">
+                        <thead>
+                            <tr>
+                                <th class="ps-3">Receipt</th>
+                                <th>Date</th>
+                                <th>Method</th>
+                                <th>Account</th>
+                                <th>Reference</th>
+                                <th class="text-end">Amount</th>
+                                <th>Recorded By</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($lpoPayments as $lp): $isVoid = !empty($lp['voided_at']); ?>
+                        <tr class="<?= $isVoid ? 'opacity-50 text-decoration-line-through' : '' ?>">
+                            <td class="ps-3"><code><?= e($lp['payment_number']) ?></code></td>
+                            <td><?= fmtDate($lp['payment_date']) ?></td>
+                            <td><span class="badge bg-light text-dark border"><?= e(ucfirst($lp['payment_method'])) ?></span></td>
+                            <td class="small"><?= e($lp['account_name'] ?: '—') ?></td>
+                            <td class="small"><code><?= e($lp['reference'] ?: '—') ?></code></td>
+                            <td class="text-end fw-semibold <?= $isVoid ? 'text-muted' : 'text-success' ?>"><?= money((float)$lp['amount']) ?></td>
+                            <td class="small text-muted"><?= e($lp['by_name'] ?: '—') ?></td>
+                            <td class="pe-3 text-end">
+                                <?php if (!$isVoid && lpoCanVoidPayment()): ?>
+                                <form method="POST" class="d-inline" onsubmit="return confirm('Reverse payment <?= e($lp['payment_number']) ?>?')">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                    <input type="hidden" name="lpo_action" value="void_payment">
+                                    <input type="hidden" name="payment_id" value="<?= (int)$lp['id'] ?>">
+                                    <input type="hidden" name="void_reason" value="Reversed on LPO">
+                                    <button type="submit" class="btn btn-xs btn-outline-danger" title="Reverse payment"><i class="fa fa-rotate-left"></i></button>
+                                </form>
+                                <?php elseif ($isVoid): ?>
+                                <span class="badge bg-secondary">Voided</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php endif; ?>
             </div>
         </div>
         <?php if($lpo['notes']): ?><div class="card mt-3"><div class="card-body small text-muted"><?= e($lpo['notes']) ?></div></div><?php endif; ?>

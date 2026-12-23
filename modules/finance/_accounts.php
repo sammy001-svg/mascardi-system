@@ -32,6 +32,7 @@
  */
 
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../lpo/_lpo.php';
 
 if (!function_exists('acctMigrate')) {
 
@@ -136,6 +137,7 @@ function acctRows(PDO $db, string $sql, array $args = []): array
 function acctAll(PDO $db, bool $includeClosed = false): array
 {
     acctMigrate($db);
+    lpoSchemaEnsure($db);
 
     $where = $includeClosed ? '1=1' : "a.status = 'active'";
 
@@ -145,6 +147,7 @@ function acctAll(PDO $db, bool $includeClosed = false): array
                COALESCE(cin.total,0)  AS in_credit,
                COALESCE(din.total,0)  AS in_deposits,
                COALESCE(eout.total,0) AS out_expenses,
+               COALESCE(lpout.total,0) AS out_lpo,
                COALESCE(pend.total,0) AS pending_in
           FROM cash_accounts a
      LEFT JOIN (SELECT account_id, SUM(amount) total FROM payments
@@ -157,12 +160,14 @@ function acctAll(PDO $db, bool $includeClosed = false): array
                  WHERE voided_at IS NULL GROUP BY account_id) din ON din.account_id = a.id
      LEFT JOIN (SELECT account_id, SUM(amount) total FROM expenses
                 GROUP BY account_id) eout ON eout.account_id = a.id
+     LEFT JOIN (SELECT account_id, SUM(amount) total FROM lpo_payments
+                 WHERE voided_at IS NULL GROUP BY account_id) lpout ON lpout.account_id = a.id
          WHERE $where
       ORDER BY a.status, a.sort_order, a.name");
 
     foreach ($rows as &$r) {
         $r['in']      = (float)$r['in_payments'] + (float)$r['in_credit'] + (float)$r['in_deposits'];
-        $r['out']     = (float)$r['out_expenses'];
+        $r['out']     = (float)$r['out_expenses'] + (float)$r['out_lpo'];
         $r['balance'] = (float)$r['opening_balance'] + $r['in'] - $r['out'];
         $r['label']   = acctLabel($r);
     }
@@ -252,11 +257,12 @@ function acctSelect(PDO $db, string $name = 'account_id', int $selected = 0,
 function acctStatement(PDO $db, int $accountId, string $from, string $to): array
 {
     acctMigrate($db);
+    lpoSchemaEnsure($db);
 
     $a = acctOne($db, $accountId);
     if (!$a) return ['account' => [], 'opening' => 0.0, 'closing' => 0.0, 'in' => 0.0, 'out' => 0.0, 'rows' => []];
 
-    // The four sources, as one list. Written out rather than looped so each
+    // The five sources, as one list. Written out rather than looped so each
     // keeps the description that makes sense for it — "Payment PMT-0012 from
     // Jane" reads; "movement 12" does not.
     $union = "
@@ -301,10 +307,21 @@ function acctStatement(PDO $db, int $accountId, string $from, string $to): array
                x.id, 'expense'
           FROM expenses x
          WHERE x.account_id = :a_x AND x.expense_date BETWEEN :f_x AND :t_x
+
+        UNION ALL
+        SELECT lp.payment_date, 'out', lp.amount,
+               'LPO Payment', COALESCE(lp.payment_number,''), COALESCE(s.name,''),
+               CONCAT('LPO ', COALESCE(l.lpo_number,'')), lp.payment_method,
+               lp.id, 'lpo_payment'
+          FROM lpo_payments lp
+     LEFT JOIN lpo l       ON l.id = lp.lpo_id
+     LEFT JOIN suppliers s ON s.id = l.supplier_id
+         WHERE lp.voided_at IS NULL
+           AND lp.account_id = :a_lp AND lp.payment_date BETWEEN :f_lp AND :t_lp
     ";
 
     $args = [];
-    foreach (['p', 'cp', 'd', 'x'] as $k) {
+    foreach (['p', 'cp', 'd', 'x', 'lp'] as $k) {
         $args['a_' . $k] = $accountId;
         $args['f_' . $k] = $from;
         $args['t_' . $k] = $to;
@@ -321,7 +338,8 @@ function acctStatement(PDO $db, int $accountId, string $from, string $to): array
         + COALESCE((SELECT SUM(amount) FROM crm_lead_deposits
                      WHERE account_id = ? AND voided_at IS NULL AND deposit_date < ?),0)
         - COALESCE((SELECT SUM(amount) FROM expenses WHERE account_id = ? AND expense_date < ?),0)
-          AS v", [$accountId, $from, $accountId, $from, $accountId, $from, $accountId, $from])[0]['v'] ?? 0);
+        - COALESCE((SELECT SUM(amount) FROM lpo_payments WHERE account_id = ? AND voided_at IS NULL AND payment_date < ?),0)
+          AS v", [$accountId, $from, $accountId, $from, $accountId, $from, $accountId, $from, $accountId, $from])[0]['v'] ?? 0);
 
     $opening = (float)$a['opening_balance'] + $prior;
     $running = $opening;
@@ -349,6 +367,7 @@ function acctStatement(PDO $db, int $accountId, string $from, string $to): array
 function acctUnassigned(PDO $db, string $from, string $to): array
 {
     acctMigrate($db);
+    lpoSchemaEnsure($db);
 
     $n = fn (string $sql, array $args) => (float)(acctRows($db, $sql, $args)[0]['v'] ?? 0);
 
@@ -360,7 +379,9 @@ function acctUnassigned(PDO $db, string $from, string $to): array
                WHERE account_id IS NULL AND voided_at IS NULL AND deposit_date BETWEEN ? AND ?", [$from, $to]);
 
     $out = $n("SELECT COALESCE(SUM(amount),0) v FROM expenses
-                WHERE account_id IS NULL AND expense_date BETWEEN ? AND ?", [$from, $to]);
+                WHERE account_id IS NULL AND lpo_id IS NULL AND expense_date BETWEEN ? AND ?", [$from, $to])
+         + $n("SELECT COALESCE(SUM(amount),0) v FROM lpo_payments
+                WHERE account_id IS NULL AND voided_at IS NULL AND payment_date BETWEEN ? AND ?", [$from, $to]);
 
     return ['in' => $in, 'out' => $out, 'any' => ($in + $out) > 0.009];
 }

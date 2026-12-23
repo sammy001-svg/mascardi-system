@@ -192,6 +192,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $step === 'preview') {
                     if ($row['paid'] < 0)                                    $row['errors'][] = 'Paid to date is negative';
                     if ($row['principal'] && $row['paid'] > $row['principal'] + 0.009)
                                                                              $row['errors'][] = 'Paid to date is more than the amount on credit';
+                    if ((int)substr($row['agr_date'], 0, 4) > (int)substr($today, 0, 4)) {
+                        $row['warnings'][] = 'Agreement date (' . $row['agr_date'] . ') was in a future year — defaulted to ' . $today;
+                        $row['agr_date'] = $today;
+                    }
                     if ($row['email'] !== '' && !filter_var($row['email'], FILTER_VALIDATE_EMAIL)) {
                         $row['warnings'][] = 'Email looks wrong — it will be left out';
                         $row['email'] = '';

@@ -9,6 +9,7 @@ $db     = getDB();
 $errors = [];
 
 $categories = [
+    'lpo'         => 'LPO / Parts & Supplies',
     'salaries'    => 'Salaries & Wages',
     'rent'        => 'Rent & Premises',
     'fuel'        => 'Fuel & Transport',

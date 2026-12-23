@@ -109,7 +109,7 @@ if (isset($allowed['income'])) {
                         <h5 class="modal-title" id="wkrIncomeModalH">
                             <i class="fa fa-sack-dollar me-2" aria-hidden="true"></i>Income &amp; Financial Reports
                         </h5>
-                        <p class="wkr-modal-sub">Select one of the five report sections for <strong><?= e($period['label']) ?></strong>.</p>
+                        <p class="wkr-modal-sub">Select one of the report sections for <strong><?= e($period['label']) ?></strong>.</p>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
@@ -119,36 +119,6 @@ if (isset($allowed['income'])) {
                             $isCurSub = ($key === 'income' && $inc['sub'] === $sk);
                             $valPill  = $incHeads[$sk] ?? '';
                         ?>
-                        <?php if (!empty($sc['has_scope'])): ?>
-                        <div class="wkr-mcard has-scopes<?= $isCurSub ? ' on' : '' ?>">
-                            <div class="wkr-mcard-head">
-                                <span class="wkr-mcard-ico"><i class="fa <?= e($sc['icon']) ?>" aria-hidden="true"></i></span>
-                                <div class="wkr-mcard-meta">
-                                    <div class="wkr-mcard-top">
-                                        <strong><?= e($sc['short']) ?></strong>
-                                        <?php if ($valPill !== ''): ?><span class="wkr-tab-n"><?= e($valPill) ?></span><?php endif; ?>
-                                    </div>
-                                    <span><?= e($sc['desc']) ?></span>
-                                </div>
-                            </div>
-                            <div class="wkr-mcard-scopes" role="group" aria-label="<?= e($sc['short']) ?> service type">
-                                <?php foreach ($incScopes as $ck => $cv):
-                                    $cnt = (int)($incHeads[$sk . '_' . $ck] ?? 0);
-                                    $onScope = $isCurSub && $inc['scope'] === $ck;
-                                ?>
-                                <a class="wkr-mscope-btn<?= $onScope ? ' on' : '' ?>"
-                                   href="<?= e($wkrUrl(['report' => 'income', 'sub' => $sk, 'scope' => $ck])) ?>">
-                                    <span class="wkr-mscope-name">
-                                        <i class="fa <?= $ck === 'internal' ? 'fa-warehouse' : 'fa-user-check' ?>" aria-hidden="true"></i>
-                                        <?= e($cv['short']) ?>
-                                    </span>
-                                    <span class="wkr-mscope-sub"><?= e($cv['desc']) ?></span>
-                                    <span class="wkr-tab-n"><?= number_format($cnt) ?></span>
-                                </a>
-                                <?php endforeach; ?>
-                            </div>
-                        </div>
-                        <?php else: ?>
                         <a class="wkr-mcard wkr-mcard-link<?= $isCurSub ? ' on' : '' ?>"
                            href="<?= e($wkrUrl(['report' => 'income', 'sub' => $sk])) ?>">
                             <div class="wkr-mcard-head">
@@ -163,7 +133,6 @@ if (isset($allowed['income'])) {
                                 <span class="wkr-mcard-go" aria-hidden="true"><i class="fa fa-arrow-right"></i></span>
                             </div>
                         </a>
-                        <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
                 </div>
@@ -220,7 +189,7 @@ include __DIR__ . '/../../includes/header.php';
         <button type="button" class="wkr-tab<?= $on ? ' on' : '' ?>"
                 data-wkr-income-trigger="1"
                 data-bs-toggle="modal" data-bs-target="#wkrIncomeModal"
-                <?= $on ? 'aria-current="page"' : '' ?> title="Choose Quotation, Invoice, LPO, Income or Expense">
+                <?= $on ? 'aria-current="page"' : '' ?> title="Choose Quotation, Invoice, Internal Service, LPO, Income or Expense">
             <span class="wkr-tab-ico"><i class="fa <?= e($rc['icon']) ?>" aria-hidden="true"></i></span>
             <span class="wkr-tab-text">
                 <span class="wkr-tab-top">
@@ -269,22 +238,6 @@ include __DIR__ . '/../../includes/header.php';
             </button>
         </div>
 
-        <?php if (!empty($incSecs[$inc['sub']]['has_scope'])): ?>
-        <div class="wkr-scope-switch" role="group" aria-label="Service type">
-            <?php foreach ($incScopes as $ck => $cv):
-                $cOn = $inc['scope'] === $ck;
-                $cnt = (int)($incHeads[$inc['sub'] . '_' . $ck] ?? 0);
-            ?>
-            <a class="wkr-scope-btn<?= $cOn ? ' on' : '' ?>"
-               href="<?= e($wkrUrl(['report' => 'income', 'sub' => $inc['sub'], 'scope' => $ck])) ?>"
-               title="<?= e($cv['desc']) ?>">
-                <i class="fa <?= $ck === 'internal' ? 'fa-warehouse' : 'fa-user-check' ?>" aria-hidden="true"></i>
-                <span><?= e($cv['short']) ?></span>
-                <span class="wkr-tab-n"><?= number_format($cnt) ?></span>
-            </a>
-            <?php endforeach; ?>
-        </div>
-        <?php endif; ?>
     </section>
     <?php endif; ?>
 
