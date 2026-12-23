@@ -78,6 +78,16 @@ function creditBook(PDO $db, array $f = []): array
     $where = ["a.status <> 'cancelled'"];
     $args  = [];
 
+    $year = !empty($f['year']) ? (int)$f['year'] : 0;
+    $runningOnly = array_key_exists('running_only', $f) ? !empty($f['running_only']) : ($year > 0);
+
+    if ($year > 0) {
+        $where[] = "YEAR(COALESCE(a.agreement_date, DATE(a.created_at))) = ?";
+        $args[]  = $year;
+    }
+    if ($runningOnly) {
+        $where[] = "a.status <> 'completed'";
+    }
     if (!empty($f['manager']))  { $where[] = 'a.account_manager_id = ?'; $args[] = (int)$f['manager']; }
     if (!empty($f['q'])) {
         $q = '%' . $f['q'] . '%';
@@ -108,9 +118,10 @@ function creditBook(PDO $db, array $f = []): array
                u.name                               AS manager_name,
                x.due_total, x.paid_total, x.next_due, x.overdue_amount, x.oldest_overdue,
                (SELECT ci.amount - ci.amount_paid FROM credit_installments ci
-                 WHERE ci.agreement_id = a.id AND ci.amount_paid < ci.amount
+                 WHERE ci.agreement_id = a.id AND (ci.amount - ci.amount_paid) > 0.009
               ORDER BY ci.seq LIMIT 1)              AS next_amount,
                p.last_paid_on,
+               COALESCE(p.live_paid_total, 0)       AS live_paid_total,
                (SELECT cp.amount FROM credit_payments cp
                  WHERE cp.agreement_id = a.id AND cp.voided_at IS NULL
               ORDER BY cp.paid_on DESC, cp.id DESC LIMIT 1) AS last_paid_amount,
@@ -123,13 +134,14 @@ function creditBook(PDO $db, array $f = []): array
      LEFT JOIN (SELECT agreement_id,
                        SUM(amount)      AS due_total,
                        SUM(amount_paid) AS paid_total,
-                       MIN(CASE WHEN amount_paid < amount THEN due_date END) AS next_due,
-                       SUM(CASE WHEN due_date < CURDATE() AND amount_paid < amount
+                       MIN(CASE WHEN (amount - amount_paid) > 0.009 THEN due_date END) AS next_due,
+                       SUM(CASE WHEN due_date < CURDATE() AND (amount - amount_paid) > 0.009
                                 THEN amount - amount_paid ELSE 0 END)        AS overdue_amount,
-                       MIN(CASE WHEN due_date < CURDATE() AND amount_paid < amount
+                       MIN(CASE WHEN due_date < CURDATE() AND (amount - amount_paid) > 0.009
                                 THEN due_date END)                            AS oldest_overdue
                   FROM credit_installments GROUP BY agreement_id) x ON x.agreement_id = a.id
-     LEFT JOIN (SELECT agreement_id, MAX(paid_on) AS last_paid_on
+     LEFT JOIN (SELECT agreement_id, MAX(paid_on) AS last_paid_on,
+                       COALESCE(SUM(amount), 0) AS live_paid_total
                   FROM credit_payments WHERE voided_at IS NULL
                  GROUP BY agreement_id) p ON p.agreement_id = a.id
          WHERE " . implode(' AND ', $where) . "
@@ -144,17 +156,49 @@ function creditBook(PDO $db, array $f = []): array
         return [];
     }
 
-    $today  = (string)$db->query('SELECT CURDATE()')->fetchColumn();
+    $today  = (string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d'));
     $cfg    = creditReminderConfig();
 
     foreach ($rows as &$r) {
-        $r['balance']   = max(0, round((float)$r['due_total'] - (float)$r['paid_total'], 2));
-        $r['days_over'] = $r['oldest_overdue']
-            ? (int)((strtotime($today) - strtotime((string)$r['oldest_overdue'])) / 86400) : 0;
+        $dueTotal  = (float)($r['due_total'] ?? 0);
+        $instPaid  = (float)($r['paid_total'] ?? 0);
+        $livePaid  = (float)($r['live_paid_total'] ?? 0);
+        $expectedP = $dueTotal > 0 ? min($livePaid, $dueTotal) : $livePaid;
+
+        // Self-heal any agreement whose schedule allocations drifted from live credit_payments.
+        if (abs($expectedP - $instPaid) > 0.01) {
+            creditRebuildAllocation($db, (int)$r['id']);
+            $sum = creditSummary($db, (int)$r['id']);
+            $r['due_total']      = $sum['due'];
+            $r['paid_total']     = $sum['paid'];
+            $r['next_due']       = $sum['next_due'];
+            $r['next_amount']    = $sum['next_amount'];
+            $r['overdue_amount'] = $sum['overdue_amount'];
+            $r['balance']        = $sum['balance'];
+            $oldest = null;
+            foreach (creditInstallments($db, (int)$r['id']) as $ciRow) {
+                $ciOwed = (float)$ciRow['amount'] - (float)$ciRow['amount_paid'];
+                if ($ciOwed > 0.009 && (string)$ciRow['due_date'] < $today) {
+                    $oldest = (string)$ciRow['due_date'];
+                    break;
+                }
+            }
+            $r['oldest_overdue'] = $oldest;
+        } else {
+            $r['balance'] = max(0, round($dueTotal - $instPaid, 2));
+        }
+
+        $r['days_over'] = !empty($r['oldest_overdue'])
+            ? max(0, (int)((strtotime($today) - strtotime((string)$r['oldest_overdue'])) / 86400)) : 0;
         $r['standing']  = creditStanding($r, $today, $cfg['before']);
         $r['car']       = trim(($r['year'] ? $r['year'] . ' ' : '') . ($r['make'] ?? '') . ' ' . ($r['model'] ?? ''));
     }
     unset($r);
+
+    // Selecting a specific year shows only credits given in that year that are still running.
+    if ($runningOnly) {
+        $rows = array_values(array_filter($rows, static fn ($r) => $r['standing']['key'] !== 'cleared' && (float)$r['balance'] > 0.009));
+    }
 
     // Filters on the worked-out standing, which SQL does not know about.
     if (!empty($f['standing'])) {
@@ -163,6 +207,36 @@ function creditBook(PDO $db, array $f = []): array
     }
 
     return $rows;
+}
+
+/**
+ * Available credit-origination years with running-account counts & balances,
+ * always including 2025 and 2026 alongside any other years on file.
+ *
+ * @return array<int, array{year:int, running:int, outstanding:float}>
+ */
+function creditYearsSummary(PDO $db): array
+{
+    $curYear = (int)($db->query("SELECT YEAR(CURDATE())")->fetchColumn() ?: date('Y'));
+    $seed = array_unique([$curYear, 2026, 2025]);
+    $out  = [];
+    foreach ($seed as $y) {
+        $out[(int)$y] = ['year' => (int)$y, 'running' => 0, 'outstanding' => 0.0];
+    }
+
+    foreach (creditBook($db, ['running_only' => true]) as $r) {
+        $d = !empty($r['agreement_date']) && $r['agreement_date'] !== '0000-00-00'
+            ? (string)$r['agreement_date']
+            : substr((string)($r['created_at'] ?? ''), 0, 10);
+        $yr = (int)substr($d, 0, 4);
+        if ($yr < 2000) continue;
+        $out[$yr] ??= ['year' => $yr, 'running' => 0, 'outstanding' => 0.0];
+        $out[$yr]['running']++;
+        $out[$yr]['outstanding'] += (float)$r['balance'];
+    }
+
+    krsort($out, SORT_NUMERIC);
+    return $out;
 }
 
 /**
@@ -440,14 +514,20 @@ function creditRecordPayment(PDO $db, int $agreementId, float $amount, string $p
 
     $before = creditSummary($db, $agreementId)['balance'];
 
+    if ($before <= 0.009) {
+        return $fail('This credit account is already settled in full.');
+    }
+
     // Taking more than is owed is almost always a typing error — an extra zero
     // on a payment is the easiest mistake to make and the hardest to unwind.
-    if ($before > 0 && $amount > $before + 0.009) {
+    if ($amount > $before + 0.009) {
         return $fail('That is more than the ' . money($before) . ' still owed. Check the amount — '
                    . 'if the buyer really has overpaid, record the balance here and the rest as a refund.');
     }
 
+    $ownTx = !$db->inTransaction();
     try {
+        if ($ownTx) $db->beginTransaction();
         $receipt = creditNextReceipt($db);
         $db->prepare("INSERT INTO credit_payments
                          (agreement_id, receipt_number, amount, paid_on, method, reference, notes,
@@ -457,8 +537,12 @@ function creditRecordPayment(PDO $db, int $agreementId, float $amount, string $p
                       trim($method) ?: null, trim($reference) ?: null, trim($notes) ?: null,
                       $userId ?: null, $accountId]);
         $payId = (int)$db->lastInsertId();
-        creditApplyPayment($db, $agreementId, $amount, $payId);
+        // Rebuild allocation from all live payments so credit_installments.amount_paid
+        // strictly equals the sum of recorded payments oldest-first.
+        creditRebuildAllocation($db, $agreementId);
+        if ($ownTx) $db->commit();
     } catch (\Throwable $e) {
+        if ($ownTx && $db->inTransaction()) $db->rollBack();
         error_log('creditRecordPayment: ' . $e->getMessage());
         return $fail('The payment could not be recorded: ' . $e->getMessage());
     }

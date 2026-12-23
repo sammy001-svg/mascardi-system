@@ -56,7 +56,7 @@ $__creditOverdue = $__badge("SELECT COUNT(DISTINCT a.id) FROM credit_agreements 
                                JOIN credit_installments ci ON ci.agreement_id = a.id
                               WHERE a.status IN ('active','defaulted')
                                 AND ci.due_date < CURDATE()
-                                AND ci.amount_paid < ci.amount");
+                                AND (ci.amount - ci.amount_paid) > 0.009");
 $__arrears    = $__badge("SELECT COUNT(*) FROM sale_installments
                            WHERE due_date < CURDATE()
                              AND COALESCE(amount_paid,0) < amount_due

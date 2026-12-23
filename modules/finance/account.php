@@ -1014,7 +1014,7 @@ a.ca-doc:hover{border-color:var(--fin-in);background:var(--fin-plane)}
 <div class="modal fade" id="payModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <form method="post">
+            <form method="post" onsubmit="var b=this.querySelector('[type=submit]');if(b){b.disabled=true;}">
                 <?= csrfField() ?>
                 <input type="hidden" name="action" value="payment">
                 <input type="hidden" name="id" value="<?= (int)$id ?>">

@@ -471,26 +471,26 @@ function creditApplyPayment(PDO $db, int $agreementId, float $amount, int $payme
     if ($left <= 0) return $touched;
 
     foreach (creditInstallments($db, $agreementId) as $inst) {
-        if ($left <= 0) break;
+        if ($left <= 0.009) break;
         $owed = round((float)$inst['amount'] - (float)$inst['amount_paid'], 2);
-        if ($owed <= 0) continue;
+        if ($owed <= 0.009) continue;
 
-        $put = min($owed, $left);
+        $put     = min($owed, $left);
         $newPaid = round((float)$inst['amount_paid'] + $put, 2);
-        $status  = $newPaid + 0.009 >= (float)$inst['amount'] ? 'paid' : 'partial';
+        $isPaid  = $newPaid + 0.009 >= (float)$inst['amount'];
+        if ($isPaid) $newPaid = round((float)$inst['amount'], 2);
+        $status  = $isPaid ? 'paid' : 'partial';
 
-        try {
-            $db->prepare("UPDATE credit_installments
-                          SET amount_paid = ?, status = ?, paid_at = ?
-                          WHERE id = ?")
-               ->execute([$newPaid, $status, $status === 'paid' ? date('Y-m-d H:i:s') : null, (int)$inst['id']]);
-            if ($paymentId && !$touched) {
-                // Attribute the payment to the first installment it lands on,
-                // which is what a receipt is issued against.
-                $db->prepare("UPDATE credit_payments SET installment_id = ? WHERE id = ?")
-                   ->execute([(int)$inst['id'], $paymentId]);
-            }
-        } catch (\Throwable $e) { error_log('creditApplyPayment: ' . $e->getMessage()); }
+        $db->prepare("UPDATE credit_installments
+                      SET amount_paid = ?, status = ?, paid_at = ?
+                      WHERE id = ?")
+           ->execute([$newPaid, $status, $isPaid ? date('Y-m-d H:i:s') : null, (int)$inst['id']]);
+        if ($paymentId && !$touched) {
+            // Attribute the payment to the first installment it lands on,
+            // which is what a receipt is issued against.
+            $db->prepare("UPDATE credit_payments SET installment_id = ? WHERE id = ?")
+               ->execute([(int)$inst['id'], $paymentId]);
+        }
 
         $touched[] = (int)$inst['id'];
         $left = round($left - $put, 2);
@@ -498,6 +498,37 @@ function creditApplyPayment(PDO $db, int $agreementId, float $amount, int $payme
 
     creditRefreshStatus($db, $agreementId);
     return $touched;
+}
+
+/**
+ * Ensures credit_installments.amount_paid matches live credit_payments so an
+ * interrupted or legacy entry can never leave a payment un-deducted.
+ */
+function creditEnsureAllocated(PDO $db, int $agreementId): void
+{
+    try {
+        $stI = $db->prepare("SELECT COALESCE(SUM(amount),0) due_total,
+                                    COALESCE(SUM(amount_paid),0) paid_total,
+                                    SUM(CASE WHEN amount_paid < -0.001 OR amount_paid > amount + 0.009 THEN 1 ELSE 0 END) bad_rows
+                               FROM credit_installments WHERE agreement_id = ?");
+        $stI->execute([$agreementId]);
+        $ri = $stI->fetch(PDO::FETCH_ASSOC) ?: ['due_total' => 0, 'paid_total' => 0, 'bad_rows' => 0];
+
+        $stP = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM credit_payments
+                              WHERE agreement_id = ? AND voided_at IS NULL");
+        $stP->execute([$agreementId]);
+        $livePaid = (float)$stP->fetchColumn();
+
+        $dueTotal   = (float)$ri['due_total'];
+        $instPaid   = (float)$ri['paid_total'];
+        $expected   = $dueTotal > 0 ? min($livePaid, $dueTotal) : $livePaid;
+
+        if ((int)$ri['bad_rows'] > 0 || abs($expected - $instPaid) > 0.01) {
+            creditRebuildAllocation($db, $agreementId);
+        }
+    } catch (\Throwable $e) {
+        error_log('creditEnsureAllocated: ' . $e->getMessage());
+    }
 }
 
 /**
@@ -548,15 +579,35 @@ function creditRebuildAllocation(PDO $db, int $agreementId): int
     return count($live);
 }
 
-/** Marks overdue installments and closes the agreement once it is paid off. */
+/** Marks paid, overdue (only when past due), or pending/partial instalments, and syncs agreement completion. */
 function creditRefreshStatus(PDO $db, int $agreementId): void
 {
     try {
+        // 1. Any row settled within 1 cent is paid.
         $db->prepare("UPDATE credit_installments
-                      SET status = 'overdue'
+                      SET status = 'paid',
+                          paid_at = COALESCE(paid_at, NOW())
+                      WHERE agreement_id = ?
+                        AND amount - amount_paid <= 0.009
+                        AND status <> 'paid'")->execute([$agreementId]);
+
+        // 2. Unpaid rows whose due date has not passed cannot remain marked overdue.
+        $db->prepare("UPDATE credit_installments
+                      SET status = CASE WHEN amount_paid > 0.009 THEN 'partial' ELSE 'pending' END,
+                          paid_at = NULL
+                      WHERE agreement_id = ?
+                        AND due_date >= CURDATE()
+                        AND amount - amount_paid > 0.009
+                        AND status IN ('overdue','paid','pending','partial')
+                        AND status <> CASE WHEN amount_paid > 0.009 THEN 'partial' ELSE 'pending' END")
+           ->execute([$agreementId]);
+
+        // 3. Unpaid rows strictly past due are overdue.
+        $db->prepare("UPDATE credit_installments
+                      SET status = 'overdue', paid_at = NULL
                       WHERE agreement_id = ? AND due_date < CURDATE()
-                        AND status IN ('pending','partial')
-                        AND amount_paid < amount")->execute([$agreementId]);
+                        AND amount - amount_paid > 0.009
+                        AND status <> 'overdue'")->execute([$agreementId]);
 
         $st = $db->prepare("SELECT COALESCE(SUM(amount),0) due, COALESCE(SUM(amount_paid),0) paid
                             FROM credit_installments WHERE agreement_id = ?");
@@ -564,10 +615,9 @@ function creditRefreshStatus(PDO $db, int $agreementId): void
         $r = $st->fetch(PDO::FETCH_ASSOC) ?: ['due' => 0, 'paid' => 0];
 
         if ((float)$r['paid'] + 0.009 >= (float)$r['due'] && (float)$r['due'] > 0) {
-            // Only ever closes an agreement that is genuinely settled; it never
-            // reopens one someone marked cancelled or defaulted by hand.
+            // Only closes an agreement that is genuinely settled; leaves cancelled untouched.
             $db->prepare("UPDATE credit_agreements SET status='completed'
-                          WHERE id = ? AND status = 'active'")->execute([$agreementId]);
+                          WHERE id = ? AND status IN ('active','defaulted')")->execute([$agreementId]);
         }
     } catch (\Throwable $e) { error_log('creditRefreshStatus: ' . $e->getMessage()); }
 }
@@ -578,23 +628,34 @@ function creditSummary(PDO $db, int $agreementId): array
     $out = ['due' => 0.0, 'paid' => 0.0, 'balance' => 0.0, 'overdue_count' => 0,
             'overdue_amount' => 0.0, 'next_due' => null, 'next_amount' => 0.0, 'paid_count' => 0, 'count' => 0];
     try {
+        creditEnsureAllocated($db, $agreementId);
         creditRefreshStatus($db, $agreementId);
-        $rows = creditInstallments($db, $agreementId);
+        $today = (string)($db->query('SELECT CURDATE()')->fetchColumn() ?: date('Y-m-d'));
+        $rows  = creditInstallments($db, $agreementId);
         $out['count'] = count($rows);
         foreach ($rows as $r) {
-            $out['due']  += (float)$r['amount'];
-            $out['paid'] += (float)$r['amount_paid'];
-            if ($r['status'] === 'paid') $out['paid_count']++;
-            if ($r['status'] === 'overdue') {
+            $amt  = (float)$r['amount'];
+            $paid = min($amt, max(0.0, (float)$r['amount_paid']));
+            $owed = max(0.0, round($amt - $paid, 2));
+            $isPaid = $owed <= 0.009;
+            $isLate = !$isPaid && (string)$r['due_date'] < $today;
+
+            $out['due']  += $amt;
+            $out['paid'] += $paid;
+            if ($isPaid) $out['paid_count']++;
+            if ($isLate) {
                 $out['overdue_count']++;
-                $out['overdue_amount'] += (float)$r['amount'] - (float)$r['amount_paid'];
+                $out['overdue_amount'] += $owed;
             }
-            if ($out['next_due'] === null && $r['status'] !== 'paid') {
+            if ($out['next_due'] === null && !$isPaid) {
                 $out['next_due']    = $r['due_date'];
-                $out['next_amount'] = (float)$r['amount'] - (float)$r['amount_paid'];
+                $out['next_amount'] = $owed;
             }
         }
-        $out['balance'] = round($out['due'] - $out['paid'], 2);
+        $out['due']            = round($out['due'], 2);
+        $out['paid']           = round($out['paid'], 2);
+        $out['overdue_amount'] = round($out['overdue_amount'], 2);
+        $out['balance']        = max(0.0, round($out['due'] - $out['paid'], 2));
     } catch (\Throwable $_) {}
     return $out;
 }
@@ -636,16 +697,34 @@ function creditPenaltyFor(array $agreement, float $installmentAmount): float
 function creditNextReference(PDO $db): string
 {
     try {
-        $n = (int)$db->query("SELECT COUNT(*) FROM credit_agreements")->fetchColumn() + 1;
-        return 'CPA-' . date('Y') . '-' . str_pad((string)$n, 4, '0', STR_PAD_LEFT);
+        $prefix = 'CPA-' . date('Y') . '-';
+        $st = $db->prepare("SELECT reference FROM credit_agreements WHERE reference LIKE ?");
+        $st->execute([$prefix . '%']);
+        $max = 0;
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $ref) {
+            if (preg_match('/-(\d+)$/', (string)$ref, $m)) {
+                $max = max($max, (int)$m[1]);
+            }
+        }
+        $n = max($max, (int)$db->query("SELECT COUNT(*) FROM credit_agreements")->fetchColumn()) + 1;
+        return $prefix . str_pad((string)$n, 4, '0', STR_PAD_LEFT);
     } catch (\Throwable $_) { return 'CPA-' . date('Y') . '-0001'; }
 }
 
 function creditNextReceipt(PDO $db): string
 {
     try {
-        $n = (int)$db->query("SELECT COUNT(*) FROM credit_payments")->fetchColumn() + 1;
-        return 'CRP-' . date('Y') . '-' . str_pad((string)$n, 4, '0', STR_PAD_LEFT);
+        $prefix = 'CRP-' . date('Y') . '-';
+        $st = $db->prepare("SELECT receipt_number FROM credit_payments WHERE receipt_number LIKE ?");
+        $st->execute([$prefix . '%']);
+        $max = 0;
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $rcpt) {
+            if (preg_match('/-(\d+)$/', (string)$rcpt, $m)) {
+                $max = max($max, (int)$m[1]);
+            }
+        }
+        $n = max($max, (int)$db->query("SELECT COUNT(*) FROM credit_payments")->fetchColumn()) + 1;
+        return $prefix . str_pad((string)$n, 4, '0', STR_PAD_LEFT);
     } catch (\Throwable $_) { return 'CRP-' . date('Y') . '-0001'; }
 }
 

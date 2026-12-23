@@ -8,8 +8,25 @@ $db  = getDB();
 $id  = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/installments/index.php');
 
-// Update overdue
-$db->query("UPDATE sale_installments SET status='overdue' WHERE status='pending' AND due_date < CURDATE() AND plan_id=$id");
+// Keep instalment statuses consistent with payments & due dates
+$stSync = $db->prepare("
+    UPDATE sale_installments SET status = 'paid'
+    WHERE plan_id = ? AND (amount_due - COALESCE(amount_paid, 0)) <= 0.009 AND status <> 'paid'
+");
+$stSync->execute([$id]);
+$stFixFuture = $db->prepare("
+    UPDATE sale_installments
+    SET status = CASE WHEN COALESCE(amount_paid, 0) > 0.009 THEN 'partial' ELSE 'pending' END
+    WHERE plan_id = ? AND status = 'overdue' AND due_date >= CURDATE()
+      AND (amount_due - COALESCE(amount_paid, 0)) > 0.009
+");
+$stFixFuture->execute([$id]);
+$stOverdue = $db->prepare("
+    UPDATE sale_installments SET status = 'overdue'
+    WHERE plan_id = ? AND status IN ('pending','partial') AND due_date < CURDATE()
+      AND (amount_due - COALESCE(amount_paid, 0)) > 0.009
+");
+$stOverdue->execute([$id]);
 
 $plan = $db->prepare("
     SELECT p.*, cs.sale_number, cs.buyer_name, cs.buyer_phone, cs.sale_price,
@@ -34,11 +51,12 @@ $overdueCount   = count(array_filter($installments, fn($i) => $i['status']==='ov
 
 // POST: record a payment
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && canWrite('installments')) {
+    verifyCsrf();
     $action   = $_POST['action'] ?? '';
     $instId   = (int)($_POST['inst_id'] ?? 0);
 
     if ($action === 'record_payment' && $instId) {
-        $amtPaid  = (float)($_POST['amount_paid'] ?? 0);
+        $amtPaid  = round((float)str_replace(',', '', (string)($_POST['amount_paid'] ?? 0)), 2);
         $paidDate = $_POST['paid_date']       ?? date('Y-m-d');
         $method   = $_POST['payment_method']  ?? 'cash';
         $ref      = trim($_POST['reference']  ?? '');
@@ -48,13 +66,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && canWrite('installments')) {
         $inst->execute([$instId, $id]); $inst = $inst->fetch();
 
         if ($inst && $amtPaid > 0) {
-            $newPaid   = (float)$inst['amount_paid'] + $amtPaid;
-            $newStatus = $newPaid >= (float)$inst['amount_due'] ? 'paid' : 'partial';
-            $db->prepare("UPDATE sale_installments SET amount_paid=?, paid_date=?, payment_method=?, reference=?, notes=?, status=?, recorded_by=? WHERE id=?")
-               ->execute([$newPaid, $paidDate, $method, $ref ?: null, $notes ?: null, $newStatus, authUser()['id'], $instId]);
+            if ($amtPaid > max(0, $outstanding) + 0.009) {
+                setFlash('error', 'Amount exceeds remaining plan balance of ' . money(max(0, $outstanding)) . '.');
+                redirect(BASE_URL . '/modules/installments/view.php?id=' . $id);
+            }
 
-            // Check if all instalments paid → complete plan
-            $remaining = $db->prepare("SELECT COUNT(*) FROM sale_installments WHERE plan_id=? AND status NOT IN ('paid')");
+            // Apply starting from the selected instalment and carry excess forward
+            // across subsequent unpaid instalments rather than over-allocating one row.
+            $ordered = array_values(array_filter(
+                $installments,
+                fn($r) => ((float)$r['amount_due'] - (float)$r['amount_paid']) > 0.009
+            ));
+            usort($ordered, static function ($a, $b) use ($instId) {
+                if ((int)$a['id'] === $instId) return -1;
+                if ((int)$b['id'] === $instId) return 1;
+                return (int)$a['installment_number'] <=> (int)$b['installment_number'];
+            });
+
+            $left = $amtPaid;
+            $upd = $db->prepare("UPDATE sale_installments SET amount_paid=?, paid_date=?, payment_method=?, reference=?, notes=?, status=?, recorded_by=? WHERE id=?");
+            foreach ($ordered as $row) {
+                if ($left <= 0.009) break;
+                $owed    = round((float)$row['amount_due'] - (float)$row['amount_paid'], 2);
+                if ($owed <= 0.009) continue;
+                $put     = min($owed, $left);
+                $newPaid = round((float)$row['amount_paid'] + $put, 2);
+                $isPaid  = $newPaid + 0.009 >= (float)$row['amount_due'];
+                if ($isPaid) $newPaid = round((float)$row['amount_due'], 2);
+                $newStatus = $isPaid ? 'paid' : 'partial';
+                $upd->execute([$newPaid, $paidDate, $method, $ref ?: null, $notes ?: null, $newStatus, authUser()['id'], (int)$row['id']]);
+                $left = round($left - $put, 2);
+            }
+
+            // Check if all instalments paid -> complete plan
+            $remaining = $db->prepare("SELECT COUNT(*) FROM sale_installments WHERE plan_id=? AND (amount_due - COALESCE(amount_paid,0)) > 0.009");
             $remaining->execute([$id]);
             if ((int)$remaining->fetchColumn() === 0) {
                 $db->prepare("UPDATE sale_payment_plans SET status='completed' WHERE id=?")->execute([$id]);

@@ -1103,8 +1103,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $paidSoFar = creditSummary($db, $agrId)['paid'];
                 if ($paidSoFar > 0) {
-                    setFlash('success', 'Credit terms updated. The existing schedule was kept because '
-                        . money($paidSoFar) . ' has already been paid against it.');
+                    if ($sched['total'] + 0.009 >= $paidSoFar) {
+                        creditWriteSchedule($db, $agrId, $sched);
+                        creditRebuildAllocation($db, $agrId);
+                        setFlash('success', 'Credit agreement updated and existing payments (' . money($paidSoFar)
+                            . ') re-applied across the ' . $sched['count'] . ' installments.');
+                    } else {
+                        setFlash('warning', 'Credit terms saved, but existing schedule was kept because '
+                            . money($paidSoFar) . ' paid exceeds the new total (' . money($sched['total']) . ').');
+                    }
                 } else {
                     creditWriteSchedule($db, $agrId, $sched);
                     setFlash('success', 'Credit agreement updated — ' . $sched['count']
@@ -1141,7 +1148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         creditMigrate($db);
 
         $agr = creditForLead($db, $id);
-        $amt = (float)($_POST['amount'] ?? 0);
+        $amt = (float)str_replace(',', '', (string)($_POST['amount'] ?? 0));
         $on  = trim($_POST['paid_on'] ?? '') ?: date('Y-m-d');
 
         if (!$agr) {
@@ -4075,7 +4082,7 @@ $__showCreditModals = $lead['stage'] === 'reserved'
 <div class="modal fade" id="creditPayModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <form method="POST">
+            <form method="POST" onsubmit="var b=this.querySelector('[type=submit]');if(b){b.disabled=true;}">
                 <?= csrfField() ?>
                 <input type="hidden" name="action" value="record_credit_payment">
                 <div class="modal-header">

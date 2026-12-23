@@ -29,11 +29,22 @@ try {
         ORDER BY p.created_at DESC
     ")->fetchAll();
 
-    // Update overdue status
+    // Keep instalment statuses consistent with payments & due dates
+    $db->query("
+        UPDATE sale_installments
+        SET status = 'paid'
+        WHERE (amount_due - COALESCE(amount_paid, 0)) <= 0.009 AND status <> 'paid'
+    ");
+    $db->query("
+        UPDATE sale_installments
+        SET status = CASE WHEN COALESCE(amount_paid, 0) > 0.009 THEN 'partial' ELSE 'pending' END
+        WHERE status = 'overdue' AND due_date >= CURDATE() AND (amount_due - COALESCE(amount_paid, 0)) > 0.009
+    ");
     $db->query("
         UPDATE sale_installments
         SET status = 'overdue'
-        WHERE status = 'pending' AND due_date < CURDATE()
+        WHERE status IN ('pending','partial') AND due_date < CURDATE()
+          AND (amount_due - COALESCE(amount_paid, 0)) > 0.009
     ");
 
     $summary = $db->query("

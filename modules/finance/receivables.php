@@ -27,24 +27,48 @@ if (!creditCanView()) {
 $db = getDB();
 creditMigrate($db);
 
+$yearRaw = trim((string)($_GET['year'] ?? ''));
+$needsYearPick = ($yearRaw === '');
+$yearFilter = 0;
+if (preg_match('/^\d{4}$/', $yearRaw)) {
+    $yearFilter = (int)$yearRaw;
+} elseif ($yearRaw !== 'all') {
+    $yearRaw = '';
+}
+$runningOnly = $yearFilter > 0;
+
+$standings = $runningOnly
+    ? [
+        ''            => 'All running',
+        'overdue'     => 'Overdue',
+        'due_soon'    => 'Due soon',
+        'on_schedule' => 'On schedule',
+        'legal'       => 'With lawyers',
+    ]
+    : [
+        ''            => 'Every account',
+        'overdue'     => 'Overdue',
+        'due_soon'    => 'Due soon',
+        'on_schedule' => 'On schedule',
+        'legal'       => 'With lawyers',
+        'cleared'     => 'Cleared',
+    ];
+
+$reqStanding = (string)($_GET['standing'] ?? '');
+if (!isset($standings[$reqStanding])) $reqStanding = '';
+
 $f = [
-    'q'        => trim((string)($_GET['q'] ?? '')),
-    'standing' => (string)($_GET['standing'] ?? ''),
-    'manager'  => (int)($_GET['manager'] ?? 0),
+    'q'            => trim((string)($_GET['q'] ?? '')),
+    'standing'     => $reqStanding,
+    'manager'      => (int)($_GET['manager'] ?? 0),
+    'year'         => $yearFilter,
+    'running_only' => $runningOnly,
 ];
 
-$book   = creditBook($db, $f);
-$all    = creditBook($db);              // unfiltered, for the tiles and the counts
-$totals = creditBookTotals($all);
-
-$standings = [
-    ''            => 'Every account',
-    'overdue'     => 'Overdue',
-    'due_soon'    => 'Due soon',
-    'on_schedule' => 'On schedule',
-    'legal'       => 'With lawyers',
-    'cleared'     => 'Cleared',
-];
+$book        = creditBook($db, $f);
+$all         = creditBook($db, ['year' => $yearFilter, 'running_only' => $runningOnly]); // for tiles & counts
+$totals      = creditBookTotals($all);
+$yearSummary = creditYearsSummary($db);
 
 $counts = [];
 foreach ($all as $r) {
@@ -64,6 +88,81 @@ $now       = (string)$db->query("SELECT DATE_FORMAT(NOW(), '%e %b %Y, %H:%i')")-
 $todayTs   = strtotime((string)$db->query("SELECT CURDATE()")->fetchColumn());
 $cfg       = creditReminderConfig();
 $pageTitle = 'Receivables';
+
+$rbUrl = static function (array $overrides = []) use ($yearRaw, $f): string {
+    $params = array_merge([
+        'year'     => $yearRaw,
+        'standing' => $f['standing'],
+        'q'        => $f['q'],
+        'manager'  => $f['manager'] ?: '',
+    ], $overrides);
+    $params = array_filter($params, static fn($v) => $v !== '' && $v !== null);
+    return '?' . http_build_query($params);
+};
+
+ob_start();
+?>
+<style>
+.rb-ymodal .modal-content{background:var(--fin-surface);color:var(--fin-ink);border:1px solid var(--fin-ring);border-radius:16px}
+.rb-ymodal .modal-header{border-bottom:1px solid var(--fin-ring);padding:16px 20px}
+.rb-ymodal .modal-body{padding:18px 20px 20px}
+.rb-ygrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.rb-ycard{display:flex;flex-direction:column;gap:4px;padding:16px;border-radius:13px;text-decoration:none;
+    background:var(--fin-plane);border:1.5px solid var(--fin-ring);color:var(--fin-ink);
+    transition:border-color .15s,box-shadow .15s}
+.rb-ycard:hover{border-color:var(--fin-in);box-shadow:0 6px 20px rgba(11,11,11,.1);color:var(--fin-ink)}
+.rb-ycard.on{border-color:var(--fin-in);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
+.rb-ycard-top{display:flex;justify-content:space-between;align-items:center}
+.rb-ycard-yr{font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--fin-ink)}
+.rb-ycard-cnt{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;
+    background:var(--fin-surface);border:1px solid var(--fin-ring);color:var(--fin-ink-2)}
+.rb-ycard-amt{font-size:13.5px;font-weight:600;color:var(--fin-in);margin-top:4px;font-variant-numeric:tabular-nums}
+.rb-ycard-sub{font-size:11.5px;color:var(--fin-muted)}
+</style>
+<div class="modal fade rb-ymodal" id="rbYearModal" tabindex="-1" aria-labelledby="rbYearModalH" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-1" id="rbYearModalH">
+                        <i class="fa fa-calendar-days me-2" style="color:var(--fin-in)"></i>Select Receivables Year
+                    </h5>
+                    <div class="fin-asat">Show credits given in the selected year that are still running.</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="rb-ygrid">
+                    <?php foreach ($yearSummary as $ys):
+                        $yNum = (int)$ys['year'];
+                        $isOn = ($yearFilter === $yNum);
+                    ?>
+                    <a class="rb-ycard<?= $isOn ? ' on' : '' ?>"
+                       href="<?= e($rbUrl(['year' => (string)$yNum, 'standing' => $f['standing'] === 'cleared' ? '' : $f['standing']])) ?>">
+                        <div class="rb-ycard-top">
+                            <span class="rb-ycard-yr"><?= $yNum ?></span>
+                            <span class="rb-ycard-cnt"><?= (int)$ys['running'] ?> running</span>
+                        </div>
+                        <div class="rb-ycard-amt">KES <?= e(finShort((float)$ys['outstanding'])) ?></div>
+                        <div class="rb-ycard-sub">Credits given in <?= $yNum ?> still running</div>
+                    </a>
+                    <?php endforeach; ?>
+                </div>
+                <div class="d-flex justify-content-between align-items-center mt-3 pt-2 border-top" style="border-color:var(--fin-ring)!important">
+                    <a class="btn btn-outline-secondary btn-sm" href="<?= e($rbUrl(['year' => 'all'])) ?>">
+                        <i class="fa fa-layer-group me-1"></i>View all years
+                    </a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<?php
+$extraModal = ob_get_clean();
+$extraJs = $needsYearPick
+    ? "<script>document.addEventListener('DOMContentLoaded',function(){var el=document.getElementById('rbYearModal');if(el&&window.bootstrap&&bootstrap.Modal){bootstrap.Modal.getOrCreateInstance(el).show();}});</script>"
+    : '';
 
 include __DIR__ . '/../../includes/header.php';
 ?>
@@ -141,10 +240,22 @@ include __DIR__ . '/../../includes/header.php';
         <div>
             <h5 class="mb-1" style="color:var(--fin-ink)">
                 <i class="fa fa-file-invoice-dollar me-2" style="color:var(--fin-in)"></i>Receivables
+                <?php if ($yearFilter > 0): ?>
+                <span class="badge bg-primary ms-2" style="font-size:11px;vertical-align:middle">
+                    <?= (int)$yearFilter ?> · Running
+                </span>
+                <?php endif; ?>
             </h5>
-            <div class="fin-asat">Cars sold on credit · as at <?= e($now) ?></div>
+            <div class="fin-asat">
+                <?= $yearFilter > 0
+                    ? 'Credits given in ' . (int)$yearFilter . ' still running · as at ' . e($now)
+                    : 'Cars sold on credit · as at ' . e($now) ?>
+            </div>
         </div>
         <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#rbYearModal">
+                <i class="fa fa-calendar-days me-1"></i><?= $yearFilter > 0 ? 'Year: ' . (int)$yearFilter : 'Select Year' ?>
+            </button>
             <?php if (creditCanRecord()): ?>
             <a class="btn btn-primary btn-sm" id="rb-import" href="<?= BASE_URL ?>/modules/finance/receivables_import.php">
                 <i class="fa fa-file-excel me-1"></i>Import from Excel
@@ -201,7 +312,7 @@ include __DIR__ . '/../../includes/header.php';
     <form method="get" class="rb-filters">
         <?php foreach ($standings as $k => $lbl): ?>
         <a class="rb-chip <?= $f['standing'] === $k ? 'on' : '' ?>"
-           href="?<?= e(http_build_query(array_filter(['standing' => $k, 'q' => $f['q'], 'manager' => $f['manager']]))) ?>">
+           href="<?= e($rbUrl(['standing' => $k])) ?>">
             <?= e($lbl) ?><?= $k !== '' && isset($counts[$k]) ? ' · ' . (int)$counts[$k] : '' ?>
         </a>
         <?php endforeach; ?>
@@ -217,12 +328,15 @@ include __DIR__ . '/../../includes/header.php';
         </select>
         <?php endif; ?>
 
+        <?php if ($yearRaw !== ''): ?>
+        <input type="hidden" name="year" value="<?= e($yearRaw) ?>">
+        <?php endif; ?>
         <input type="hidden" name="standing" value="<?= e($f['standing']) ?>">
         <input type="search" name="q" class="form-control form-control-sm" style="width:auto;min-width:200px"
                value="<?= e($f['q']) ?>" placeholder="Buyer, registration or reference">
         <button class="btn btn-outline-secondary btn-sm"><i class="fa fa-magnifying-glass"></i></button>
         <?php if ($f['q'] !== '' || $f['manager']): ?>
-        <a class="btn btn-outline-secondary btn-sm" href="?<?= e(http_build_query(array_filter(['standing' => $f['standing']]))) ?>">Clear</a>
+        <a class="btn btn-outline-secondary btn-sm" href="<?= e($rbUrl(['q' => '', 'manager' => ''])) ?>">Clear</a>
         <?php endif; ?>
     </form>
 

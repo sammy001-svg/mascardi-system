@@ -61,7 +61,7 @@ function dashDueSoon(PDO $db, int $days = 7): array
               FROM credit_installments ci
               JOIN credit_agreements ca ON ca.id = ci.agreement_id
              WHERE " . DASH_LIVE . "
-               AND ci.amount_paid < ci.amount
+               AND ci.amount - ci.amount_paid > 0.009
                AND ci.due_date >= CURDATE()
                AND ci.due_date <= DATE_ADD(CURDATE(), INTERVAL ? DAY)";
     $r = dashRows($db, $sql, [$days]);
@@ -82,7 +82,7 @@ function dashOverdue(PDO $db): array
               FROM credit_installments ci
               JOIN credit_agreements ca ON ca.id = ci.agreement_id
              WHERE " . DASH_LIVE . "
-               AND ci.amount_paid < ci.amount
+               AND ci.amount - ci.amount_paid > 0.009
                AND ci.due_date < CURDATE()";
     $r = dashRows($db, $sql);
     $r = $r[0] ?? [];
@@ -116,7 +116,7 @@ function dashOutstanding(PDO $db): array
                    COUNT(DISTINCT ca.id) AS accounts
               FROM credit_agreements ca
               LEFT JOIN credit_installments ci
-                     ON ci.agreement_id = ca.id AND ci.amount_paid < ci.amount
+                     ON ci.agreement_id = ca.id AND ci.amount - ci.amount_paid > 0.009
              WHERE " . DASH_LIVE;
     $r = dashRows($db, $sql);
     $r = $r[0] ?? [];
@@ -190,7 +190,7 @@ function dashAgeing(PDO $db): array
             FROM credit_installments ci
             JOIN credit_agreements ca ON ca.id = ci.agreement_id
            WHERE " . DASH_LIVE . "
-             AND ci.amount_paid < ci.amount
+             AND ci.amount - ci.amount_paid > 0.009
              AND ci.due_date < CURDATE()
         ) x");
     $r = $r[0] ?? [];
