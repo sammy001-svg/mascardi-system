@@ -4,7 +4,10 @@ ob_start();
    own menu — and it wears it on ordinary module pages too, not only on its
    dashboard. wkChromeActive() decides; everything below just asks. */
 require_once __DIR__ . '/../modules/workshop/_shell.php';
-$__wk = wkChromeActive();
+require_once __DIR__ . '/../modules/finance/_shell.php';
+$__wk          = wkChromeActive();
+$__fin         = !$__wk && finChromeActive();
+$__portalShell = $__wk || $__fin;
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -104,7 +107,7 @@ $__wk = wkChromeActive();
       href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
 <link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(BASE_PATH . '/assets/css/style.css') ?: time() ?>" rel="stylesheet">
-<?php if ($__wk): ?>
+<?php if ($__portalShell): ?>
 <link href="<?= BASE_URL ?>/assets/css/workshop.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/workshop.css') ?>" rel="stylesheet">
 <?php endif; ?>
 <meta name="csrf-token" content="<?= csrfToken() ?>">
@@ -121,7 +124,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 });
 </script>
 </head>
-<body<?= $__wk ? ' class="wk wk-embed"' : '' ?>>
+<body<?= $__portalShell ? ' class="wk wk-embed"' : '' ?>>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->
@@ -348,6 +351,13 @@ window.addEventListener('beforeinstallprompt', function(e) {
             <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
             <input type="search" name="q" placeholder="Search job cards, vehicles, registrations…"
                    aria-label="Search job cards" value="<?= e((string)($_GET['q'] ?? '')) ?>">
+        </form>
+        <?php elseif ($__fin): ?>
+        <form class="wk-top-search" role="search" action="<?= BASE_URL ?>/modules/finance/receivables.php" method="get">
+            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="hidden" name="year" value="<?= e((string)($_GET['year'] ?? 'all')) ?>">
+            <input type="search" name="q" placeholder="Search credit accounts, buyers, registrations…"
+                   aria-label="Search credit accounts" value="<?= e((string)($_GET['q'] ?? '')) ?>">
         </form>
         <?php endif; ?>
     </div>

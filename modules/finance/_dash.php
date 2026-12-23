@@ -272,3 +272,105 @@ function dashShort(float $v): string
     if ($a >= 1000)    return 'KES ' . number_format($v / 1000) . 'K';
     return 'KES ' . number_format($v);
 }
+
+/** Counts of scheduled unpaid/active credit instalments falling due by day for a month calendar. */
+function dashCalendarDue(PDO $db, string $from, string $to): array
+{
+    $rows = dashRows($db, "
+        SELECT ci.due_date AS d, COUNT(*) AS n
+          FROM credit_installments ci
+          JOIN credit_agreements ca ON ca.id = ci.agreement_id
+         WHERE ca.status <> 'cancelled'
+           AND ci.due_date BETWEEN ? AND ?
+           AND (ci.amount - ci.amount_paid) > 0.009
+      GROUP BY ci.due_date", [$from, $to]);
+    return array_column($rows, 'n', 'd');
+}
+
+/** Latest credit instalment payments received for the dashboard feed. */
+function dashRecentPayments(PDO $db, int $limit = 5): array
+{
+    return dashRows($db, "
+        SELECT cp.id, cp.agreement_id, cp.receipt_number, cp.amount, cp.paid_on, cp.method, cp.created_at,
+               COALESCE(NULLIF(TRIM(cl.name),''), NULLIF(TRIM(l.name),''), NULLIF(TRIM(a.ext_name),''), a.reference) AS buyer,
+               COALESCE(NULLIF(TRIM(c.registration_number),''), NULLIF(TRIM(a.ext_registration),''), a.reference) AS reg_ref
+          FROM credit_payments cp
+          JOIN credit_agreements a ON a.id = cp.agreement_id
+     LEFT JOIN crm_leads l ON l.id = a.lead_id
+     LEFT JOIN clients  cl ON cl.id = COALESCE(a.client_id, l.client_id)
+     LEFT JOIN cars     c  ON c.id  = COALESCE(a.car_id, l.pinned_car_id)
+         WHERE cp.voided_at IS NULL
+      ORDER BY cp.paid_on DESC, cp.id DESC
+         LIMIT " . max(1, min(15, $limit)));
+}
+
+/** Prioritised finance action items matching the Workshop attention band. */
+function dashAttention(PDO $db): array
+{
+    $attn = [];
+    $add = static function (int $n, string $ico, string $tone, callable $say, string $url, bool $may = true) use (&$attn): void {
+        if ($n < 1 || !$may) return;
+        $attn[] = [$n, $ico, $tone, $say($n), $url];
+    };
+
+    $canCredit = canAccess('installments');
+    $overdueAccts = $canCredit
+        ? (int)dashNum($db, "SELECT COUNT(DISTINCT a.id) FROM credit_agreements a
+                               JOIN credit_installments ci ON ci.agreement_id = a.id
+                              WHERE a.status IN ('active','defaulted')
+                                AND ci.due_date < CURDATE()
+                                AND (ci.amount - ci.amount_paid) > 0.009")
+        : 0;
+    $legalAccts = $canCredit
+        ? (int)dashNum($db, "SELECT COUNT(*) FROM credit_agreements WHERE status = 'legal'")
+        : 0;
+    $planArrears = $canCredit
+        ? (int)dashNum($db, "SELECT COUNT(*) FROM sale_installments
+                              WHERE due_date < CURDATE()
+                                AND (amount_due - COALESCE(amount_paid,0)) > 0.009
+                                AND COALESCE(status,'') <> 'cancelled'")
+        : 0;
+    $dueSoon = $canCredit ? (int)(dashDueSoon($db, 7)['count'] ?? 0) : 0;
+
+    $pendingPay = canAccess('payments')
+        ? (int)dashNum($db, "SELECT COUNT(*) FROM payments WHERE status = 'pending'")
+        : 0;
+    $unpaidInv = canAccess('invoices')
+        ? (int)dashNum($db, "SELECT COUNT(*) FROM invoices WHERE status IN ('unpaid','partial')")
+        : 0;
+
+    $b = BASE_URL;
+    $add($overdueAccts, 'fa-triangle-exclamation', 'critical',
+         fn($n) => $n === 1 ? 'credit account is overdue' : 'credit accounts are overdue',
+         $b . '/modules/finance/receivables.php?year=all&standing=overdue', $canCredit);
+    $add($planArrears, 'fa-clock', 'serious',
+         fn($n) => $n === 1 ? 'payment-plan instalment past due' : 'payment-plan instalments past due',
+         $b . '/modules/installments/index.php', $canCredit);
+    $add($legalAccts, 'fa-gavel', 'warn',
+         fn($n) => $n === 1 ? 'credit account with lawyers' : 'credit accounts with lawyers',
+         $b . '/modules/finance/receivables.php?year=all&standing=legal', $canCredit);
+    $add($pendingPay, 'fa-cash-register', 'warn',
+         fn($n) => $n === 1 ? 'recorded payment awaiting confirmation' : 'recorded payments awaiting confirmation',
+         $b . '/modules/payments/index.php?status=pending', canAccess('payments'));
+    $add($unpaidInv, 'fa-file-invoice-dollar', 'info',
+         fn($n) => $n === 1 ? 'workshop invoice awaiting payment' : 'workshop invoices awaiting payment',
+         $b . '/modules/invoices/index.php', canAccess('invoices'));
+    $add($dueSoon, 'fa-calendar-day', 'info',
+         fn($n) => $n === 1 ? 'instalment falling due in the next 7 days' : 'instalments falling due in the next 7 days',
+         $b . '/modules/finance/month.php', $canCredit);
+
+    return $attn;
+}
+
+function dashAgo(?string $ts): string
+{
+    if (!$ts) return '';
+    $t = strtotime($ts);
+    if (!$t) return '';
+    $s = time() - $t;
+    if ($s < 60)     return 'just now';
+    if ($s < 3600)   return floor($s / 60) . ' min ago';
+    if ($s < 86400)  return floor($s / 3600) . ' hrs ago';
+    if ($s < 604800) return floor($s / 86400) . ' days ago';
+    return date('j M', $t);
+}

@@ -92,8 +92,10 @@ function wkChromeActive(): bool
 {
     static $yes = null;
     if ($yes !== null) return $yes;
+    $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+    if (str_contains($uri, '/modules/finance/')) return $yes = false;
     if (wkIsHome() || wkInWorkspace()) return $yes = true;
-    return $yes = str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/workshop/');
+    return $yes = str_contains($uri, '/modules/workshop/');
 }
 
 /** The menu, in workflow order.

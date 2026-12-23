@@ -16,6 +16,7 @@
  */
 
 require_once __DIR__ . '/_credit.php';
+require_once __DIR__ . '/_shell.php';
 require_once __DIR__ . '/_figures.php';
 requireLogin();
 
@@ -23,6 +24,7 @@ if (!creditCanView()) {
     setFlash('danger', 'You do not have access to the receivables book.');
     redirect(BASE_URL . '/index.php');
 }
+finEnterWorkspace();
 
 $db = getDB();
 creditMigrate($db);

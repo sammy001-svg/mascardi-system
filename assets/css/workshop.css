@@ -250,6 +250,14 @@
     transition: background .18s ease, color .18s ease;
 }
 .wk-nav-item i { width: 17px; font-size: 14px; text-align: center; flex: 0 0 17px; }
+.wk-nav-item span:not(.wk-nav-badge) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-nav-badge {
+    font-size: 10px; font-weight: 700; min-width: 19px; height: 18px; padding: 0 6px;
+    border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.22); color: #fff; font-variant-numeric: tabular-nums;
+}
+.wk-nav-badge-bad { background: var(--wk-critical); color: #fff; }
+.wk-nav-item.on .wk-nav-badge-info { background: var(--wk-blue-soft); color: var(--wk-blue-deep); }
 .wk-nav-item:hover { background: rgba(255,255,255,.12); color: #fff; }
 .wk-nav-item.on { background: #fff; color: var(--wk-blue-deep); font-weight: 600; box-shadow: 0 4px 12px rgba(10,30,90,.18); }
 
@@ -437,6 +445,8 @@
    width of the tile, so it is never the thing that gets cut off. */
 .wk-stat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .wk-stat-value { font-size: 23px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+.wk-stat-value.wk-stat-value-sm { font-size: clamp(18px, 1.45vw, 22px); white-space: nowrap; }
+.wk-stat-value.wk-stat-value-sm small { font-size: 11px; font-weight: 600; color: var(--wk-ink-3); letter-spacing: .02em; margin-right: 4px; }
 .wk-stat-label { font-size: 11.5px; color: var(--wk-ink-2); margin-top: 1px;
                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-delta { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }

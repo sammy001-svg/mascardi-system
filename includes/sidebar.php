@@ -29,6 +29,12 @@ if (wkChromeActive()) {
     return;
 }
 
+require_once __DIR__ . '/../modules/finance/_shell.php';
+if (finChromeActive()) {
+    include __DIR__ . '/sidebar_finance.php';
+    return;
+}
+
 // Customer Relations Managers get a lean, focused sidebar
 if (authRole() === 'customer_relations') {
     include __DIR__ . '/sidebar_crm.php';
