@@ -1926,4 +1926,68 @@ function wkrFileName(array $r, string $ext): string
     return trim(preg_replace('/[^\pL\pN\s\-\.()&,]+/u', '', $name) ?? 'Workshop Report') . '.' . $ext;
 }
 
+/** One table cell, formatted for the screen (shared across Workshop & Finance report pages). */
+function wkrCellHtml($v, array $col, bool $total = false, ?string $href = null, string $sub = ''): string
+{
+    $type = $col['type'];
+    $num  = wkrNumeric($type);
+    if ($total && ($v === null || $v === '')) return '<td' . ($num ? ' class="n"' : '') . '></td>';
+
+    if ($type === 'chip' && is_array($v)) {
+        $html = '<span class="wk-chip wk-chip-' . e($v['tone'] ?? 'mute') . '">' . e($v['t'] ?? '') . '</span>';
+        return '<td>' . $html . '</td>';
+    }
+    $text = e(wkrFmt($v, $type));
+    if ($href !== null) $text = '<a href="' . e($href) . '">' . $text . '</a>';
+    if ($sub !== '') $text .= '<span class="wkr-sub">' . e($sub) . '</span>';
+
+    $order = '';
+    if (!$total && ($type === 'date' || $num)) {
+        $order = ' data-order="' . e($v === null || $v === '' ? ($num ? '-1' : '') : (string)$v) . '"';
+    }
+    if ($type === 'pct' && !$total && $v !== null && !empty($col['bar'])) {
+        $w = max(0, min(100, (float)$v * 100));
+        $text = '<span class="wkr-share"><i style="width:' . round($w, 1) . '%"></i></span>' . $text;
+    }
+    $cls = $num ? ' class="n"'
+         : ($type === 'text' && $href === null && ($col['wrap'] ?? true) ? ' class="tx"' : '');
+    return '<td' . $cls . $order . '>' . $text . '</td>';
+}
+
+/** A short breakdown table (shared across Workshop & Finance report pages). */
+function wkrSectionHtml(array $s): void
+{
+    $cols = $s['cols'];
+    foreach ($cols as &$c) { if ($c['type'] === 'pct') { $c['bar'] = true; break; } }
+    unset($c);
+    ?>
+    <section class="wk-card wk-panel wkr-panel">
+        <div class="wk-panel-head">
+            <h2><?= e($s['title']) ?></h2>
+            <?php if (!empty($s['aside'])): ?><span class="wk-sub-note"><?= e($s['aside']) ?></span><?php endif; ?>
+        </div>
+        <div class="wkr-tw">
+            <table class="wk-tv wkr-t">
+                <thead><tr>
+                    <?php foreach ($cols as $c): ?>
+                    <th<?= wkrNumeric($c['type']) ? ' class="n"' : '' ?> scope="col"><?= e($c['label']) ?></th>
+                    <?php endforeach; ?>
+                </tr></thead>
+                <tbody>
+                <?php if (!$s['rows']): ?>
+                    <tr><td colspan="<?= count($cols) ?>" class="wkr-empty"><?= e($s['empty'] ?? 'Nothing recorded in this period.') ?></td></tr>
+                <?php endif; ?>
+                <?php foreach ($s['rows'] as $r): ?>
+                    <tr><?php foreach ($cols as $i => $c) echo wkrCellHtml($r[$i] ?? null, $c); ?></tr>
+                <?php endforeach; ?>
+                </tbody>
+                <?php if (!empty($s['total'])): ?>
+                <tfoot><tr><?php foreach ($cols as $i => $c) echo wkrCellHtml($s['total'][$i] ?? null, $c, true); ?></tr></tfoot>
+                <?php endif; ?>
+            </table>
+        </div>
+    </section>
+    <?php
+}
+
 } // function_exists('wkrCatalog')

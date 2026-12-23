@@ -210,19 +210,13 @@ function creditBook(PDO $db, array $f = []): array
 }
 
 /**
- * Available credit-origination years with running-account counts & balances,
- * always including 2025 and 2026 alongside any other years on file.
+ * Available credit-origination years that have issued credits not yet cleared.
  *
  * @return array<int, array{year:int, running:int, outstanding:float}>
  */
 function creditYearsSummary(PDO $db): array
 {
-    $curYear = (int)($db->query("SELECT YEAR(CURDATE())")->fetchColumn() ?: date('Y'));
-    $seed = array_unique([$curYear, 2026, 2025]);
-    $out  = [];
-    foreach ($seed as $y) {
-        $out[(int)$y] = ['year' => (int)$y, 'running' => 0, 'outstanding' => 0.0];
-    }
+    $out = [];
 
     foreach (creditBook($db, ['running_only' => true]) as $r) {
         $d = !empty($r['agreement_date']) && $r['agreement_date'] !== '0000-00-00'

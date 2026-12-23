@@ -30,18 +30,18 @@ $db = getDB();
 creditMigrate($db);
 
 $yearRaw = trim((string)($_GET['year'] ?? ''));
-$needsYearPick = ($yearRaw === '');
 $yearFilter = 0;
 if (preg_match('/^\d{4}$/', $yearRaw)) {
     $yearFilter = (int)$yearRaw;
 } elseif ($yearRaw !== 'all') {
     $yearRaw = '';
 }
+$needsYearPick = ($yearRaw === '');
 $runningOnly = $yearFilter > 0;
 
 $standings = $runningOnly
     ? [
-        ''            => 'All running',
+        ''            => 'All uncleared',
         'overdue'     => 'Overdue',
         'due_soon'    => 'Due soon',
         'on_schedule' => 'On schedule',
@@ -67,20 +67,27 @@ $f = [
     'running_only' => $runningOnly,
 ];
 
-$book        = creditBook($db, $f);
-$all         = creditBook($db, ['year' => $yearFilter, 'running_only' => $runningOnly]); // for tiles & counts
-$totals      = creditBookTotals($all);
 $yearSummary = creditYearsSummary($db);
-
-$counts = [];
-foreach ($all as $r) {
-    $k = $r['standing']['key'];
-    $counts[$k] = ($counts[$k] ?? 0) + 1;
+if ($needsYearPick) {
+    // Gate receivables behind explicit year selection: do not render accounts or KPIs yet.
+    $book     = [];
+    $all      = [];
+    $totals   = creditBookTotals([]);
+    $counts   = [];
+    $managers = [];
+} else {
+    $book   = creditBook($db, $f);
+    $all    = creditBook($db, ['year' => $yearFilter, 'running_only' => $runningOnly]); // for tiles & counts
+    $totals = creditBookTotals($all);
+    $counts = [];
+    foreach ($all as $r) {
+        $k = $r['standing']['key'];
+        $counts[$k] = ($counts[$k] ?? 0) + 1;
+    }
+    $managers = finRowsSafe($db, "SELECT DISTINCT u.id, u.name FROM credit_agreements a
+                                    JOIN users u ON u.id = a.account_manager_id
+                                ORDER BY u.name");
 }
-
-$managers = finRowsSafe($db, "SELECT DISTINCT u.id, u.name FROM credit_agreements a
-                                JOIN users u ON u.id = a.account_manager_id
-                            ORDER BY u.name");
 
 $now       = (string)$db->query("SELECT DATE_FORMAT(NOW(), '%e %b %Y, %H:%i')")->fetchColumn();
 // Today, once. Days-late is worked out per card and a query inside that loop
@@ -105,35 +112,61 @@ $rbUrl = static function (array $overrides = []) use ($yearRaw, $f): string {
 ob_start();
 ?>
 <style>
-.rb-ymodal .modal-content{background:var(--fin-surface);color:var(--fin-ink);border:1px solid var(--fin-ring);border-radius:16px}
-.rb-ymodal .modal-header{border-bottom:1px solid var(--fin-ring);padding:16px 20px}
-.rb-ymodal .modal-body{padding:18px 20px 20px}
+/* Explicit opaque surfaces here because $extraModal renders outside .fin (after footer). */
+#rbYearModal .modal-content{
+    background:#ffffff !important;color:#101828 !important;
+    border:1px solid #d0d9e8 !important;border-radius:16px !important;
+    box-shadow:0 24px 60px rgba(15,23,42,.32) !important;
+}
+#rbYearModal .modal-content::before,#rbYearModal .modal-content::after{display:none !important}
+[data-theme="dark"] #rbYearModal .modal-content{
+    background:#101a30 !important;color:#e6edf7 !important;
+    border:1px solid #2a3f66 !important;
+    box-shadow:0 24px 60px rgba(0,0,0,.65) !important;
+}
+#rbYearModal .modal-header{border-bottom:1px solid #e6edf9;padding:16px 20px}
+[data-theme="dark"] #rbYearModal .modal-header{border-bottom-color:#24365a}
+#rbYearModal .modal-sub{font-size:12.5px;color:#667085}
+[data-theme="dark"] #rbYearModal .modal-sub{color:#9fb0c8}
+#rbYearModal .modal-body{padding:18px 20px 20px}
 .rb-ygrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .rb-ycard{display:flex;flex-direction:column;gap:4px;padding:16px;border-radius:13px;text-decoration:none;
-    background:var(--fin-plane);border:1.5px solid var(--fin-ring);color:var(--fin-ink);
-    transition:border-color .15s,box-shadow .15s}
-.rb-ycard:hover{border-color:var(--fin-in);box-shadow:0 6px 20px rgba(11,11,11,.1);color:var(--fin-ink)}
-.rb-ycard.on{border-color:var(--fin-in);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
-.rb-ycard-top{display:flex;justify-content:space-between;align-items:center}
-.rb-ycard-yr{font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--fin-ink)}
-.rb-ycard-cnt{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;
-    background:var(--fin-surface);border:1px solid var(--fin-ring);color:var(--fin-ink-2)}
-.rb-ycard-amt{font-size:13.5px;font-weight:600;color:var(--fin-in);margin-top:4px;font-variant-numeric:tabular-nums}
-.rb-ycard-sub{font-size:11.5px;color:var(--fin-muted)}
+    background:#f7faff;border:1.5px solid #dbe5f4;color:#101828;
+    transition:border-color .15s,box-shadow .15s,transform .15s}
+[data-theme="dark"] .rb-ycard{background:#16233d;border-color:#293e66;color:#e6edf7}
+.rb-ycard:hover{border-color:#2563eb;box-shadow:0 8px 22px rgba(37,99,235,.18);transform:translateY(-1px)}
+[data-theme="dark"] .rb-ycard:hover{border-color:#5b93f5;color:#e6edf7}
+.rb-ycard.on{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.22)}
+[data-theme="dark"] .rb-ycard.on{border-color:#5b93f5;box-shadow:0 0 0 3px rgba(91,147,245,.25)}
+.rb-ycard-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rb-ycard-yr{font-size:22px;font-weight:700;letter-spacing:-.02em;color:inherit}
+.rb-ycard-cnt{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;
+    background:#eaf1ff;border:1px solid #cdddfb;color:#1c3f9c;white-space:nowrap}
+[data-theme="dark"] .rb-ycard-cnt{background:rgba(91,147,245,.18);border-color:rgba(91,147,245,.32);color:#a3c4ff}
+.rb-ycard-amt{font-size:14px;font-weight:700;color:#2563eb;margin-top:4px;font-variant-numeric:tabular-nums}
+[data-theme="dark"] .rb-ycard-amt{color:#5b93f5}
+.rb-ycard-sub{font-size:11.5px;color:#667085}
+[data-theme="dark"] .rb-ycard-sub{color:#9fb0c8}
+#rbYearModal .modal-foot-bar{border-top:1px solid #e6edf9;margin-top:16px;padding-top:12px}
+[data-theme="dark"] #rbYearModal .modal-foot-bar{border-top-color:#24365a}
 </style>
-<div class="modal fade rb-ymodal" id="rbYearModal" tabindex="-1" aria-labelledby="rbYearModalH" aria-hidden="true">
+<div class="modal fade rb-ymodal" id="rbYearModal" tabindex="-1" aria-labelledby="rbYearModalH" aria-hidden="true"
+     <?= $needsYearPick ? 'data-bs-backdrop="static" data-bs-keyboard="false"' : '' ?>>
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <div>
                     <h5 class="modal-title mb-1" id="rbYearModalH">
-                        <i class="fa fa-calendar-days me-2" style="color:var(--fin-in)"></i>Select Receivables Year
+                        <i class="fa fa-calendar-days me-2" style="color:var(--wk-blue, #2563eb)"></i>Select Receivables Year
                     </h5>
-                    <div class="fin-asat">Show credits given in the selected year that are still running.</div>
+                    <div class="modal-sub">Select the year credit was issued to view accounts not yet cleared.</div>
                 </div>
+                <?php if (!$needsYearPick): ?>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <?php endif; ?>
             </div>
             <div class="modal-body">
+                <?php if ($yearSummary): ?>
                 <div class="rb-ygrid">
                     <?php foreach ($yearSummary as $ys):
                         $yNum = (int)$ys['year'];
@@ -143,18 +176,29 @@ ob_start();
                        href="<?= e($rbUrl(['year' => (string)$yNum, 'standing' => $f['standing'] === 'cleared' ? '' : $f['standing']])) ?>">
                         <div class="rb-ycard-top">
                             <span class="rb-ycard-yr"><?= $yNum ?></span>
-                            <span class="rb-ycard-cnt"><?= (int)$ys['running'] ?> running</span>
+                            <span class="rb-ycard-cnt"><?= (int)$ys['running'] ?> not cleared</span>
                         </div>
                         <div class="rb-ycard-amt">KES <?= e(finShort((float)$ys['outstanding'])) ?></div>
-                        <div class="rb-ycard-sub">Credits given in <?= $yNum ?> still running</div>
+                        <div class="rb-ycard-sub">Issued in <?= $yNum ?> &middot; not cleared</div>
                     </a>
                     <?php endforeach; ?>
                 </div>
-                <div class="d-flex justify-content-between align-items-center mt-3 pt-2 border-top" style="border-color:var(--fin-ring)!important">
-                    <a class="btn btn-outline-secondary btn-sm" href="<?= e($rbUrl(['year' => 'all'])) ?>">
-                        <i class="fa fa-layer-group me-1"></i>View all years
+                <?php else: ?>
+                <div class="fin-empty py-3">
+                    <i class="fa fa-circle-check me-2"></i>All issued credit accounts have been cleared.
+                </div>
+                <?php endif; ?>
+
+                <div class="d-flex justify-content-between align-items-center modal-foot-bar">
+                    <?php if ($needsYearPick): ?>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?= BASE_URL ?>/modules/finance/index.php">
+                        <i class="fa fa-arrow-left me-1"></i>Back to Dashboard
                     </a>
+                    <span class="modal-sub">Choose a year above to continue</span>
+                    <?php else: ?>
+                    <span></span>
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -163,7 +207,7 @@ ob_start();
 <?php
 $extraModal = ob_get_clean();
 $extraJs = $needsYearPick
-    ? "<script>document.addEventListener('DOMContentLoaded',function(){var el=document.getElementById('rbYearModal');if(el&&window.bootstrap&&bootstrap.Modal){bootstrap.Modal.getOrCreateInstance(el).show();}});</script>"
+    ? "<script>document.addEventListener('DOMContentLoaded',function(){var el=document.getElementById('rbYearModal');if(el&&window.bootstrap&&bootstrap.Modal){bootstrap.Modal.getOrCreateInstance(el,{backdrop:'static',keyboard:false}).show();}});</script>"
     : '';
 
 include __DIR__ . '/../../includes/header.php';
@@ -244,14 +288,14 @@ include __DIR__ . '/../../includes/header.php';
                 <i class="fa fa-file-invoice-dollar me-2" style="color:var(--fin-in)"></i>Receivables
                 <?php if ($yearFilter > 0): ?>
                 <span class="badge bg-primary ms-2" style="font-size:11px;vertical-align:middle">
-                    <?= (int)$yearFilter ?> · Running
+                    <?= (int)$yearFilter ?> &middot; Uncleared
                 </span>
                 <?php endif; ?>
             </h5>
             <div class="fin-asat">
                 <?= $yearFilter > 0
-                    ? 'Credits given in ' . (int)$yearFilter . ' still running · as at ' . e($now)
-                    : 'Cars sold on credit · as at ' . e($now) ?>
+                    ? 'Credits issued in ' . (int)$yearFilter . ' not yet cleared · as at ' . e($now)
+                    : 'Select an origination year to view uncleared credit accounts · as at ' . e($now) ?>
             </div>
         </div>
         <div class="d-flex gap-2 flex-wrap">
@@ -285,6 +329,18 @@ include __DIR__ . '/../../includes/header.php';
     </div>
     <?php endif; ?>
 
+    <?php if ($needsYearPick): ?>
+    <div class="fin-card">
+        <div class="fin-body text-center py-5">
+            <i class="fa fa-calendar-days fa-2x mb-3" style="color:var(--wk-blue, #2563eb)"></i>
+            <h6 class="mb-1" style="color:var(--fin-ink)">Select a Year to View Receivables</h6>
+            <p class="fin-asat mb-3">Choose a year when credits were issued and are not yet cleared.</p>
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#rbYearModal">
+                <i class="fa fa-calendar-days me-1"></i>Select Year
+            </button>
+        </div>
+    </div>
+    <?php else: ?>
     <!-- The position -->
     <div class="fin-tiles mb-4">
         <div class="fin-tile">
@@ -447,6 +503,7 @@ include __DIR__ . '/../../includes/header.php';
         </div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 </div>
 
 <?php include __DIR__ . '/../../includes/footer.php'; ?>

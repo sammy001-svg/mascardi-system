@@ -105,6 +105,10 @@ function finNav(): array
                             AND (status IS NULL OR status NOT IN ('delivered','sold'))")
         : 0;
 
+    $openLpo = canAccess('lpo')
+        ? finBadgeCount("SELECT COUNT(*) FROM lpo WHERE status IN ('draft','sent','acknowledged','partial')")
+        : 0;
+
     return [
         ['key' => '', 'label' => 'Dashboard', 'icon' => 'fa-gauge-high',
          'url' => $b . '/modules/finance/index.php', 'match' => ['/modules/finance/index.php', '/modules/finance/?']],
@@ -132,12 +136,20 @@ function finNav(): array
          'url' => $b . '/modules/quotations/index.php', 'match' => '/quotations/',
          'badge' => $openQuote, 'badge_tone' => 'info'],
 
+        ['key' => 'lpo', 'label' => 'LPOs', 'icon' => 'fa-truck-ramp-box',
+         'url' => $b . '/modules/lpo/index.php', 'match' => '/lpo/',
+         'badge' => $openLpo, 'badge_tone' => 'info'],
+
         ['key' => '', 'label' => 'Company Accounts', 'icon' => 'fa-building-columns',
          'url' => $b . '/modules/finance/accounts.php', 'match' => ['/finance/accounts.php', '/finance/statement.php'],
          'allow' => canAccess('payments') || canAccess('expenses')],
 
         ['key' => 'expenses', 'label' => 'Expenses', 'icon' => 'fa-receipt',
          'url' => $b . '/modules/expenses/index.php', 'match' => '/expenses/'],
+
+        ['key' => 'reports', 'label' => 'Reports', 'icon' => 'fa-chart-column',
+         'url' => $b . '/modules/finance/reports.php', 'match' => '/finance/report',
+         'allow' => canAccess('reports') && (canAccess('invoices') || canAccess('quotations') || canAccess('lpo') || canAccess('expenses') || canAccess('payments'))],
 
         ['key' => 'cars', 'label' => 'Vehicle Stock', 'icon' => 'fa-car-side',
          'url' => $b . '/modules/cars/index.php', 'match' => '/cars/',
