@@ -38,11 +38,15 @@ if ($format !== 'xlsx' && $format !== 'pdf') {
 }
 
 $db     = getDB();
+$inc    = $key === 'income' ? wkrNormalizeIncomeOpts($_GET) : ['sub' => 'income', 'scope' => ''];
+$incQuery = $key === 'income'
+    ? array_filter(['sub' => $inc['sub'], 'scope' => $inc['scope']], fn($v) => $v !== '')
+    : [];
 $period = wkrPeriod($db, $_GET);
-$here   = $back . '?' . http_build_query(array_merge(['report' => $key], $period['query']));
+$here   = $back . '?' . http_build_query(array_merge(['report' => $key], $incQuery, $period['query']));
 
 try {
-    $R = wkrBuild($db, $key, $period);
+    $R = wkrBuild($db, $key, $period, $inc);
 } catch (\Throwable $e) {
     error_log('workshop report export ' . $key . ': ' . $e->getMessage());
     setFlash('error', 'The report could not be produced just now. Please try again.');
@@ -329,7 +333,10 @@ function wkrSendXlsx(array $R, array $meta): void
     ]);
     if ($path === null) {
         setFlash('error', 'The Excel file could not be written on this server. The PDF download still works.');
-        redirect(BASE_URL . '/modules/workshop/reports.php?' . http_build_query(array_merge(['report' => $R['key']], $P['query'])));
+        $failQ = array_merge(['report' => $R['key']],
+            $R['key'] === 'income' ? array_filter(['sub' => $R['sub'] ?? '', 'scope' => $R['scope'] ?? ''], fn($v) => $v !== '') : [],
+            $P['query']);
+        redirect(BASE_URL . '/modules/workshop/reports.php?' . http_build_query($failQ));
     }
     while (ob_get_level() > 0) ob_end_clean();
     xlsxSend($path, wkrFileName($R, 'xlsx'));

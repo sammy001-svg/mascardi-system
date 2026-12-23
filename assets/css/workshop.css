@@ -803,7 +803,8 @@ body.wk-embed .badge.bg-purple  { background: var(--wk-c-plum-bg) !important; co
 /* ── The switcher: one card per report, with its headline for the period ── */
 .wkr-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 10px; }
 .wkr-tab {
-    display: flex; align-items: center; gap: 12px; min-width: 0;
+    display: flex; align-items: center; gap: 12px; min-width: 0; width: 100%; text-align: left;
+    font: inherit; cursor: pointer; appearance: none; -webkit-appearance: none;
     padding: 12px 14px; border-radius: var(--wk-r);
     background: var(--wk-surface); border: 1px solid var(--wk-line);
     color: var(--wk-ink); text-decoration: none;
@@ -964,7 +965,85 @@ body.wk-embed table.wkr-reg > thead > tr > th { white-space: normal; line-height
     .wkr-period { width: 100%; }
     .wkr-period .form-select { flex: 1; }
 }
+
+/* ── Income sub-navigation bar & CS/Internal toggle ──────────────────────── */
+.wkr-subbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px 16px; flex-wrap: wrap; padding: 10px 14px;
+}
+.wkr-subpills, .wkr-scope-switch { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wkr-subpill, .wkr-scope-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: var(--wk-surface-2); border: 1px solid var(--wk-line-soft);
+    color: var(--wk-ink-2); text-decoration: none; cursor: pointer;
+    transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.wkr-subpill:hover, .wkr-scope-btn:hover { border-color: var(--wk-focus); color: var(--wk-ink); }
+.wkr-subpill.on { background: var(--wk-blue); border-color: var(--wk-blue); color: #fff; }
+.wkr-subpill-pop { background: transparent; border-style: dashed; }
+.wkr-scope-switch {
+    padding: 3px; border-radius: 999px; background: var(--wk-surface-2);
+    border: 1px solid var(--wk-line-soft);
+}
+.wkr-scope-btn { border: 0; background: transparent; padding: 5px 11px; }
+.wkr-scope-btn.on { background: var(--wk-blue); color: #fff; }
+.wkr-scope-btn.on .wkr-tab-n { background: rgba(255,255,255,.18); color: #fff; border-color: transparent; }
+
+/* ── Income section chooser popup modal ──────────────────────────────────── */
+.wkr-modal .modal-content {
+    background: var(--wk-surface); color: var(--wk-ink);
+    border: 1px solid var(--wk-line); border-radius: var(--wk-r);
+    box-shadow: var(--wk-shadow);
+}
+.wkr-modal .modal-header {
+    border-bottom: 1px solid var(--wk-line-soft); padding: 16px 20px; align-items: flex-start;
+}
+.wkr-modal .modal-title { font-size: 16px; font-weight: 700; color: var(--wk-ink); margin: 0; }
+.wkr-modal .modal-title i { color: var(--wk-blue); }
+.wkr-modal-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--wk-ink-2); }
+.wkr-modal .modal-body { padding: 16px 20px 20px; }
+.wkr-modal-grid { display: flex; flex-direction: column; gap: 10px; }
+.wkr-mcard {
+    display: block; padding: 13px 15px; border-radius: 12px;
+    background: var(--wk-surface-2); border: 1px solid var(--wk-line-soft);
+    color: var(--wk-ink); text-decoration: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+.wkr-mcard-link:hover { border-color: var(--wk-focus); box-shadow: var(--wk-shadow); color: var(--wk-ink); }
+.wkr-mcard.on { border-color: var(--wk-blue); box-shadow: 0 0 0 2px var(--wk-blue-soft); }
+.wkr-mcard-head { display: flex; align-items: center; gap: 12px; }
+.wkr-mcard-ico {
+    width: 38px; height: 38px; border-radius: 10px; flex: 0 0 38px;
+    display: flex; align-items: center; justify-content: center; font-size: 15px;
+    background: var(--wk-blue-soft); color: var(--wk-blue);
+}
+.wkr-mcard.on .wkr-mcard-ico { background: var(--wk-blue); color: #fff; }
+.wkr-mcard-meta { flex: 1; min-width: 0; }
+.wkr-mcard-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wkr-mcard-top strong { font-size: 14px; font-weight: 700; color: var(--wk-ink); }
+.wkr-mcard-meta > span { display: block; font-size: 12px; color: var(--wk-ink-2); margin-top: 2px; }
+.wkr-mcard-go { color: var(--wk-ink-3); font-size: 13px; padding-left: 6px; }
+.wkr-mcard-scopes {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    margin-top: 11px; padding-top: 11px; border-top: 1px dashed var(--wk-line-soft);
+}
+.wkr-mscope-btn {
+    display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto;
+    align-items: center; gap: 2px 8px; padding: 9px 11px; border-radius: 10px;
+    background: var(--wk-surface); border: 1px solid var(--wk-line);
+    color: var(--wk-ink); text-decoration: none;
+    transition: border-color .15s ease, background .15s ease;
+}
+.wkr-mscope-btn:hover { border-color: var(--wk-blue); color: var(--wk-ink); }
+.wkr-mscope-btn.on { border-color: var(--wk-blue); background: var(--wk-blue-soft); }
+.wkr-mscope-name { font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.wkr-mscope-name i { color: var(--wk-blue); font-size: 12px; }
+.wkr-mscope-sub { grid-column: 1 / 2; font-size: 11px; color: var(--wk-ink-3); }
+.wkr-mscope-btn .wkr-tab-n { grid-column: 2; grid-row: 1 / 3; }
+@media (max-width: 600px) { .wkr-mcard-scopes { grid-template-columns: 1fr; } }
+
 @media print {
-    .wkr-tabs, .wkr-period, .wkr-dl { display: none !important; }
+    .wkr-tabs, .wkr-subbar, .wkr-period, .wkr-dl { display: none !important; }
     .wkr-cell { flex-basis: 100% !important; }
 }

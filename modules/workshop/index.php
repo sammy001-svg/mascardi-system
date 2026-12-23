@@ -123,7 +123,7 @@ $stats = [
 
     ['Bookings this month',   $bookMonth,
      wkChipPct(wkDelta($bookMonth, $bookPrev)),
-     'fa-calendar-check', 't2', BASE_URL . '/modules/service_bookings/index.php'],
+     'fa-calendar-check', 't2', BASE_URL . '/modules/service_bookings/index.php?range=this_month'],
 
     ['Mechanics available',   $mechanics,
      $mechAll > 0 ? [(int)$mechanics . '/' . (int)$mechAll, 'flat', 'active out of everybody on the books'] : null,

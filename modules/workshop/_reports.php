@@ -784,10 +784,1109 @@ function wkrIncomeReport(PDO $db, array $p): array
     ];
 }
 
-/** Build any of the five. */
-function wkrBuild(PDO $db, string $key, array $p): array
+/** Build any of the workshop reports (or one of the five Income sections). */
+function wkrBuild(PDO $db, string $key, array $p, array $opts = []): array
 {
-    return $key === 'income' ? wkrIncomeReport($db, $p) : wkrAssessmentReport($db, $key, $p);
+    if ($key !== 'income') return wkrAssessmentReport($db, $key, $p);
+    $inc = wkrNormalizeIncomeOpts($opts);
+    return match ($inc['sub']) {
+        'quotation' => wkrQuotationReport($db, $p, $inc['scope']),
+        'invoice'   => wkrInvoiceScopeReport($db, $p, $inc['scope']),
+        'lpo'       => wkrLpoReport($db, $p),
+        'expense'   => wkrExpenseReport($db, $p),
+        default     => wkrIncomeReport($db, $p) + ['sub' => 'income', 'scope' => ''],
+    };
+}
+
+/* ── Income section split: Quotation, Invoice, LPO, Income & Expense ────── */
+
+/** The five sections under Workshop Income. */
+function wkrIncomeSections(): array
+{
+    return [
+        'quotation' => [
+            'short'     => 'Quotation',
+            'title'     => 'Service Quotations',
+            'icon'      => 'fa-file-lines',
+            'desc'      => 'Estimates raised for Client Service (CS) or Internal inventory cars.',
+            'has_scope' => true,
+        ],
+        'invoice' => [
+            'short'     => 'Invoice',
+            'title'     => 'Workshop Invoices',
+            'icon'      => 'fa-file-invoice-dollar',
+            'desc'      => 'Bills raised for Client Service (CS) or Internal inventory cars.',
+            'has_scope' => true,
+        ],
+        'lpo' => [
+            'short'     => 'LPO',
+            'title'     => 'Local Purchase Orders',
+            'icon'      => 'fa-cart-shopping',
+            'desc'      => 'Supplier orders for workshop parts and sublet work.',
+            'has_scope' => false,
+        ],
+        'income' => [
+            'short'     => 'Income',
+            'title'     => 'Workshop Income',
+            'icon'      => 'fa-sack-dollar',
+            'desc'      => 'Overall invoiced revenue, collections, balances, and aging.',
+            'has_scope' => false,
+        ],
+        'expense' => [
+            'short'     => 'Expense',
+            'title'     => 'Workshop Expenses',
+            'icon'      => 'fa-receipt',
+            'desc'      => 'Recorded operational expenses by category, method, and vendor.',
+            'has_scope' => false,
+        ],
+    ];
+}
+
+/** The two billing sides for Quotation and Invoice reports. */
+function wkrIncomeScopes(): array
+{
+    return [
+        'cs' => [
+            'short' => 'Client Service (CS)',
+            'title' => 'Client Service (CS)',
+            'desc'  => 'Customer-owned and external service vehicles',
+        ],
+        'internal' => [
+            'short' => 'Internal Service',
+            'title' => 'Internal Service',
+            'desc'  => 'Vehicles billed from inventory',
+        ],
+    ];
+}
+
+/** Normalise the chosen Income sub-section and (where applicable) CS/Internal scope. */
+function wkrNormalizeIncomeOpts(array $q): array
+{
+    $secs  = wkrIncomeSections();
+    $sub   = (string)($q['sub'] ?? 'income');
+    if (!isset($secs[$sub])) $sub = 'income';
+    $scope = '';
+    if (!empty($secs[$sub]['has_scope'])) {
+        $raw   = (string)($q['scope'] ?? 'cs');
+        $scope = isset(wkrIncomeScopes()[$raw]) ? $raw : 'cs';
+    }
+    return ['sub' => $sub, 'scope' => $scope];
+}
+
+/** Whether a table or column exists, without throwing. */
+function wkrDbHas(PDO $db, string $table, ?string $column = null): bool
+{
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            if ($column === null) {
+                return (bool)$db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=" . $db->quote($table))->fetchColumn();
+            }
+            foreach ($db->query("PRAGMA table_info(`{$table}`)")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+                if (($c['name'] ?? '') === $column) return true;
+            }
+            return false;
+        }
+        if ($column === null) return (bool)$db->query("SHOW TABLES LIKE " . $db->quote($table))->fetchColumn();
+        return (bool)$db->query("SHOW COLUMNS FROM `{$table}` LIKE " . $db->quote($column))->fetchColumn();
+    } catch (\Throwable $e) {
+        return false;
+    }
+}
+
+/** SQL condition matching vehicles billed from Mascardi inventory (Internal Service). */
+function wkrInternalCondSql(string $docAlias, string $carAlias = 'c', string $clientAlias = 'cl'): string
+{
+    return "(COALESCE({$carAlias}.car_type, '') = 'inventory'"
+         . " OR LOWER(COALESCE(NULLIF({$docAlias}.customer_name, ''), NULLIF({$clientAlias}.name, ''), '')) LIKE '%mascardi%')";
+}
+
+/** SQL predicate for either 'internal' or 'cs' scope. */
+function wkrScopeSql(string $scope, string $docAlias, string $carAlias = 'c', string $clientAlias = 'cl'): string
+{
+    $internal = wkrInternalCondSql($docAlias, $carAlias, $clientAlias);
+    return $scope === 'internal' ? $internal : "(NOT {$internal})";
+}
+
+/** Empty monthly buckets spanning a period. */
+function wkrMonthBuckets(array $p, array $template): array
+{
+    $months = [];
+    for ($m = new DateTimeImmutable(substr($p['from'], 0, 7) . '-01');
+         $m->format('Y-m') <= substr($p['to'], 0, 7);
+         $m = $m->modify('+1 month')) {
+        $months[$m->format('Y-m')] = ['label' => $m->format('M Y')] + $template;
+    }
+    return $months;
+}
+
+function wkrQuoteStatus(string $s): array
+{
+    return [
+        'converted' => ['Converted', 'good'],
+        'approved'  => ['Approved',  'info'],
+        'sent'      => ['Sent',      'warn'],
+        'draft'     => ['Draft',     'mute'],
+        'rejected'  => ['Rejected',  'critical'],
+        'cancelled' => ['Cancelled', 'critical'],
+        'expired'   => ['Expired',   'mute'],
+    ][$s] ?? [ucfirst($s), 'mute'];
+}
+
+function wkrLpoStatus(string $s): array
+{
+    return [
+        'received'     => ['Received',      'good'],
+        'partial'      => ['Part-received', 'warn'],
+        'acknowledged' => ['Acknowledged',  'info'],
+        'sent'         => ['Sent',          'accent'],
+        'draft'        => ['Draft',         'mute'],
+        'cancelled'    => ['Cancelled',     'critical'],
+    ][$s] ?? [ucfirst($s), 'mute'];
+}
+
+/** Service Quotations report split into Client Service (CS) and Internal Service (inventory). */
+function wkrQuotationReport(PDO $db, array $p, string $scope): array
+{
+    $sec       = wkrIncomeSections()['quotation'];
+    $scopeInfo = wkrIncomeScopes()[$scope] ?? wkrIncomeScopes()['cs'];
+    $scopeCond = wkrScopeSql($scope, 'q');
+    $args      = [$p['from'], $p['to']];
+
+    $st = $db->prepare("
+        SELECT q.id, q.quotation_number, q.date, q.valid_until, q.status,
+               q.subtotal, q.discount, q.tax_amount, q.total,
+               COALESCE(NULLIF(q.customer_name, ''), NULLIF(cl.name, ''),
+                        CASE WHEN " . wkrInternalCondSql('q') . " THEN 'Mascardi Inventory' ELSE 'Customer not recorded' END) AS customer,
+               c.make, c.model, c.year, c.registration_number,
+               j.job_number
+        FROM quotations q
+        LEFT JOIN cars c          ON c.id  = q.car_id
+        LEFT JOIN clients cl      ON cl.id = q.client_id
+        LEFT JOIN workshop_jobs j ON j.id  = q.job_id
+        WHERE q.date BETWEEN ? AND ? AND {$scopeCond}
+        ORDER BY q.date, q.quotation_number
+    ");
+    $st->execute($args);
+    $list = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    $st = $db->prepare("
+        SELECT qi.quotation_id, qi.item_type, SUM(qi.total) AS amt
+        FROM quotation_items qi
+        JOIN quotations q     ON q.id  = qi.quotation_id
+        LEFT JOIN cars c      ON c.id  = q.car_id
+        LEFT JOIN clients cl  ON cl.id = q.client_id
+        WHERE q.date BETWEEN ? AND ? AND {$scopeCond}
+        GROUP BY qi.quotation_id, qi.item_type
+    ");
+    $st->execute($args);
+    $items = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $it) {
+        $items[(int)$it['quotation_id']][(string)$it['item_type']] = (float)$it['amt'];
+    }
+
+    $T      = ['gross' => 0.0, 'disc' => 0.0, 'net' => 0.0, 'vat' => 0.0, 'total' => 0.0, 'approved' => 0.0, 'pending' => 0.0];
+    $types  = ['part' => 0.0, 'labour' => 0.0, 'service' => 0.0, 'none' => 0.0];
+    $status = [];
+    $months = wkrMonthBuckets($p, ['n' => 0, 'net' => 0.0, 'vat' => 0.0, 'total' => 0.0, 'conv' => 0]);
+    $cust   = [];
+    $nApp   = 0;
+    $nPend  = 0;
+
+    $rows  = [];
+    $hrefs = [];
+    foreach ($list as $i => $r) {
+        $sub  = (float)$r['subtotal'];
+        $disc = (float)$r['discount'];
+        $net  = $sub - $disc;
+        $vat  = (float)$r['tax_amount'];
+        $tot  = (float)$r['total'];
+        $sk   = (string)$r['status'];
+
+        $T['gross'] += $sub; $T['disc'] += $disc; $T['net'] += $net; $T['vat'] += $vat; $T['total'] += $tot;
+        if (in_array($sk, ['approved', 'converted'], true)) { $T['approved'] += $tot; $nApp++; }
+        if (in_array($sk, ['draft', 'sent'], true))         { $T['pending']  += $tot; $nPend++; }
+
+        $lines = $items[(int)$r['id']] ?? [];
+        if ($lines && abs(array_sum($lines) - $sub) < 0.01) {
+            foreach ($lines as $t => $amt) {
+                $types[isset($types[$t]) && $t !== 'none' ? $t : 'service'] += $amt;
+            }
+        } else {
+            $types['none'] += $sub;
+        }
+
+        $status[$sk] ??= ['n' => 0, 'total' => 0.0];
+        $status[$sk]['n']++;
+        $status[$sk]['total'] += $tot;
+
+        $mk = substr((string)$r['date'], 0, 7);
+        if (isset($months[$mk])) {
+            $months[$mk]['n']++;
+            $months[$mk]['net']   += $net;
+            $months[$mk]['vat']   += $vat;
+            $months[$mk]['total'] += $tot;
+            if ($sk === 'converted') $months[$mk]['conv']++;
+        }
+
+        $who = (string)$r['customer'];
+        $cust[$who] ??= ['n' => 0, 'total' => 0.0, 'approved' => 0.0];
+        $cust[$who]['n']++;
+        $cust[$who]['total'] += $tot;
+        if (in_array($sk, ['approved', 'converted'], true)) $cust[$who]['approved'] += $tot;
+
+        [$sLabel, $sTone] = wkrQuoteStatus($sk);
+        $rows[] = [
+            (string)$r['quotation_number'],
+            $r['date'],
+            $who,
+            trim(($r['year'] ? $r['year'] . ' ' : '') . $r['make'] . ' ' . $r['model']),
+            (string)($r['registration_number'] ?? ''),
+            (string)($r['job_number'] ?? ''),
+            $net, $vat, $tot,
+            ['t' => $sLabel, 'tone' => $sTone],
+            $r['valid_until'] ?: null,
+        ];
+        $hrefs[$i] = BASE_URL . '/modules/quotations/view.php?id=' . (int)$r['id'];
+    }
+    $n = count($list);
+
+    $kpis = [
+        ['label' => 'Quoted (incl. VAT)', 'value' => $T['total'], 'type' => 'money',
+         'note' => wkrPlural($n, 'quotation'), 'tone' => 'accent'],
+        ['label' => 'Net of VAT', 'value' => $T['net'], 'type' => 'money',
+         'note' => 'VAT KES ' . number_format($T['vat']), 'tone' => 'info'],
+        ['label' => 'Approved / Converted', 'value' => $T['approved'], 'type' => 'money',
+         'note' => wkrPlural($nApp, 'quotation'), 'tone' => 'good'],
+        ['label' => 'Awaiting decision', 'value' => $T['pending'], 'type' => 'money',
+         'note' => wkrPlural($nPend, 'quotation') . ' draft or sent', 'tone' => $nPend > 0 ? 'warn' : 'good'],
+        ['label' => 'Average quotation', 'value' => $n ? $T['total'] / $n : 0, 'type' => 'money',
+         'note' => 'incl. VAT', 'tone' => 'mute'],
+    ];
+
+    $typeLabels = ['part' => 'Parts', 'labour' => 'Labour', 'service' => 'Service', 'none' => 'Not itemised'];
+    $typeRows   = [];
+    foreach ($typeLabels as $k => $label) {
+        if ($k === 'none' && $types['none'] <= 0) continue;
+        $typeRows[] = [$label, $types[$k], wkrShare($types[$k], $T['gross'])];
+    }
+
+    $statusRows = [];
+    foreach (['converted', 'approved', 'sent', 'draft', 'rejected'] as $k) {
+        $s = $status[$k] ?? ['n' => 0, 'total' => 0.0];
+        [$label, $tone] = wkrQuoteStatus($k);
+        $statusRows[] = [['t' => $label, 'tone' => $tone], $s['n'], $s['total'], wkrShare($s['total'], $T['total'])];
+    }
+
+    $monthRows = [];
+    foreach ($months as $mm) {
+        $monthRows[] = [$mm['label'], $mm['n'], $mm['conv'], $mm['net'], $mm['vat'], $mm['total']];
+    }
+
+    uasort($cust, fn($a, $b) => $b['total'] <=> $a['total']);
+    $custRows = [];
+    foreach (array_slice($cust, 0, 10, true) as $who => $c) {
+        $custRows[] = [$who, $c['n'], $c['total'], $c['approved']];
+    }
+
+    $whoCol = $scope === 'internal' ? 'Vehicle / Account' : 'Customer';
+    $groups = [
+        [
+            ['title' => 'Quoted by type', 'aside' => 'before discounts and VAT', 'span' => 1, 'min' => 340,
+             'cols'  => [['label' => 'Type', 'type' => 'text', 'w' => 2],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 2],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $typeRows,
+             'total' => ['Gross', $T['gross'], $T['gross'] > 0 ? 1.0 : null]],
+            ['title' => 'By status', 'span' => 1.35, 'min' => 440,
+             'cols'  => [['label' => 'Status', 'type' => 'chip', 'w' => 1.6],
+                         ['label' => 'Quotations', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Value (KES)', 'type' => 'money', 'w' => 1.9],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $statusRows,
+             'total' => ['Total', $n, $T['total'], $T['total'] > 0 ? 1.0 : null]],
+        ],
+        [
+            ['title' => 'By month', 'aside' => 'by quotation date', 'span' => 1.3, 'min' => 480,
+             'cols'  => [['label' => 'Month', 'type' => 'text', 'w' => 1.6, 'wrap' => false],
+                         ['label' => 'Quotations', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Converted', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Net (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'VAT (KES)', 'type' => 'money', 'w' => 1.6],
+                         ['label' => 'Quoted (KES)', 'type' => 'money', 'w' => 1.8]],
+             'rows'  => $monthRows,
+             'total' => ['Total', $n, (int)($status['converted']['n'] ?? 0), $T['net'], $T['vat'], $T['total']]],
+            ['title' => $scope === 'internal' ? 'Accounts / Units quoted' : 'Largest customers quoted',
+             'aside' => 'top ' . min(10, count($cust)), 'span' => 1, 'min' => 400,
+             'cols'  => [['label' => $whoCol, 'type' => 'text', 'w' => 2.5],
+                         ['label' => 'Quotes', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Quoted (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Approved (KES)', 'type' => 'money', 'w' => 1.8]],
+             'rows'  => $custRows,
+             'empty' => 'No quotations in this period.'],
+        ],
+    ];
+
+    $register = [
+        'title' => 'Register of ' . strtolower($scopeInfo['short']) . ' quotations',
+        'aside' => wkrPlural($n, 'quotation'),
+        'cols'  => [
+            ['label' => 'Quotation',  'type' => 'text',  'w' => 8,   'xw' => 16],
+            ['label' => 'Date',       'type' => 'date',  'w' => 6.4, 'xw' => 13],
+            ['label' => $whoCol,      'type' => 'text',  'w' => 13,  'xw' => 28],
+            ['label' => 'Vehicle',    'type' => 'text',  'w' => 12,  'xw' => 26, 'sub' => [4]],
+            ['label' => 'Reg. No.',   'type' => 'text',  'w' => 6.5, 'xw' => 13, 'screen' => false],
+            ['label' => 'Job card',   'type' => 'text',  'w' => 6.5, 'xw' => 13],
+            ['label' => 'Net',        'type' => 'money', 'w' => 7.5, 'xw' => 15, 'sum' => true, 'screen' => false],
+            ['label' => 'VAT',        'type' => 'money', 'w' => 6.5, 'xw' => 13, 'sum' => true, 'screen' => false],
+            ['label' => 'Total',      'type' => 'money', 'w' => 8,   'xw' => 16, 'sum' => true],
+            ['label' => 'Status',     'type' => 'chip',  'w' => 6.2, 'xw' => 13],
+            ['label' => 'Valid until','type' => 'date',  'w' => 6.4, 'xw' => 13, 'screen' => false],
+        ],
+        'rows'  => $rows,
+        'total' => ['Total', null, wkrPlural($n, 'quotation'), '', '', '', $T['net'], $T['vat'], $T['total'], '', null],
+        'hrefs' => $hrefs,
+        'href_col' => 0,
+        'empty' => 'No ' . strtolower($scopeInfo['short']) . ' quotations were raised in this period.',
+    ];
+
+    return [
+        'key'       => 'income',
+        'sub'       => 'quotation',
+        'scope'     => $scope,
+        'short'     => $sec['short'],
+        'title'     => $sec['title'] . ' — ' . $scopeInfo['short'],
+        'doc_title' => 'Workshop Quotations — ' . $scopeInfo['short'],
+        'icon'      => $sec['icon'],
+        'blurb'     => $scope === 'internal'
+            ? 'Quotations raised for vehicles billed from Mascardi inventory during the period.'
+            : 'Quotations raised for external client service (CS) vehicles during the period.',
+        'period'    => $p,
+        'kpis'      => $kpis,
+        'groups'    => $groups,
+        'register'  => $register,
+        'notes'     => [
+            $scope === 'internal'
+                ? 'Internal Service includes quotations linked to inventory vehicles (cars in stock) or billed to Mascardi.'
+                : 'Client Service (CS) includes quotations for customer-owned and external service vehicles.',
+            'Each quotation is counted once on its quotation date.',
+            'Approved / Converted counts quotations accepted by the customer or converted into an invoice.',
+        ],
+    ];
+}
+
+/** Workshop Invoices report filtered to either Client Service (CS) or Internal Service (inventory). */
+function wkrInvoiceScopeReport(PDO $db, array $p, string $scope): array
+{
+    $sec       = wkrIncomeSections()['invoice'];
+    $scopeInfo = wkrIncomeScopes()[$scope] ?? wkrIncomeScopes()['cs'];
+    $scopeCond = wkrScopeSql($scope, 'i');
+    $args      = [$p['from'], $p['to']];
+
+    $st = $db->prepare("
+        SELECT i.id, i.invoice_number, i.date, i.due_date, i.status,
+               i.subtotal, i.discount, i.tax_amount, i.total, i.amount_paid,
+               COALESCE(NULLIF(i.customer_name, ''), NULLIF(cl.name, ''),
+                        CASE WHEN " . wkrInternalCondSql('i') . " THEN 'Mascardi Inventory' ELSE 'Customer not recorded' END) AS customer,
+               c.make, c.model, c.year, c.registration_number,
+               j.job_number
+        FROM invoices i
+        LEFT JOIN cars c          ON c.id  = i.car_id
+        LEFT JOIN clients cl      ON cl.id = i.client_id
+        LEFT JOIN workshop_jobs j ON j.id  = i.job_id
+        WHERE i.date BETWEEN ? AND ? AND i.status <> 'cancelled' AND {$scopeCond}
+        ORDER BY i.date, i.invoice_number
+    ");
+    $st->execute($args);
+    $list = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    $st = $db->prepare("
+        SELECT ii.invoice_id, ii.item_type, SUM(ii.total) AS amt
+        FROM invoice_items ii
+        JOIN invoices i       ON i.id  = ii.invoice_id
+        LEFT JOIN cars c      ON c.id  = i.car_id
+        LEFT JOIN clients cl  ON cl.id = i.client_id
+        WHERE i.date BETWEEN ? AND ? AND i.status <> 'cancelled' AND {$scopeCond}
+        GROUP BY ii.invoice_id, ii.item_type
+    ");
+    $st->execute($args);
+    $items = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $it) {
+        $items[(int)$it['invoice_id']][(string)$it['item_type']] = (float)$it['amt'];
+    }
+
+    $st = $db->prepare("
+        SELECT COUNT(*), COALESCE(SUM(i.total), 0)
+        FROM invoices i
+        LEFT JOIN cars c     ON c.id  = i.car_id
+        LEFT JOIN clients cl ON cl.id = i.client_id
+        WHERE i.date BETWEEN ? AND ? AND i.status = 'cancelled' AND {$scopeCond}
+    ");
+    $st->execute($args);
+    [$cancelN, $cancelV] = $st->fetch(PDO::FETCH_NUM);
+
+    $today  = new DateTimeImmutable($p['today']);
+    $T      = ['gross' => 0.0, 'disc' => 0.0, 'net' => 0.0, 'vat' => 0.0, 'total' => 0.0, 'paid' => 0.0, 'bal' => 0.0, 'overdue' => 0.0];
+    $types  = ['part' => 0.0, 'labour' => 0.0, 'service' => 0.0, 'none' => 0.0];
+    $status = [];
+    $months = wkrMonthBuckets($p, ['n' => 0, 'net' => 0.0, 'vat' => 0.0, 'total' => 0.0, 'paid' => 0.0, 'bal' => 0.0]);
+    $cust   = [];
+    $nOwing = 0;
+    $nOver  = 0;
+
+    $rows  = [];
+    $hrefs = [];
+    foreach ($list as $i => $r) {
+        $sub  = (float)$r['subtotal'];
+        $disc = (float)$r['discount'];
+        $net  = $sub - $disc;
+        $vat  = (float)$r['tax_amount'];
+        $tot  = (float)$r['total'];
+        $paid = (float)$r['amount_paid'];
+        $bal  = max(0.0, round($tot - $paid, 2));
+        $due  = wkrDate(substr((string)($r['due_date'] ?: $r['date']), 0, 10)) ?? $today;
+        $late = ($bal > 0 && $today > $due) ? (int)$due->diff($today)->days : 0;
+
+        $T['gross'] += $sub; $T['disc'] += $disc; $T['net'] += $net; $T['vat'] += $vat;
+        $T['total'] += $tot; $T['paid'] += $paid; $T['bal'] += $bal;
+        if ($bal > 0) $nOwing++;
+        if ($late > 0) { $T['overdue'] += $bal; $nOver++; }
+
+        $lines = $items[(int)$r['id']] ?? [];
+        if ($lines && abs(array_sum($lines) - $sub) < 0.01) {
+            foreach ($lines as $t => $amt) {
+                $types[isset($types[$t]) && $t !== 'none' ? $t : 'service'] += $amt;
+            }
+        } else {
+            $types['none'] += $sub;
+        }
+
+        $sk = (string)$r['status'];
+        $status[$sk] ??= ['n' => 0, 'total' => 0.0, 'paid' => 0.0, 'bal' => 0.0];
+        $status[$sk]['n']++;
+        $status[$sk]['total'] += $tot; $status[$sk]['paid'] += $paid; $status[$sk]['bal'] += $bal;
+
+        $mk = substr((string)$r['date'], 0, 7);
+        if (isset($months[$mk])) {
+            $months[$mk]['n']++;
+            $months[$mk]['net'] += $net; $months[$mk]['vat'] += $vat; $months[$mk]['total'] += $tot;
+            $months[$mk]['paid'] += $paid; $months[$mk]['bal'] += $bal;
+        }
+
+        $who = (string)$r['customer'];
+        $cust[$who] ??= ['n' => 0, 'total' => 0.0, 'paid' => 0.0, 'bal' => 0.0];
+        $cust[$who]['n']++;
+        $cust[$who]['total'] += $tot; $cust[$who]['paid'] += $paid; $cust[$who]['bal'] += $bal;
+
+        [$sLabel, $sTone] = wkrPayStatus($sk);
+        $rows[] = [
+            (string)$r['invoice_number'],
+            $r['date'],
+            $who,
+            trim(($r['year'] ? $r['year'] . ' ' : '') . $r['make'] . ' ' . $r['model']),
+            (string)($r['registration_number'] ?? ''),
+            (string)($r['job_number'] ?? ''),
+            $net, $vat, $tot, $paid, $bal,
+            ['t' => $sLabel, 'tone' => $sTone],
+            $due->format('Y-m-d'),
+            $late > 0 ? $late : null,
+        ];
+        $hrefs[$i] = BASE_URL . '/modules/invoices/view.php?id=' . (int)$r['id'];
+    }
+    $n = count($list);
+
+    $kpis = [
+        ['label' => 'Invoiced (incl. VAT)', 'value' => $T['total'], 'type' => 'money',
+         'note' => wkrPlural($n, 'invoice'), 'tone' => 'accent'],
+        ['label' => 'Net of VAT', 'value' => $T['net'], 'type' => 'money',
+         'note' => 'VAT KES ' . number_format($T['vat']), 'tone' => 'info'],
+        ['label' => 'Collected', 'value' => $T['paid'], 'type' => 'money',
+         'note' => $T['total'] > 0 ? number_format(($T['paid'] / $T['total']) * 100, 1) . '% of invoiced' : 'Nothing invoiced',
+         'tone' => 'good'],
+        ['label' => 'Outstanding', 'value' => $T['bal'], 'type' => 'money',
+         'note' => wkrPlural($nOwing, 'invoice') . ' with a balance', 'tone' => $T['bal'] > 0 ? 'warn' : 'good'],
+        ['label' => 'Overdue', 'value' => $T['overdue'], 'type' => 'money',
+         'note' => wkrPlural($nOver, 'invoice') . ' past due', 'tone' => $T['overdue'] > 0 ? 'critical' : 'good'],
+        ['label' => 'Average invoice', 'value' => $n ? $T['total'] / $n : 0, 'type' => 'money',
+         'note' => 'incl. VAT', 'tone' => 'mute'],
+    ];
+
+    $typeLabels = ['part' => 'Parts', 'labour' => 'Labour', 'service' => 'Service', 'none' => 'Not itemised'];
+    $typeRows   = [];
+    foreach ($typeLabels as $k => $label) {
+        if ($k === 'none' && $types['none'] <= 0) continue;
+        $typeRows[] = [$label, $types[$k], wkrShare($types[$k], $T['gross'])];
+    }
+
+    $statusRows = [];
+    foreach (['paid', 'partial', 'unpaid'] as $k) {
+        $s = $status[$k] ?? ['n' => 0, 'total' => 0.0, 'paid' => 0.0, 'bal' => 0.0];
+        [$label, $tone] = wkrPayStatus($k);
+        $statusRows[] = [['t' => $label, 'tone' => $tone], $s['n'], $s['total'], $s['paid'], $s['bal']];
+    }
+
+    $monthRows = [];
+    foreach ($months as $mm) {
+        $monthRows[] = [$mm['label'], $mm['n'], $mm['net'], $mm['vat'], $mm['total'], $mm['paid'], $mm['bal'],
+                        wkrShare($mm['paid'], $mm['total'])];
+    }
+
+    uasort($cust, fn($a, $b) => $b['total'] <=> $a['total']);
+    $custRows = [];
+    foreach (array_slice($cust, 0, 10, true) as $who => $c) {
+        $custRows[] = [$who, $c['n'], $c['total'], $c['paid'], $c['bal']];
+    }
+
+    $whoCol = $scope === 'internal' ? 'Account / Billed to' : 'Customer';
+    $groups = [
+        [
+            ['title' => 'By type', 'aside' => 'before discounts and VAT', 'span' => 1, 'min' => 340,
+             'cols'  => [['label' => 'Type', 'type' => 'text', 'w' => 2],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 2],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $typeRows,
+             'total' => ['Gross', $T['gross'], $T['gross'] > 0 ? 1.0 : null]],
+            ['title' => 'By payment status', 'span' => 1.45, 'min' => 500,
+             'cols'  => [['label' => 'Status', 'type' => 'chip', 'w' => 1.6],
+                         ['label' => 'Invoices', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Invoiced', 'type' => 'money', 'w' => 1.9],
+                         ['label' => 'Collected', 'type' => 'money', 'w' => 1.9],
+                         ['label' => 'Outstanding', 'type' => 'money', 'w' => 1.9]],
+             'rows'  => $statusRows,
+             'total' => ['Total', $n, $T['total'], $T['paid'], $T['bal']]],
+        ],
+        [
+            ['title' => 'By month', 'aside' => 'by invoice date', 'span' => 1.4, 'min' => 540,
+             'cols'  => [['label' => 'Month', 'type' => 'text', 'w' => 1.6, 'wrap' => false],
+                         ['label' => 'Invoices', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Net (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'VAT (KES)', 'type' => 'money', 'w' => 1.6],
+                         ['label' => 'Invoiced (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Collected (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Outstanding (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Collected', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $monthRows,
+             'total' => ['Total', $n, $T['net'], $T['vat'], $T['total'], $T['paid'], $T['bal'],
+                         wkrShare($T['paid'], $T['total'])]],
+            ['title' => $scope === 'internal' ? 'Internal billing summary' : 'Largest customers',
+             'aside' => 'top ' . min(10, count($cust)), 'span' => 1, 'min' => 420,
+             'cols'  => [['label' => $whoCol, 'type' => 'text', 'w' => 2.5],
+                         ['label' => 'Invoices', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Invoiced', 'type' => 'money', 'w' => 1.7],
+                         ['label' => 'Collected', 'type' => 'money', 'w' => 1.7],
+                         ['label' => 'Outstanding', 'type' => 'money', 'w' => 1.7]],
+             'rows'  => $custRows,
+             'empty' => 'No invoices in this period.'],
+        ],
+    ];
+
+    $register = [
+        'title' => 'Register of ' . strtolower($scopeInfo['short']) . ' invoices',
+        'aside' => wkrPlural($n, 'invoice'),
+        'cols'  => [
+            ['label' => 'Invoice',      'type' => 'text',  'w' => 7.5, 'xw' => 15],
+            ['label' => 'Date',         'type' => 'date',  'w' => 6.2, 'xw' => 13],
+            ['label' => $whoCol,        'type' => 'text',  'w' => 12,  'xw' => 28],
+            ['label' => 'Vehicle',      'type' => 'text',  'w' => 11,  'xw' => 26, 'sub' => [4]],
+            ['label' => 'Reg. No.',     'type' => 'text',  'w' => 6.4, 'xw' => 12, 'screen' => false],
+            ['label' => 'Job card',     'type' => 'text',  'w' => 6.4, 'xw' => 13],
+            ['label' => 'Net',          'type' => 'money', 'w' => 7,   'xw' => 15, 'sum' => true, 'screen' => false],
+            ['label' => 'VAT',          'type' => 'money', 'w' => 6,   'xw' => 13, 'sum' => true, 'screen' => false],
+            ['label' => 'Total',        'type' => 'money', 'w' => 7,   'xw' => 15, 'sum' => true],
+            ['label' => 'Paid',         'type' => 'money', 'w' => 7,   'xw' => 15, 'sum' => true],
+            ['label' => 'Balance',      'type' => 'money', 'w' => 7,   'xw' => 15, 'sum' => true],
+            ['label' => 'Status',       'type' => 'chip',  'w' => 5.6, 'xw' => 11],
+            ['label' => 'Due',          'type' => 'date',  'w' => 6.2, 'xw' => 13, 'pdf' => false, 'screen' => false],
+            ['label' => 'Days overdue', 'type' => 'int',   'w' => 5.4, 'xw' => 13],
+        ],
+        'rows'  => $rows,
+        'total' => ['Total', null, wkrPlural($n, 'invoice'), '', '', '',
+                    $T['net'], $T['vat'], $T['total'], $T['paid'], $T['bal'], '', null, null],
+        'hrefs' => $hrefs,
+        'href_col' => 0,
+        'empty' => 'No ' . strtolower($scopeInfo['short']) . ' invoices were raised in this period.',
+    ];
+
+    return [
+        'key'       => 'income',
+        'sub'       => 'invoice',
+        'scope'     => $scope,
+        'short'     => $sec['short'],
+        'title'     => $sec['title'] . ' — ' . $scopeInfo['short'],
+        'doc_title' => 'Workshop Invoices — ' . $scopeInfo['short'],
+        'icon'      => $sec['icon'],
+        'blurb'     => $scope === 'internal'
+            ? 'Workshop invoices for vehicles billed from Mascardi inventory during the period.'
+            : 'Workshop invoices billed to Client Service (CS) customers during the period.',
+        'period'    => $p,
+        'kpis'      => $kpis,
+        'groups'    => $groups,
+        'register'  => $register,
+        'notes'     => [
+            $scope === 'internal'
+                ? 'Internal Service covers invoices for inventory vehicles (cars in stock) or billed internally to Mascardi.'
+                : 'Client Service (CS) covers invoices for customer-owned and external service vehicles.',
+            'Cancelled invoices are left out' . ((int)$cancelN > 0
+                ? ': ' . wkrPlural((int)$cancelN, 'invoice') . ' worth KES ' . number_format((float)$cancelV, 2) . '.'
+                : '; none were cancelled in this period.'),
+        ],
+    ];
+}
+
+/** Local Purchase Orders (LPO) report for the period. */
+function wkrLpoReport(PDO $db, array $p): array
+{
+    $sec      = wkrIncomeSections()['lpo'];
+    $hasPrCol = wkrDbHas($db, 'lpo', 'parts_request_id');
+    $prSelect = $hasPrCol ? 'pr.request_number AS quote_request' : "'' AS quote_request";
+    $prJoin   = $hasPrCol ? 'LEFT JOIN parts_requests pr ON pr.id = l.parts_request_id' : '';
+    $args     = [$p['from'], $p['to']];
+
+    $st = $db->prepare("
+        SELECT l.id, l.lpo_number, l.date, l.expected_delivery, l.delivery_date, l.status,
+               l.subtotal, l.tax_amount, l.total,
+               COALESCE(NULLIF(s.name, ''), 'Supplier not recorded') AS supplier_name,
+               {$prSelect},
+               j.job_number,
+               c.make, c.model, c.year, c.registration_number
+        FROM lpo l
+        LEFT JOIN suppliers s     ON s.id = l.supplier_id
+        {$prJoin}
+        LEFT JOIN workshop_jobs j ON j.id = l.job_id
+        LEFT JOIN cars c          ON c.id = j.car_id
+        WHERE l.date BETWEEN ? AND ? AND l.status <> 'cancelled'
+        ORDER BY l.date, l.lpo_number
+    ");
+    $st->execute($args);
+    $list = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    $st = $db->prepare("SELECT COUNT(*), COALESCE(SUM(total), 0) FROM lpo WHERE date BETWEEN ? AND ? AND status = 'cancelled'");
+    $st->execute($args);
+    [$cancelN, $cancelV] = $st->fetch(PDO::FETCH_NUM);
+
+    $T      = ['net' => 0.0, 'vat' => 0.0, 'total' => 0.0, 'received' => 0.0, 'open' => 0.0, 'draft' => 0.0];
+    $status = [];
+    $months = wkrMonthBuckets($p, ['n' => 0, 'net' => 0.0, 'vat' => 0.0, 'total' => 0.0, 'rec' => 0]);
+    $supp   = [];
+    $nRec   = 0;
+    $nOpen  = 0;
+
+    $rows  = [];
+    $hrefs = [];
+    foreach ($list as $i => $r) {
+        $net = (float)$r['subtotal'];
+        $vat = (float)$r['tax_amount'];
+        $tot = (float)$r['total'];
+        $sk  = (string)$r['status'];
+
+        $T['net'] += $net; $T['vat'] += $vat; $T['total'] += $tot;
+        if ($sk === 'received') { $T['received'] += $tot; $nRec++; }
+        elseif (in_array($sk, ['sent', 'acknowledged', 'partial'], true)) { $T['open'] += $tot; $nOpen++; }
+        elseif ($sk === 'draft') { $T['draft'] += $tot; }
+
+        $status[$sk] ??= ['n' => 0, 'total' => 0.0];
+        $status[$sk]['n']++;
+        $status[$sk]['total'] += $tot;
+
+        $mk = substr((string)$r['date'], 0, 7);
+        if (isset($months[$mk])) {
+            $months[$mk]['n']++;
+            $months[$mk]['net'] += $net; $months[$mk]['vat'] += $vat; $months[$mk]['total'] += $tot;
+            if ($sk === 'received') $months[$mk]['rec']++;
+        }
+
+        $who = (string)$r['supplier_name'];
+        $supp[$who] ??= ['n' => 0, 'total' => 0.0, 'received' => 0.0];
+        $supp[$who]['n']++;
+        $supp[$who]['total'] += $tot;
+        if ($sk === 'received') $supp[$who]['received'] += $tot;
+
+        [$sLabel, $sTone] = wkrLpoStatus($sk);
+        $veh = trim(($r['year'] ? $r['year'] . ' ' : '') . ($r['make'] ?? '') . ' ' . ($r['model'] ?? ''));
+        $rows[] = [
+            (string)$r['lpo_number'],
+            $r['date'],
+            $who,
+            (string)($r['quote_request'] ?? ''),
+            (string)($r['job_number'] ?? ''),
+            $veh,
+            (string)($r['registration_number'] ?? ''),
+            $net, $vat, $tot,
+            ['t' => $sLabel, 'tone' => $sTone],
+            $r['expected_delivery'] ?: null,
+        ];
+        $hrefs[$i] = BASE_URL . '/modules/lpo/view.php?id=' . (int)$r['id'];
+    }
+    $n = count($list);
+
+    $kpis = [
+        ['label' => 'LPO Total (incl. VAT)', 'value' => $T['total'], 'type' => 'money',
+         'note' => wkrPlural($n, 'order'), 'tone' => 'accent'],
+        ['label' => 'Net of VAT', 'value' => $T['net'], 'type' => 'money',
+         'note' => 'VAT KES ' . number_format($T['vat']), 'tone' => 'info'],
+        ['label' => 'Received Orders', 'value' => $T['received'], 'type' => 'money',
+         'note' => wkrPlural($nRec, 'order') . ' delivered', 'tone' => 'good'],
+        ['label' => 'Open / In Transit', 'value' => $T['open'], 'type' => 'money',
+         'note' => wkrPlural($nOpen, 'order') . ' awaiting delivery', 'tone' => $nOpen > 0 ? 'warn' : 'good'],
+        ['label' => 'Average LPO', 'value' => $n ? $T['total'] / $n : 0, 'type' => 'money',
+         'note' => 'incl. VAT', 'tone' => 'mute'],
+    ];
+
+    $statusRows = [];
+    foreach (['received', 'partial', 'acknowledged', 'sent', 'draft'] as $k) {
+        $s = $status[$k] ?? ['n' => 0, 'total' => 0.0];
+        [$label, $tone] = wkrLpoStatus($k);
+        $statusRows[] = [['t' => $label, 'tone' => $tone], $s['n'], $s['total'], wkrShare($s['total'], $T['total'])];
+    }
+
+    uasort($supp, fn($a, $b) => $b['total'] <=> $a['total']);
+    $suppRows = [];
+    foreach (array_slice($supp, 0, 10, true) as $who => $c) {
+        $suppRows[] = [$who, $c['n'], $c['total'], $c['received'], wkrShare($c['total'], $T['total'])];
+    }
+
+    $monthRows = [];
+    foreach ($months as $mm) {
+        $monthRows[] = [$mm['label'], $mm['n'], $mm['rec'], $mm['net'], $mm['vat'], $mm['total']];
+    }
+
+    $groups = [
+        [
+            ['title' => 'By order status', 'span' => 1, 'min' => 400,
+             'cols'  => [['label' => 'Status', 'type' => 'chip', 'w' => 1.6],
+                         ['label' => 'Orders', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Total (KES)', 'type' => 'money', 'w' => 1.9],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $statusRows,
+             'total' => ['Total', $n, $T['total'], $T['total'] > 0 ? 1.0 : null]],
+            ['title' => 'Top suppliers', 'aside' => 'top ' . min(10, count($supp)), 'span' => 1.3, 'min' => 460,
+             'cols'  => [['label' => 'Supplier', 'type' => 'text', 'w' => 2.5],
+                         ['label' => 'Orders', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Ordered (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Received (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $suppRows,
+             'empty' => 'No LPOs in this period.'],
+        ],
+        [
+            ['title' => 'By month', 'aside' => 'by LPO date',
+             'cols'  => [['label' => 'Month', 'type' => 'text', 'w' => 1.6, 'wrap' => false],
+                         ['label' => 'Orders', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Received', 'type' => 'int', 'w' => 1.1],
+                         ['label' => 'Net (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'VAT (KES)', 'type' => 'money', 'w' => 1.6],
+                         ['label' => 'Total (KES)', 'type' => 'money', 'w' => 1.8]],
+             'rows'  => $monthRows,
+             'total' => ['Total', $n, $nRec, $T['net'], $T['vat'], $T['total']]],
+        ],
+    ];
+
+    $register = [
+        'title' => 'Register of Local Purchase Orders',
+        'aside' => wkrPlural($n, 'order'),
+        'cols'  => [
+            ['label' => 'LPO No.',      'type' => 'text',  'w' => 7.5, 'xw' => 15],
+            ['label' => 'Date',         'type' => 'date',  'w' => 6.2, 'xw' => 13],
+            ['label' => 'Supplier',     'type' => 'text',  'w' => 13,  'xw' => 28],
+            ['label' => 'Quote Req.',   'type' => 'text',  'w' => 7.5, 'xw' => 15],
+            ['label' => 'Job card',     'type' => 'text',  'w' => 6.5, 'xw' => 13],
+            ['label' => 'Vehicle',      'type' => 'text',  'w' => 11,  'xw' => 24, 'sub' => [6]],
+            ['label' => 'Reg. No.',     'type' => 'text',  'w' => 6.2, 'xw' => 12, 'screen' => false],
+            ['label' => 'Net',          'type' => 'money', 'w' => 7,   'xw' => 15, 'sum' => true, 'screen' => false],
+            ['label' => 'VAT',          'type' => 'money', 'w' => 6,   'xw' => 13, 'sum' => true, 'screen' => false],
+            ['label' => 'Total',        'type' => 'money', 'w' => 7.5, 'xw' => 16, 'sum' => true],
+            ['label' => 'Status',       'type' => 'chip',  'w' => 6.2, 'xw' => 13],
+            ['label' => 'Expected',     'type' => 'date',  'w' => 6.2, 'xw' => 13, 'screen' => false],
+        ],
+        'rows'  => $rows,
+        'total' => ['Total', null, wkrPlural($n, 'order'), '', '', '', '', $T['net'], $T['vat'], $T['total'], '', null],
+        'hrefs' => $hrefs,
+        'href_col' => 0,
+        'empty' => 'No LPOs were raised in this period.',
+    ];
+
+    return [
+        'key'       => 'income',
+        'sub'       => 'lpo',
+        'scope'     => '',
+        'short'     => $sec['short'],
+        'title'     => $sec['title'],
+        'doc_title' => 'Workshop LPO Report',
+        'icon'      => $sec['icon'],
+        'blurb'     => 'Local Purchase Orders raised with suppliers in the period, excluding cancelled orders.',
+        'period'    => $p,
+        'kpis'      => $kpis,
+        'groups'    => $groups,
+        'register'  => $register,
+        'notes'     => [
+            'Each LPO is counted on the date it was issued. Cancelled LPOs are excluded'
+            . ((int)$cancelN > 0
+                ? ': ' . wkrPlural((int)$cancelN, 'order') . ' worth KES ' . number_format((float)$cancelV, 2) . '.'
+                : '; none were cancelled in this period.'),
+            'Received Orders counts LPOs marked received when this report was generated.',
+        ],
+    ];
+}
+
+/** Workshop Expenses report for the period. */
+function wkrExpenseReport(PDO $db, array $p): array
+{
+    $sec = wkrIncomeSections()['expense'];
+    $catLabels = [
+        'salaries' => 'Salaries & Wages', 'rent' => 'Rent & Premises', 'fuel' => 'Fuel & Transport',
+        'utilities' => 'Utilities', 'marketing' => 'Marketing & Ads', 'maintenance' => 'Premises Maintenance',
+        'office' => 'Office & Stationery', 'insurance' => 'Insurance', 'taxes' => 'Taxes & Levies', 'other' => 'Other',
+    ];
+    $methodLabels = ['cash' => 'Cash', 'mpesa' => 'M-Pesa', 'bank' => 'Bank Transfer', 'cheque' => 'Cheque'];
+
+    $list = [];
+    if (wkrDbHas($db, 'expenses')) {
+        $hasRec = wkrDbHas($db, 'expenses', 'recorded_by');
+        $hasNum = wkrDbHas($db, 'expenses', 'expense_number');
+        $numCol = $hasNum ? 'e.expense_number' : "CONCAT('EXP-', e.id) AS expense_number";
+        $recCol = $hasRec ? 'u.name AS recorded_by_name' : "'' AS recorded_by_name";
+        $recJoin = $hasRec ? 'LEFT JOIN users u ON u.id = e.recorded_by' : '';
+        $st = $db->prepare("
+            SELECT e.id, {$numCol}, e.category, e.description, e.amount, e.expense_date,
+                   e.payment_method, e.reference, e.vendor, {$recCol}
+            FROM expenses e
+            {$recJoin}
+            WHERE DATE(e.expense_date) BETWEEN ? AND ?
+            ORDER BY e.expense_date, e.id
+        ");
+        $st->execute([$p['from'], $p['to']]);
+        $list = $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    $tot    = 0.0;
+    $byCat  = [];
+    $byMeth = [];
+    $byVend = [];
+    $months = wkrMonthBuckets($p, ['n' => 0, 'total' => 0.0]);
+    $rows   = [];
+    $hrefs  = [];
+    $canEdit = canWrite('expenses');
+
+    foreach ($list as $i => $r) {
+        $amt = (float)$r['amount'];
+        $cat = (string)($r['category'] ?? 'other');
+        $mth = (string)($r['payment_method'] ?? 'cash');
+        $vnd = trim((string)($r['vendor'] ?? '')) ?: 'Unspecified vendor';
+        $tot += $amt;
+
+        $byCat[$cat]   = ($byCat[$cat] ?? ['n' => 0, 'total' => 0.0]);
+        $byCat[$cat]['n']++; $byCat[$cat]['total'] += $amt;
+
+        $byMeth[$mth]  = ($byMeth[$mth] ?? ['n' => 0, 'total' => 0.0]);
+        $byMeth[$mth]['n']++; $byMeth[$mth]['total'] += $amt;
+
+        $byVend[$vnd]  = ($byVend[$vnd] ?? ['n' => 0, 'total' => 0.0]);
+        $byVend[$vnd]['n']++; $byVend[$vnd]['total'] += $amt;
+
+        $mk = substr((string)$r['expense_date'], 0, 7);
+        if (isset($months[$mk])) {
+            $months[$mk]['n']++;
+            $months[$mk]['total'] += $amt;
+        }
+
+        $rows[] = [
+            (string)$r['expense_number'],
+            substr((string)$r['expense_date'], 0, 10),
+            $catLabels[$cat] ?? ucfirst($cat),
+            (string)$r['description'],
+            trim((string)($r['vendor'] ?? '')),
+            $methodLabels[$mth] ?? ucfirst($mth),
+            trim((string)($r['reference'] ?? '')),
+            trim((string)($r['recorded_by_name'] ?? '')),
+            $amt,
+        ];
+        if ($canEdit) $hrefs[$i] = BASE_URL . '/modules/expenses/edit.php?id=' . (int)$r['id'];
+    }
+    $n = count($list);
+
+    uasort($byCat, fn($a, $b) => $b['total'] <=> $a['total']);
+    uasort($byMeth, fn($a, $b) => $b['total'] <=> $a['total']);
+    uasort($byVend, fn($a, $b) => $b['total'] <=> $a['total']);
+
+    $topCatKey = array_key_first($byCat);
+    $topCatVal = $topCatKey !== null ? $byCat[$topCatKey]['total'] : 0.0;
+    $topMetKey = array_key_first($byMeth);
+    $topMetVal = $topMetKey !== null ? $byMeth[$topMetKey]['total'] : 0.0;
+
+    $kpis = [
+        ['label' => 'Total Expenses', 'value' => $tot, 'type' => 'money',
+         'note' => wkrPlural($n, 'expense'), 'tone' => 'critical'],
+        ['label' => 'Top Category', 'value' => $topCatVal, 'type' => 'money',
+         'note' => $topCatKey !== null ? ($catLabels[$topCatKey] ?? ucfirst($topCatKey)) : 'None recorded', 'tone' => 'warn'],
+        ['label' => 'Top Payment Method', 'value' => $topMetVal, 'type' => 'money',
+         'note' => $topMetKey !== null ? ($methodLabels[$topMetKey] ?? ucfirst($topMetKey)) : 'None recorded', 'tone' => 'info'],
+        ['label' => 'Average Expense', 'value' => $n ? $tot / $n : 0, 'type' => 'money',
+         'note' => 'per entry', 'tone' => 'mute'],
+    ];
+
+    $catRows = [];
+    foreach ($byCat as $k => $c) {
+        $catRows[] = [$catLabels[$k] ?? ucfirst($k), $c['n'], $c['total'], wkrShare($c['total'], $tot)];
+    }
+
+    $methRows = [];
+    foreach ($byMeth as $k => $c) {
+        $methRows[] = [$methodLabels[$k] ?? ucfirst($k), $c['n'], $c['total'], wkrShare($c['total'], $tot)];
+    }
+
+    $monthRows = [];
+    foreach ($months as $mm) {
+        $monthRows[] = [$mm['label'], $mm['n'], $mm['total'], wkrShare($mm['total'], $tot)];
+    }
+
+    $vendRows = [];
+    foreach (array_slice($byVend, 0, 10, true) as $who => $c) {
+        $vendRows[] = [$who, $c['n'], $c['total'], wkrShare($c['total'], $tot)];
+    }
+
+    $groups = [
+        [
+            ['title' => 'By category', 'span' => 1.2, 'min' => 400,
+             'cols'  => [['label' => 'Category', 'type' => 'text', 'w' => 2.2],
+                         ['label' => 'Entries', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $catRows,
+             'total' => ['Total', $n, $tot, $tot > 0 ? 1.0 : null],
+             'empty' => 'No expenses recorded in this period.'],
+            ['title' => 'By payment method', 'span' => 1, 'min' => 360,
+             'cols'  => [['label' => 'Method', 'type' => 'text', 'w' => 1.8],
+                         ['label' => 'Entries', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $methRows,
+             'total' => ['Total', $n, $tot, $tot > 0 ? 1.0 : null],
+             'empty' => 'No expenses recorded in this period.'],
+        ],
+        [
+            ['title' => 'By month', 'aside' => 'by expense date', 'span' => 1, 'min' => 360,
+             'cols'  => [['label' => 'Month', 'type' => 'text', 'w' => 1.6, 'wrap' => false],
+                         ['label' => 'Entries', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $monthRows,
+             'total' => ['Total', $n, $tot, $tot > 0 ? 1.0 : null]],
+            ['title' => 'Top vendors / payees', 'aside' => 'top ' . min(10, count($byVend)), 'span' => 1.1, 'min' => 380,
+             'cols'  => [['label' => 'Vendor', 'type' => 'text', 'w' => 2.2],
+                         ['label' => 'Entries', 'type' => 'int', 'w' => 1],
+                         ['label' => 'Amount (KES)', 'type' => 'money', 'w' => 1.8],
+                         ['label' => 'Share', 'type' => 'pct', 'w' => 1.1]],
+             'rows'  => $vendRows,
+             'empty' => 'No expenses recorded in this period.'],
+        ],
+    ];
+
+    $register = [
+        'title' => 'Register of expenses',
+        'aside' => wkrPlural($n, 'expense'),
+        'cols'  => [
+            ['label' => 'Expense No.', 'type' => 'text',  'w' => 8,   'xw' => 16],
+            ['label' => 'Date',        'type' => 'date',  'w' => 6.4, 'xw' => 13],
+            ['label' => 'Category',    'type' => 'text',  'w' => 10,  'xw' => 20],
+            ['label' => 'Description', 'type' => 'text',  'w' => 15,  'xw' => 32, 'sub' => [4, 6]],
+            ['label' => 'Vendor',      'type' => 'text',  'w' => 9,   'xw' => 20, 'screen' => false],
+            ['label' => 'Method',      'type' => 'text',  'w' => 6.8, 'xw' => 14],
+            ['label' => 'Reference',   'type' => 'text',  'w' => 7,   'xw' => 15, 'screen' => false],
+            ['label' => 'Recorded By', 'type' => 'text',  'w' => 8,   'xw' => 18],
+            ['label' => 'Amount',      'type' => 'money', 'w' => 8,   'xw' => 16, 'sum' => true],
+        ],
+        'rows'  => $rows,
+        'total' => ['Total', null, wkrPlural($n, 'expense'), '', '', '', '', '', $tot],
+        'hrefs' => $hrefs,
+        'href_col' => $canEdit ? 0 : null,
+        'empty' => 'No expenses were recorded in this period.',
+    ];
+
+    return [
+        'key'       => 'income',
+        'sub'       => 'expense',
+        'scope'     => '',
+        'short'     => $sec['short'],
+        'title'     => $sec['title'],
+        'doc_title' => 'Workshop Expense Report',
+        'icon'      => $sec['icon'],
+        'blurb'     => 'Operational expenses recorded for the period, broken down by category, payment method, and vendor.',
+        'period'    => $p,
+        'kpis'      => $kpis,
+        'groups'    => $groups,
+        'register'  => $register,
+        'notes'     => [
+            'Expenses are drawn from the recorded expense ledger by expense date.',
+            'Parts purchase orders are reported separately under LPO; internal stock vehicle maintenance billing is under Quotation/Invoice → Internal Service.',
+        ],
+    ];
+}
+
+/** Compact badges for the five Income sections (and CS vs Internal split) shown in the modal & pills. */
+function wkrIncomeHeadlines(PDO $db, array $p): array
+{
+    $out = [
+        'quotation'    => '',
+        'quotation_cs' => 0,
+        'quotation_internal' => 0,
+        'invoice'      => '',
+        'invoice_cs'   => 0,
+        'invoice_internal' => 0,
+        'lpo'          => '',
+        'income'       => '',
+        'expense'      => '',
+    ];
+    $args = [$p['from'], $p['to']];
+    try {
+        $qInt = wkrInternalCondSql('q');
+        $row  = $db->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(q.total), 0) AS tot,
+                                     SUM(CASE WHEN NOT {$qInt} THEN 1 ELSE 0 END) AS n_cs,
+                                     SUM(CASE WHEN {$qInt} THEN 1 ELSE 0 END) AS n_int
+                              FROM quotations q
+                              LEFT JOIN cars c ON c.id = q.car_id
+                              LEFT JOIN clients cl ON cl.id = q.client_id
+                              WHERE q.date BETWEEN ? AND ?");
+        $row->execute($args);
+        if ($r = $row->fetch(PDO::FETCH_ASSOC)) {
+            $out['quotation']          = wkrCompactMoney((float)$r['tot']);
+            $out['quotation_cs']       = (int)$r['n_cs'];
+            $out['quotation_internal'] = (int)$r['n_int'];
+        }
+    } catch (\Throwable $e) {}
+
+    try {
+        $iInt = wkrInternalCondSql('i');
+        $row  = $db->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(i.total), 0) AS tot,
+                                     SUM(CASE WHEN NOT {$iInt} THEN 1 ELSE 0 END) AS n_cs,
+                                     SUM(CASE WHEN {$iInt} THEN 1 ELSE 0 END) AS n_int
+                              FROM invoices i
+                              LEFT JOIN cars c ON c.id = i.car_id
+                              LEFT JOIN clients cl ON cl.id = i.client_id
+                              WHERE i.date BETWEEN ? AND ? AND i.status <> 'cancelled'");
+        $row->execute($args);
+        if ($r = $row->fetch(PDO::FETCH_ASSOC)) {
+            $tot = wkrCompactMoney((float)$r['tot']);
+            $out['invoice']          = $tot;
+            $out['income']           = $tot;
+            $out['invoice_cs']       = (int)$r['n_cs'];
+            $out['invoice_internal'] = (int)$r['n_int'];
+        }
+    } catch (\Throwable $e) {}
+
+    try {
+        $st = $db->prepare("SELECT COALESCE(SUM(total), 0) FROM lpo WHERE date BETWEEN ? AND ? AND status <> 'cancelled'");
+        $st->execute($args);
+        $out['lpo'] = wkrCompactMoney((float)$st->fetchColumn());
+    } catch (\Throwable $e) {}
+
+    try {
+        if (wkrDbHas($db, 'expenses')) {
+            $st = $db->prepare("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE DATE(expense_date) BETWEEN ? AND ?");
+            $st->execute($args);
+            $out['expense'] = wkrCompactMoney((float)$st->fetchColumn());
+        }
+    } catch (\Throwable $e) {}
+
+    return $out;
 }
 
 /**
@@ -821,7 +1920,8 @@ function wkrHeadlines(PDO $db, array $p): array
 function wkrFileName(array $r, string $ext): string
 {
     $company = getSetting('company_name', 'Mascardi');
-    $name = $company . ' - ' . ($r['key'] === 'income' ? 'Workshop Income' : $r['short']) . ' Report - '
+    $label = $r['key'] === 'income' ? ($r['doc_title'] ?? 'Workshop Income Report') : ($r['short'] . ' Report');
+    $name = $company . ' - ' . $label . ' - '
           . $r['period']['from'] . ' to ' . $r['period']['to'];
     return trim(preg_replace('/[^\pL\pN\s\-\.()&,]+/u', '', $name) ?? 'Workshop Report') . '.' . $ext;
 }

@@ -32,19 +32,27 @@ wkEnterWorkspace();
 $db     = getDB();
 $key    = (string)($_GET['report'] ?? '');
 if (!isset($allowed[$key])) $key = (string)array_key_first($allowed);
+$inc    = $key === 'income' ? wkrNormalizeIncomeOpts($_GET) : ['sub' => 'income', 'scope' => ''];
 $period = wkrPeriod($db, $_GET);
 $heads  = wkrHeadlines($db, $period);
+$incHeads = isset($allowed['income']) ? wkrIncomeHeadlines($db, $period) : [];
 
 $R = null;
 try {
-    $R = wkrBuild($db, $key, $period);
+    $R = wkrBuild($db, $key, $period, $inc);
 } catch (\Throwable $e) {
     error_log('workshop report ' . $key . ': ' . $e->getMessage());
 }
 
 $pageTitle = 'Workshop Reports';
+$wkrUrl = function (array $params) use ($period): string {
+    return '?' . http_build_query(array_merge($params, $period['query']));
+};
+$incQuery = $key === 'income'
+    ? array_filter(['sub' => $inc['sub'], 'scope' => $inc['scope']], fn($v) => $v !== '')
+    : [];
 $dl = fn(string $format) => BASE_URL . '/modules/workshop/report_export.php?'
-      . http_build_query(array_merge(['report' => $key], $period['query'], ['format' => $format]));
+      . http_build_query(array_merge(['report' => $key], $incQuery, $period['query'], ['format' => $format]));
 
 /** One table cell, formatted for the screen. */
 function wkrCellHtml($v, array $col, bool $total = false, ?string $href = null, string $sub = ''): string
@@ -136,20 +144,112 @@ $extraJs = <<<'JS'
 
     var sel = document.getElementById('wkrPeriod');
     var custom = document.getElementById('wkrCustom');
-    if (!sel || !custom) return;
-    sel.addEventListener('change', function () {
-        if (sel.value === 'custom') {
-            custom.hidden = false;
-            var f = custom.querySelector('input');
-            if (f) f.focus();
-        } else {
-            custom.hidden = true;
-            sel.form.submit();
-        }
-    });
+    if (sel && custom) {
+        sel.addEventListener('change', function () {
+            if (sel.value === 'custom') {
+                custom.hidden = false;
+                var f = custom.querySelector('input');
+                if (f) f.focus();
+            } else {
+                custom.hidden = true;
+                sel.form.submit();
+            }
+        });
+    }
+
+    var modalEl = document.getElementById('wkrIncomeModal');
+    if (modalEl) {
+        document.querySelectorAll('[data-wkr-income-trigger], [data-wkr-income-open]').forEach(function (btn) {
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                if (window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+            });
+        });
+    }
 }());
 </script>
 JS;
+
+$incSecs   = wkrIncomeSections();
+$incScopes = wkrIncomeScopes();
+$extraModal = '';
+if (isset($allowed['income'])) {
+    ob_start();
+    ?>
+    <div class="modal fade wkr-modal" id="wkrIncomeModal" tabindex="-1" aria-labelledby="wkrIncomeModalH" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title" id="wkrIncomeModalH">
+                            <i class="fa fa-sack-dollar me-2" aria-hidden="true"></i>Income &amp; Financial Reports
+                        </h5>
+                        <p class="wkr-modal-sub">Select one of the five report sections for <strong><?= e($period['label']) ?></strong>.</p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="wkr-modal-grid">
+                        <?php foreach ($incSecs as $sk => $sc):
+                            $isCurSub = ($key === 'income' && $inc['sub'] === $sk);
+                            $valPill  = $incHeads[$sk] ?? '';
+                        ?>
+                        <?php if (!empty($sc['has_scope'])): ?>
+                        <div class="wkr-mcard has-scopes<?= $isCurSub ? ' on' : '' ?>">
+                            <div class="wkr-mcard-head">
+                                <span class="wkr-mcard-ico"><i class="fa <?= e($sc['icon']) ?>" aria-hidden="true"></i></span>
+                                <div class="wkr-mcard-meta">
+                                    <div class="wkr-mcard-top">
+                                        <strong><?= e($sc['short']) ?></strong>
+                                        <?php if ($valPill !== ''): ?><span class="wkr-tab-n"><?= e($valPill) ?></span><?php endif; ?>
+                                    </div>
+                                    <span><?= e($sc['desc']) ?></span>
+                                </div>
+                            </div>
+                            <div class="wkr-mcard-scopes" role="group" aria-label="<?= e($sc['short']) ?> service type">
+                                <?php foreach ($incScopes as $ck => $cv):
+                                    $cnt = (int)($incHeads[$sk . '_' . $ck] ?? 0);
+                                    $onScope = $isCurSub && $inc['scope'] === $ck;
+                                ?>
+                                <a class="wkr-mscope-btn<?= $onScope ? ' on' : '' ?>"
+                                   href="<?= e($wkrUrl(['report' => 'income', 'sub' => $sk, 'scope' => $ck])) ?>">
+                                    <span class="wkr-mscope-name">
+                                        <i class="fa <?= $ck === 'internal' ? 'fa-warehouse' : 'fa-user-check' ?>" aria-hidden="true"></i>
+                                        <?= e($cv['short']) ?>
+                                    </span>
+                                    <span class="wkr-mscope-sub"><?= e($cv['desc']) ?></span>
+                                    <span class="wkr-tab-n"><?= number_format($cnt) ?></span>
+                                </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <?php else: ?>
+                        <a class="wkr-mcard wkr-mcard-link<?= $isCurSub ? ' on' : '' ?>"
+                           href="<?= e($wkrUrl(['report' => 'income', 'sub' => $sk])) ?>">
+                            <div class="wkr-mcard-head">
+                                <span class="wkr-mcard-ico"><i class="fa <?= e($sc['icon']) ?>" aria-hidden="true"></i></span>
+                                <div class="wkr-mcard-meta">
+                                    <div class="wkr-mcard-top">
+                                        <strong><?= e($sc['short']) ?></strong>
+                                        <?php if ($valPill !== ''): ?><span class="wkr-tab-n"><?= e($valPill) ?></span><?php endif; ?>
+                                    </div>
+                                    <span><?= e($sc['desc']) ?></span>
+                                </div>
+                                <span class="wkr-mcard-go" aria-hidden="true"><i class="fa fa-arrow-right"></i></span>
+                            </div>
+                        </a>
+                        <?php endif; ?>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <?php
+    $extraModal = ob_get_clean();
+}
 
 include __DIR__ . '/../../includes/header.php';
 ?>
@@ -162,6 +262,12 @@ include __DIR__ . '/../../includes/header.php';
         </div>
         <form class="wkr-period" method="get" action="">
             <input type="hidden" name="report" value="<?= e($key) ?>">
+            <?php if ($key === 'income'): ?>
+            <input type="hidden" name="sub" value="<?= e($inc['sub']) ?>">
+            <?php if ($inc['scope'] !== ''): ?>
+            <input type="hidden" name="scope" value="<?= e($inc['scope']) ?>">
+            <?php endif; ?>
+            <?php endif; ?>
             <label class="wkr-period-label" for="wkrPeriod">Period</label>
             <select class="form-select form-select-sm" name="period" id="wkrPeriod">
                 <?php foreach (wkrPresets() as $pk => $pl): ?>
@@ -179,8 +285,31 @@ include __DIR__ . '/../../includes/header.php';
     </section>
 
     <nav class="wkr-tabs" aria-label="Reports">
-        <?php foreach ($allowed as $rk => $rc): $on = $rk === $key; ?>
-        <a class="wkr-tab<?= $on ? ' on' : '' ?>" href="<?= e('?' . http_build_query(array_merge(['report' => $rk], $period['query']))) ?>"
+        <?php foreach ($allowed as $rk => $rc):
+            $on = $rk === $key;
+            $subTxt = $rc['title'];
+            if ($rk === 'income' && $key === 'income') {
+                $curSec = $incSecs[$inc['sub']] ?? null;
+                $subTxt = $curSec ? $curSec['short'] . ($inc['scope'] !== '' ? ' · ' . ($incScopes[$inc['scope']]['short'] ?? '') : '') : $rc['title'];
+            }
+        ?>
+        <?php if ($rk === 'income'): ?>
+        <button type="button" class="wkr-tab<?= $on ? ' on' : '' ?>"
+                data-wkr-income-trigger="1"
+                <?= $on ? 'aria-current="page"' : '' ?> title="Choose Quotation, Invoice, LPO, Income or Expense">
+            <span class="wkr-tab-ico"><i class="fa <?= e($rc['icon']) ?>" aria-hidden="true"></i></span>
+            <span class="wkr-tab-text">
+                <span class="wkr-tab-top">
+                    <strong><?= e($rc['short']) ?></strong>
+                    <?php if (($heads[$rk] ?? '') !== ''): ?>
+                    <span class="wkr-tab-n"><?= e($heads[$rk]) ?></span>
+                    <?php endif; ?>
+                </span>
+                <em><?= e($subTxt) ?></em>
+            </span>
+        </button>
+        <?php else: ?>
+        <a class="wkr-tab<?= $on ? ' on' : '' ?>" href="<?= e($wkrUrl(['report' => $rk])) ?>"
            <?= $on ? 'aria-current="page"' : '' ?> title="<?= e($rc['title']) ?>">
             <span class="wkr-tab-ico"><i class="fa <?= e($rc['icon']) ?>" aria-hidden="true"></i></span>
             <span class="wkr-tab-text">
@@ -190,11 +319,50 @@ include __DIR__ . '/../../includes/header.php';
                     <span class="wkr-tab-n"><?= e($heads[$rk]) ?></span>
                     <?php endif; ?>
                 </span>
-                <em><?= e($rc['title']) ?></em>
+                <em><?= e($subTxt) ?></em>
             </span>
         </a>
+        <?php endif; ?>
         <?php endforeach; ?>
     </nav>
+
+    <?php if ($key === 'income'): ?>
+    <section class="wk-card wkr-subbar" aria-label="Income report sections">
+        <div class="wkr-subpills">
+            <?php foreach ($incSecs as $sk => $sc):
+                $sOn = $inc['sub'] === $sk;
+                $sParams = ['report' => 'income', 'sub' => $sk];
+                if (!empty($sc['has_scope'])) $sParams['scope'] = $inc['scope'] ?: 'cs';
+            ?>
+            <a class="wkr-subpill<?= $sOn ? ' on' : '' ?>" href="<?= e($wkrUrl($sParams)) ?>">
+                <i class="fa <?= e($sc['icon']) ?>" aria-hidden="true"></i>
+                <span><?= e($sc['short']) ?></span>
+            </a>
+            <?php endforeach; ?>
+            <button type="button" class="wkr-subpill wkr-subpill-pop" data-wkr-income-open="1" title="Open Income section popup">
+                <i class="fa fa-layer-group" aria-hidden="true"></i>
+                <span>Choose…</span>
+            </button>
+        </div>
+
+        <?php if (!empty($incSecs[$inc['sub']]['has_scope'])): ?>
+        <div class="wkr-scope-switch" role="group" aria-label="Service type">
+            <?php foreach ($incScopes as $ck => $cv):
+                $cOn = $inc['scope'] === $ck;
+                $cnt = (int)($incHeads[$inc['sub'] . '_' . $ck] ?? 0);
+            ?>
+            <a class="wkr-scope-btn<?= $cOn ? ' on' : '' ?>"
+               href="<?= e($wkrUrl(['report' => 'income', 'sub' => $inc['sub'], 'scope' => $ck])) ?>"
+               title="<?= e($cv['desc']) ?>">
+                <i class="fa <?= $ck === 'internal' ? 'fa-warehouse' : 'fa-user-check' ?>" aria-hidden="true"></i>
+                <span><?= e($cv['short']) ?></span>
+                <span class="wkr-tab-n"><?= number_format($cnt) ?></span>
+            </a>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+    </section>
+    <?php endif; ?>
 
     <?php if (!$R): ?>
     <section class="wk-card wkr-fail" role="alert">
