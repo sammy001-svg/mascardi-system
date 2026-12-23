@@ -49,6 +49,7 @@
     --wk-s2:          #f47230;
     --wk-s3:          #00b894;
     --wk-s4:          #f2a600;
+    --wk-s5:          #7c3aed;
 
     /* Status — reserved, never used for a series */
     --wk-good:        #0aac23;
@@ -129,6 +130,7 @@
     --wk-s2:          #e2743a;
     --wk-s3:          #0eab85;
     --wk-s4:          #c28a16;
+    --wk-s5:          #966eeb;
 
     --wk-good:        #2fc14a;
     --wk-warn:        #e3a81b;
@@ -1002,9 +1004,14 @@ body.wk-embed table.wkr-reg > thead > tr > th { white-space: normal; line-height
 
 /* ── Income section chooser popup modal ──────────────────────────────────── */
 .wkr-modal .modal-content {
-    background: var(--wk-surface); color: var(--wk-ink);
-    border: 1px solid var(--wk-line); border-radius: var(--wk-r);
+    background: var(--wk-surface) !important; color: var(--wk-ink);
+    border: 1px solid var(--wk-line) !important; border-radius: var(--wk-r);
     box-shadow: var(--wk-shadow);
+    opacity: 1 !important;
+}
+.wkr-modal .modal-content::before,
+.wkr-modal .modal-content::after {
+    content: none !important; display: none !important;
 }
 .wkr-modal .modal-header {
     border-bottom: 1px solid var(--wk-line-soft); padding: 16px 20px; align-items: flex-start;

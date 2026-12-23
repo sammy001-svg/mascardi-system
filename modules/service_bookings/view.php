@@ -301,7 +301,7 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         }
         </script>
 
-        <!-- Assessment — step 3, always opens VIP / PDI / MQC / CS picker -->
+        <!-- Assessment — step 3, always opens VIP / PDI / MQC / CS / Insurance picker -->
         <?php if ($canAssess): ?>
         <div class="card mb-4" style="border-top:3px solid #2563eb">
             <div class="card-header d-flex align-items-center justify-content-between">
@@ -330,7 +330,7 @@ wfRail(wfStepOf('service_bookings'), wfContext([
                     <?php endforeach; ?>
                 </ul>
                 <?php else: ?>
-                <p class="text-muted small mb-2">Proceed to vehicle inspection (VIP, PDI, MQC, or CS) with client and vehicle details pre-filled.</p>
+                <p class="text-muted small mb-2">Proceed to vehicle inspection (VIP, PDI, MQC, CS, or Insurance) with client and vehicle details pre-filled.</p>
                 <?php endif; ?>
                 <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#assessTypeModal">
                     <i class="fa fa-clipboard-check me-1"></i><?= $bookingAssessments ? 'New / Another Assessment' : 'Proceed to Assessment' ?>

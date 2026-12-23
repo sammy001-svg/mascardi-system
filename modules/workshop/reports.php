@@ -89,17 +89,8 @@ $extraJs = <<<'JS'
         });
     }
 
-    var modalEl = document.getElementById('wkrIncomeModal');
-    if (modalEl) {
-        document.querySelectorAll('[data-wkr-income-trigger], [data-wkr-income-open]').forEach(function (btn) {
-            btn.addEventListener('click', function (e) {
-                e.preventDefault();
-                if (window.bootstrap && bootstrap.Modal) {
-                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
-                }
-            });
-        });
-    }
+    // Modal trigger buttons use data-bs-toggle="modal" data-bs-target="#wkrIncomeModal"
+    // so Bootstrap handles opening natively regardless of DOM order with $extraModal.
 }());
 </script>
 JS;
@@ -190,7 +181,7 @@ include __DIR__ . '/../../includes/header.php';
     <section class="wk-card wkr-head">
         <div class="wkr-head-text">
             <h1>Workshop reports</h1>
-            <p>The four checks and the money the workshop brings in, for any period, ready to download as Excel or PDF.</p>
+            <p>The workshop checks and the money the workshop brings in, for any period, ready to download as Excel or PDF.</p>
         </div>
         <form class="wkr-period" method="get" action="">
             <input type="hidden" name="report" value="<?= e($key) ?>">
@@ -228,6 +219,7 @@ include __DIR__ . '/../../includes/header.php';
         <?php if ($rk === 'income'): ?>
         <button type="button" class="wkr-tab<?= $on ? ' on' : '' ?>"
                 data-wkr-income-trigger="1"
+                data-bs-toggle="modal" data-bs-target="#wkrIncomeModal"
                 <?= $on ? 'aria-current="page"' : '' ?> title="Choose Quotation, Invoice, LPO, Income or Expense">
             <span class="wkr-tab-ico"><i class="fa <?= e($rc['icon']) ?>" aria-hidden="true"></i></span>
             <span class="wkr-tab-text">
@@ -271,7 +263,7 @@ include __DIR__ . '/../../includes/header.php';
                 <span><?= e($sc['short']) ?></span>
             </a>
             <?php endforeach; ?>
-            <button type="button" class="wkr-subpill wkr-subpill-pop" data-wkr-income-open="1" title="Open Income section popup">
+            <button type="button" class="wkr-subpill wkr-subpill-pop" data-wkr-income-open="1" data-bs-toggle="modal" data-bs-target="#wkrIncomeModal" title="Open Income section popup">
                 <i class="fa fa-layer-group" aria-hidden="true"></i>
                 <span>Choose…</span>
             </button>

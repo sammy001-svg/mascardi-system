@@ -93,6 +93,7 @@ $typeLabels = [
     'pre_delivery'   => 'Pre-Delivery Inspection',
     'workshop'       => 'Mechanical Quality Check',
     'client_service' => 'Client Service Assessment',
+    'insurance'      => 'Insurance Assessment',
     'yard'           => 'Showroom Assessment',
 ];
 

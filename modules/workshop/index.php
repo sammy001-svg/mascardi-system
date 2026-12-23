@@ -749,7 +749,7 @@ include __DIR__ . '/../../includes/header.php';
         var css = getComputedStyle(document.body);
         var tok = function (n) { return css.getPropertyValue(n).trim(); };
         return {
-            S: [tok('--wk-s1'), tok('--wk-s2'), tok('--wk-s3'), tok('--wk-s4')],
+            S: [tok('--wk-s1'), tok('--wk-s2'), tok('--wk-s3'), tok('--wk-s4'), tok('--wk-s5')],
             ink2: tok('--wk-ink-2'), grid: tok('--wk-grid'), axis: tok('--wk-axis'),
             surface: tok('--wk-surface'), fill: tok('--wk-area'),
             tipBg: tok('--wk-tip-bg')

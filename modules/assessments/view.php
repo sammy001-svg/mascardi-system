@@ -23,6 +23,7 @@ $asTypeLabels = [
     'pre_delivery'   => 'Pre-Delivery Inspection',
     'workshop'       => 'Mechanical Quality Check',
     'client_service' => 'Client Service Assessment',
+    'insurance'      => 'Insurance Assessment',
     'yard'           => 'Showroom Assessment',
     'pre_departure'  => 'Pre-Departure Check',
     'pre_sales'      => 'Pre-Sales Inspection',

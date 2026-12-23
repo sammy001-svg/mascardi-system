@@ -57,6 +57,8 @@ function wkrCatalog(): array
                   'Every mechanical quality check in the period: outcomes, who carried them out, and the defects they raised.'],
         'CS'  => ['fa-handshake',
                   'Every client service assessment in the period: whose vehicle it was, its condition, and what was found.'],
+        'Insurance' => ['fa-shield-halved',
+                  'Every insurance assessment in the period: condition, accident, or policy evaluations carried out for cover or claims.'],
     ];
     $out = [];
     foreach (wkAssessmentKinds() as $short => [$long, $type]) {

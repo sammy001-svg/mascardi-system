@@ -22,12 +22,13 @@ $linkedId = (int)($user['linked_id'] ?? 0);
    would accept it, so the one assessment type the workshop itself performs
    could be searched for and never recorded. Anything submitted as 'workshop'
    was silently rewritten to 'arrival'. */
-$allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'yard'];
+$allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'insurance', 'yard'];
 $defaultType  = 'arrival';
 
 /* ── One desk, one page ──────────────────────────────────────────────────────
-   vip.php / pdi.php / mqc.php / cs.php set $assessDesk and include this file,
-   so each check has its own page locked to its own type. ?desk= works too. */
+   vip.php / pdi.php / mqc.php / cs.php / insurance.php set $assessDesk and
+   include this file, so each check has its own page locked to its own type.
+   ?desk= works too. */
 $desk = assessmentDesk($assessDesk ?? ($_GET['desk'] ?? null));
 if ($desk) {
     $allowedTypes = [$desk['type']];
@@ -530,6 +531,7 @@ $typesMeta = [
        is not mistaken for intake blue or pre-delivery green at a glance. */
     'workshop'       => ['Mechanical Quality Check', 'fa-screwdriver-wrench', '#0f766e'],
     'client_service' => ['Client Service Assessment', 'fa-user-check',      '#7c3aed'],
+    'insurance'      => ['Insurance Assessment',      'fa-shield-halved',     '#e11d48'],
     'yard'           => ['Showroom Assessment',        'fa-warehouse',       '#d97706'],
 ];
 

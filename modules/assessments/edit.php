@@ -41,12 +41,13 @@ $partsList = getPartsList();
    would accept it, so the one assessment type the workshop itself performs
    could be searched for and never recorded. Anything submitted as 'workshop'
    was silently rewritten to 'arrival'. */
-$allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'yard'];
+$allowedTypes = ['arrival', 'pre_delivery', 'workshop', 'client_service', 'insurance', 'yard'];
 $typesMeta    = [
     'arrival'        => ['Vehicle Intake Protocol',   'fa-anchor',         '#0284c7'],
     'pre_delivery'   => ['Pre-Delivery',              'fa-flag-checkered', '#16a34a'],
     'workshop'       => ['Mechanical Quality Check', 'fa-screwdriver-wrench', '#0f766e'],
     'client_service' => ['Client Service Assessment', 'fa-user-check',     '#7c3aed'],
+    'insurance'      => ['Insurance Assessment',      'fa-shield-halved',  '#e11d48'],
     'yard'           => ['Showroom Assessment',       'fa-warehouse',      '#d97706'],
 ];
 

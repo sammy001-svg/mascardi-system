@@ -20,7 +20,7 @@
 function assessmentTypeColumn(): string
 {
     return "ENUM('pre_departure','arrival','workshop','pre_sales',"
-         . "'pre_delivery','client_service','yard')";
+         . "'pre_delivery','client_service','yard','insurance')";
 }
 
 /** Widen assessment_type once per process, quietly, if it needs it. */
@@ -34,9 +34,10 @@ function assessmentTypesEnsure(PDO $db): void
         $col = $db->query("SHOW COLUMNS FROM car_assessments LIKE 'assessment_type'")
                   ->fetch(PDO::FETCH_ASSOC);
         if (!$col) return;
-        // Already able to hold both of the newer kinds? Then leave it alone.
+        // Already able to hold all supported kinds? Then leave it alone.
         if (strpos($col['Type'], "'client_service'") !== false
-            && strpos($col['Type'], "'yard'") !== false) return;
+            && strpos($col['Type'], "'yard'") !== false
+            && strpos($col['Type'], "'insurance'") !== false) return;
 
         $db->exec("ALTER TABLE car_assessments MODIFY COLUMN assessment_type "
                   . assessmentTypeColumn() . " NOT NULL DEFAULT 'arrival'");
@@ -335,31 +336,34 @@ function assessmentImagesSave(PDO $db, int $assessmentId, array $files,
    ──────────────────────────────────────────────────────────────────────────── */
 
 /**
- * The four checks the workshop carries out, under the floor's own names.
- * Each has its own page (vip.php, pdi.php, mqc.php, cs.php) that opens the
- * assessment form locked to that one type.
+ * The five checks the workshop carries out, under the floor's own names.
+ * Each has its own page (vip.php, pdi.php, mqc.php, cs.php, insurance.php)
+ * that opens the assessment form locked to that one type.
  *
  * code => [type (car_assessments.assessment_type), short, title, icon, colour, page, blurb]
  */
 function assessmentDesks(): array
 {
     return [
-        'vip' => ['type' => 'arrival',        'short' => 'VIP', 'title' => 'Vehicle Intake Protocol',
-                  'icon' => 'fa-anchor',              'color' => '#0284c7', 'page' => 'vip.php',
-                  'blurb' => 'Record the vehicle\'s condition as it arrives for service.'],
-        'pdi' => ['type' => 'pre_delivery',   'short' => 'PDI', 'title' => 'Pre-Delivery Inspection',
-                  'icon' => 'fa-flag-checkered',      'color' => '#16a34a', 'page' => 'pdi.php',
-                  'blurb' => 'Final inspection before the vehicle is handed back.'],
-        'mqc' => ['type' => 'workshop',       'short' => 'MQC', 'title' => 'Mechanical Quality Check',
-                  'icon' => 'fa-screwdriver-wrench',  'color' => '#0f766e', 'page' => 'mqc.php',
-                  'blurb' => 'Mechanical check of the work carried out in the workshop.'],
-        'cs'  => ['type' => 'client_service', 'short' => 'CS',  'title' => 'Client Service Assessment',
-                  'icon' => 'fa-user-check',          'color' => '#7c3aed', 'page' => 'cs.php',
-                  'blurb' => 'Assessment of the client\'s reported service needs.'],
+        'vip'       => ['type' => 'arrival',        'short' => 'VIP',       'title' => 'Vehicle Intake Protocol',
+                        'icon' => 'fa-anchor',              'color' => '#0284c7', 'page' => 'vip.php',
+                        'blurb' => 'Record the vehicle\'s condition as it arrives for service.'],
+        'pdi'       => ['type' => 'pre_delivery',   'short' => 'PDI',       'title' => 'Pre-Delivery Inspection',
+                        'icon' => 'fa-flag-checkered',      'color' => '#16a34a', 'page' => 'pdi.php',
+                        'blurb' => 'Final inspection before the vehicle is handed back.'],
+        'mqc'       => ['type' => 'workshop',       'short' => 'MQC',       'title' => 'Mechanical Quality Check',
+                        'icon' => 'fa-screwdriver-wrench',  'color' => '#0f766e', 'page' => 'mqc.php',
+                        'blurb' => 'Mechanical check of the work carried out in the workshop.'],
+        'cs'        => ['type' => 'client_service', 'short' => 'CS',        'title' => 'Client Service Assessment',
+                        'icon' => 'fa-user-check',          'color' => '#7c3aed', 'page' => 'cs.php',
+                        'blurb' => 'Assessment of the client\'s reported service needs.'],
+        'insurance' => ['type' => 'insurance',      'short' => 'Insurance', 'title' => 'Insurance Assessment',
+                        'icon' => 'fa-shield-halved',       'color' => '#e11d48', 'page' => 'insurance.php',
+                        'blurb' => 'Condition, accident, or policy assessment for insurance cover or claims.'],
     ];
 }
 
-/** One desk by code ('vip', 'pdi', 'mqc', 'cs'), or null. */
+/** One desk by code ('vip', 'pdi', 'mqc', 'cs', 'insurance'), or null. */
 function assessmentDesk(?string $code): ?array
 {
     $code = strtolower(trim((string)$code));
@@ -381,8 +385,8 @@ function assessmentDeskByType(?string $type): ?array
 
 /**
  * Renders the modal popup asking the user which assessment page to open:
- * VIP, PDI, MQC, or CS. Links carry booking/car/client context so the target
- * page autofills client name and vehicle details automatically.
+ * VIP, PDI, MQC, CS, or Insurance. Links carry booking/car/client context so
+ * the target page autofills client name and vehicle details automatically.
  */
 function assessmentPickerModal(array $opts = []): string
 {
@@ -407,6 +411,17 @@ function assessmentPickerModal(array $opts = []): string
     ob_start();
     ?>
 <style>
+#<?= e($modalId) ?> .modal-content {
+    background: var(--wk-surface, var(--surface, #ffffff)) !important;
+    color: var(--wk-ink, var(--text, #0f172a));
+    border: 1px solid var(--wk-line, var(--border, #e2e8f0)) !important;
+    opacity: 1 !important;
+}
+#<?= e($modalId) ?> .modal-content::before,
+#<?= e($modalId) ?> .modal-content::after {
+    content: none !important;
+    display: none !important;
+}
 .assess-pick-ctx {
     display: flex;
     flex-wrap: wrap;

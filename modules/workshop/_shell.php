@@ -137,6 +137,8 @@ function wkNav(): array
              'url' => $b . '/modules/assessments/index.php?type=workshop',       'match' => ['type=workshop', '/assessments/mqc.php']],
             ['label' => 'CS',  'gloss' => 'Client Service',   'title' => 'Client Service Assessment',
              'url' => $b . '/modules/assessments/index.php?type=client_service', 'match' => ['type=client_service', '/assessments/cs.php']],
+            ['label' => 'Insurance', 'gloss' => 'Assessment', 'title' => 'Insurance Assessment',
+             'url' => $b . '/modules/assessments/index.php?type=insurance',      'match' => ['type=insurance', '/assessments/insurance.php']],
          ]],
 
         ['key' => 'jobs',          'label' => 'Job Cards',        'icon' => 'fa-screwdriver-wrench',
@@ -161,14 +163,15 @@ function wkNav(): array
     ];
 }
 
-/** The four workshop checks: short name => [long name, assessment_type]. */
+/** The five workshop checks: short name => [long name, assessment_type]. */
 function wkAssessmentKinds(): array
 {
     return [
-        'VIP' => ['Vehicle Intake Protocol',    'arrival'],
-        'PDI' => ['Pre-Delivery Inspection',    'pre_delivery'],
-        'MQC' => ['Mechanical Quality Check',   'workshop'],
-        'CS'  => ['Client Service Assessment',  'client_service'],
+        'VIP'       => ['Vehicle Intake Protocol',    'arrival'],
+        'PDI'       => ['Pre-Delivery Inspection',    'pre_delivery'],
+        'MQC'       => ['Mechanical Quality Check',   'workshop'],
+        'CS'        => ['Client Service Assessment',  'client_service'],
+        'Insurance' => ['Insurance Assessment',       'insurance'],
     ];
 }
 
