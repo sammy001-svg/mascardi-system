@@ -606,6 +606,10 @@ window.addEventListener('beforeinstallprompt', function(e) {
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/workshop/leave.php">
                     <i class="fa fa-arrow-left-long"></i>Back to the main system
                 </a></li>
+                <?php elseif ($__fin && !finIsHome()): ?>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/finance/leave.php">
+                    <i class="fa fa-arrow-left-long"></i>Back to the main system
+                </a></li>
                 <?php elseif ($__crm && !crmIsHome()): ?>
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/crm/leave.php">
                     <i class="fa fa-arrow-left-long"></i>Back to the main system

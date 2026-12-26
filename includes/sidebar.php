@@ -539,6 +539,17 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
                || canAccess('installments') || canAccess('car_costs') || canAccess('expenses')): ?>
         <div class="nav-section">Finance</div>
 
+        <?php // The Finance portal's front door, as the Workshop and Sales & CRM
+              // Dashboards are theirs: opening it steps into Finance, menu and all,
+              // until "Back to the main system". Offered on the admin portal. ?>
+        <?php if (finCanEnter()): ?>
+        <a href="<?= BASE_URL ?>/modules/finance/index.php"
+           class="nav-item <?= isActive('/modules/finance/index') ?>"
+           data-label="Finance Dashboard">
+            <i class="fa fa-chart-pie"></i><span>Finance Dashboard</span>
+        </a>
+        <?php endif; ?>
+
         <?php if (canAccess('sales')): ?>
         <a href="<?= BASE_URL ?>/modules/sales/index.php"
            class="nav-item <?= isActive('/modules/sales/') ?>"

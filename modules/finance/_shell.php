@@ -28,6 +28,21 @@ function finInWorkspace(): bool
         && (canAccess('installments') || canAccess('payments') || canAccess('invoices') || canAccess('expenses'));
 }
 
+/**
+ * Is the Finance portal offered to this person on the admin portal?
+ *
+ * The administration tier, as the Workshop and Sales & CRM portals are. The
+ * dashboard's own gate still decides who may open it; this only decides who is
+ * shown the door. authRole() rather than hasRole(), which says yes to every role
+ * for an administrator.
+ */
+function finCanEnter(): bool
+{
+    return function_exists('authRole')
+        && in_array(authRole(), ['admin', 'super_admin'], true)
+        && (canAccess('installments') || canAccess('payments') || canAccess('invoices') || canAccess('expenses'));
+}
+
 /** Enters the Finance portal workspace for this session. */
 function finEnterWorkspace(): void
 {
