@@ -168,6 +168,80 @@ window.addEventListener('beforeinstallprompt', function(e) {
     var heads = Array.prototype.slice.call(nav.querySelectorAll('.nav-section'));
     if (!heads.length) return;
 
+    /* The admin portal reads the menu differently: each section is one slim row,
+       and its links open in a panel beside the menu, on hover or on a click,
+       rather than unfolding underneath and pushing the rest of the menu down.
+
+       The panels are built here, before first paint, so the menu never shows
+       itself unfolded first. They are lifted out of the sidebar into a layer of
+       their own at the end of <body>: inside the sidebar they would be clipped
+       by its scrolling and caught by the entrance animation of its rows.
+       admin.js opens and closes them. */
+    if (document.body && document.body.classList.contains('adm')) {
+        var ICONS = {
+            'fleet': 'fa-car-side', 'imports': 'fa-ship', 'dispatch & team': 'fa-truck-fast',
+            'team': 'fa-people-group', 'operations': 'fa-gears', 'workshop': 'fa-screwdriver-wrench',
+            'inventory': 'fa-boxes-stacked', 'sales & crm': 'fa-handshake', 'finance': 'fa-coins',
+            'human resources': 'fa-user-tie', 'analytics': 'fa-chart-line',
+            'communication': 'fa-comments', 'administration': 'fa-shield-halved'
+        };
+        var layer = document.createElement('div');
+        layer.className = 'nav-fly-layer';
+        heads.forEach(function (head, i) {
+            var members = [], n = head.nextElementSibling;
+            while (n && !n.classList.contains('nav-section')) {
+                if (n.tagName !== 'SCRIPT') members.push(n);
+                n = n.nextElementSibling;
+            }
+            if (!members.length) { head.parentNode.removeChild(head); return; }
+
+            var label = (head.textContent || '').trim();
+            var icon  = ICONS[label.toLowerCase()];
+            if (!icon) {   // a section added later: borrow its first link's icon
+                var fi = members[0].querySelector && members[0].querySelector('i.fa, i[class*="fa-"]');
+                var m = fi && /\bfa-(?!solid|regular|fw)[\w-]+/.exec(fi.className);
+                icon = m ? m[0] : 'fa-folder-open';
+            }
+            var id = 'navFly' + i;
+
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'nav-fly-head';
+            btn.id = id + 'Head';
+            btn.setAttribute('aria-haspopup', 'true');
+            btn.setAttribute('aria-expanded', 'false');
+            btn.setAttribute('aria-controls', id);
+            btn.innerHTML = '<i class="fa ' + icon + ' gi" aria-hidden="true"></i><span class="lbl"></span>'
+                          + '<span class="nav-fly-count" hidden></span>'
+                          + '<i class="fa fa-chevron-right chev" aria-hidden="true"></i>';
+            btn.querySelector('.lbl').textContent = label;
+
+            var panel = document.createElement('div');
+            panel.className = 'nav-fly';
+            panel.id = id;
+            panel.setAttribute('role', 'group');
+            panel.setAttribute('aria-labelledby', id + 'Title');
+            panel.setAttribute('data-group', label);
+            panel.innerHTML = '<div class="nav-fly-top">'
+                            +   '<button type="button" class="nav-fly-back" aria-label="Back to the menu"><i class="fa fa-arrow-left" aria-hidden="true"></i></button>'
+                            +   '<span class="gi" aria-hidden="true"><i class="fa ' + icon + '"></i></span>'
+                            +   '<span class="nav-fly-title"><b id="' + id + 'Title"></b><em></em></span>'
+                            + '</div><div class="nav-fly-list"></div>';
+            panel.querySelector('b').textContent = label;
+            var list = panel.querySelector('.nav-fly-list');
+            members.forEach(function (el) { list.appendChild(el); });
+            var count = list.querySelectorAll('a.nav-item').length;
+            panel.querySelector('em').textContent = count + (count === 1 ? ' module' : ' modules');
+            if (count > 8) panel.classList.add('wide');   // two columns rather than a tower
+            if (list.querySelector('.nav-item.active')) btn.classList.add('has-active');
+
+            head.parentNode.replaceChild(btn, head);
+            layer.appendChild(panel);
+        });
+        document.body.appendChild(layer);
+        return;
+    }
+
     // Is there any link that is NOT inside a collapsible group?
     //
     // The full staff sidebar opens with a "Dashboard" link before the first

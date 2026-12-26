@@ -79,12 +79,6 @@ body.adm {
     --bs-tertiary-bg: var(--adm-surface-2);
     --bs-emphasis-color: var(--adm-ink);
 
-    /* The animated card borders and the page-loading bar draw with these three;
-       in green, blue and red they shout over a maroon page. */
-    --neon-g: #b88a3e;
-    --neon-b: #7c1d31;
-    --neon-r: #c2483f;
-
     background: var(--adm-bg);
     color: var(--adm-ink);
 }
@@ -126,9 +120,6 @@ body.adm {
     --bs-primary-rgb: 155, 43, 66;
     --bs-link-color-rgb: 224, 122, 139;
     --bs-link-hover-color-rgb: 240, 150, 165;
-    --neon-g: #ddb871;
-    --neon-b: #e07a8b;
-    --neon-r: #9b2b42;
 
     background:
         radial-gradient(ellipse 70% 45% at 15% -10%, rgba(155, 43, 66, .16), transparent),
@@ -144,6 +135,9 @@ body.adm a { color: var(--adm-accent); }
 body.adm ::selection { background: rgba(124, 29, 49, .22); }
 
 /* ── Sidebar ──────────────────────────────────────────────────────────────── */
+/* Slim: each section is a single row whose links open beside it (see the side
+   panels below), so the menu no longer needs the width of its longest link. */
+body.adm { --sidebar-w: 220px; }
 body.adm .app-sidebar {
     background: linear-gradient(180deg, var(--adm-side-1) 0%, var(--adm-side-2) 100%);
     border-right: 0;
@@ -152,7 +146,7 @@ body.adm .app-sidebar {
 }
 body.adm .app-sidebar::-webkit-scrollbar-thumb { background: rgba(255, 241, 236, .18); }
 body.adm .sidebar-brand {
-    position: relative; gap: 12px; padding: 22px 20px 24px; border-bottom: 0;
+    position: relative; gap: 11px; padding: 20px 16px 22px; border-bottom: 0;
 }
 body.adm .sidebar-brand::after {
     content: ''; position: absolute; left: 50%; bottom: 8px; width: 46%; height: 1px;
@@ -160,23 +154,26 @@ body.adm .sidebar-brand::after {
     background: linear-gradient(90deg, transparent, rgba(221, 184, 113, .55), transparent);
 }
 body.adm .brand-logo {
-    width: 46px; height: 46px; border-radius: 12px;
+    width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px;
     background: rgba(255, 241, 236, .08);
     border: 1.5px solid rgba(221, 184, 113, .65);
     box-shadow: inset 0 0 0 3px rgba(91, 18, 33, .6);
     color: #f1d9a8; font-size: 18px; animation: none;
 }
 body.adm .brand-logo img { border-radius: 8px; }
+/* A long company name wraps to a second line rather than being cut off: the
+   slim sidebar has room for "Mascardi", not always for what follows it. */
+body.adm .brand-text { min-width: 0; }
 body.adm .brand-name {
-    font-family: var(--adm-serif); font-size: 19px; font-weight: 700; letter-spacing: 0;
-    color: #fbefe6;
+    font-family: var(--adm-serif); font-size: 17px; font-weight: 700; letter-spacing: 0; line-height: 1.15;
+    color: #fbefe6; white-space: normal; overflow-wrap: anywhere;
 }
 body.adm .brand-sub {
     margin-top: 3px; font-size: 9.5px !important; font-weight: 700 !important;
     letter-spacing: .24em !important; text-transform: uppercase;
     color: rgba(241, 217, 168, .78) !important;
 }
-body.adm .sidebar-nav { padding: 6px 14px 10px; }
+body.adm .sidebar-nav { padding: 4px 10px 10px; }
 body.adm .nav-section,
 body.adm .nav-section.nav-group-head {
     color: rgba(255, 241, 236, .46); font-size: 9.5px; letter-spacing: .18em;
@@ -184,7 +181,7 @@ body.adm .nav-section.nav-group-head {
 body.adm .nav-section.nav-group-head:hover { background: var(--adm-side-hover); color: rgba(255, 241, 236, .75); }
 body.adm .nav-section.nav-group-head .nav-group-dot { background: #f1d9a8; }
 body.adm .nav-item {
-    color: var(--adm-side-ink); font-size: 13.5px; font-weight: 500;
+    color: var(--adm-side-ink); font-size: 13px; font-weight: 500; gap: 11px;
     padding: 10px 12px; margin-bottom: 3px; border-radius: 10px; border-left: 0;
 }
 body.adm .nav-item i { font-size: 14.5px; width: 20px; color: rgba(255, 241, 236, .78); }
@@ -203,27 +200,28 @@ body.adm .app-sidebar.collapsed .nav-item.active { background: var(--adm-cream);
 
 /* The foot: support and the person signed in */
 body.adm .sidebar-footer.adm-side-foot {
-    padding: 12px 14px 16px; border-top: 0; color: var(--adm-side-ink-2);
-    display: flex; flex-direction: column; gap: 12px;
+    padding: 10px 10px 14px; border-top: 0; color: var(--adm-side-ink-2);
+    display: flex; flex-direction: column; gap: 10px;
 }
 .adm-help {
-    border: 1px solid var(--adm-side-line); border-radius: 14px; padding: 14px;
+    border: 1px solid var(--adm-side-line); border-radius: 14px; padding: 12px;
     background: rgba(255, 241, 236, .05);
 }
-.adm-help-top { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; }
+.adm-help-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .adm-help-top i { font-size: 18px; color: #f1d9a8; }
-.adm-help-top b { display: block; color: #fbefe6; font-size: 14px; font-weight: 600; line-height: 1.2; }
-.adm-help-top span { display: block; color: var(--adm-side-ink-2); font-size: 11.5px; }
+.adm-help-top div { min-width: 0; }
+.adm-help-top b { display: block; color: #fbefe6; font-size: 13px; font-weight: 600; line-height: 1.2; }
+.adm-help-top span { display: block; color: var(--adm-side-ink-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm-help-btn {
     display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
     background: var(--adm-cream); color: #6a1828 !important; border: 0; border-radius: 10px;
-    padding: 9px 12px; font-size: 13px; font-weight: 600; text-decoration: none !important;
+    padding: 8px 12px; font-size: 12.5px; font-weight: 600; text-decoration: none !important;
     transition: filter .15s, transform .15s;
 }
 .adm-help-btn:hover { filter: brightness(1.04); transform: translateY(-1px); }
-.adm-me { display: flex; align-items: center; gap: 11px; padding: 10px 4px 0; border-top: 1px solid var(--adm-side-line); }
+.adm-me { display: flex; align-items: center; gap: 10px; padding: 10px 2px 0; border-top: 1px solid var(--adm-side-line); }
 .adm-me-av {
-    position: relative; width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%;
+    position: relative; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center; overflow: visible;
     background: #f3e2d6; color: #7b1d30; font-family: var(--adm-serif); font-weight: 700; font-size: 17px;
 }
@@ -233,7 +231,7 @@ body.adm .sidebar-footer.adm-side-foot {
     background: #4cc27b; border: 2px solid var(--adm-side-2);
 }
 .adm-me-text { min-width: 0; flex: 1; line-height: 1.25; }
-.adm-me-text b { display: block; color: #fbefe6; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-me-text b { display: block; color: #fbefe6; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm-me-text span { display: block; color: var(--adm-side-ink-2); font-size: 11.5px; }
 .adm-me-menu {
     border: 0; background: transparent; color: var(--adm-side-ink); width: 30px; height: 30px; border-radius: 8px;
@@ -241,6 +239,113 @@ body.adm .sidebar-footer.adm-side-foot {
 .adm-me-menu:hover { background: var(--adm-side-hover); color: #fff; }
 .adm-me .dropdown-menu { min-width: 190px; }
 body.adm .app-sidebar.collapsed .adm-side-foot { display: none; }
+
+/* ── The menu's sections, and the panels they open ───────────────────────── */
+body.adm .nav-fly-head {
+    position: relative; display: flex; align-items: center; gap: 11px; width: 100%;
+    margin: 0 0 3px; padding: 10px 10px 10px 12px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--adm-side-ink); text-align: left;
+    font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.2;
+    transition: background .15s, color .15s, box-shadow .2s;
+}
+body.adm .nav-fly-head .gi { width: 20px; flex: 0 0 20px; text-align: center; font-size: 14.5px; color: rgba(255, 241, 236, .78); transition: transform .18s ease, color .15s; }
+body.adm .nav-fly-head .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.adm .nav-fly-head .chev { font-size: 9px; opacity: .45; transition: transform .2s ease, opacity .2s; }
+body.adm .nav-fly-head:hover,
+body.adm .nav-fly-head[aria-expanded="true"] { background: var(--adm-side-hover); color: #fff; }
+body.adm .nav-fly-head:hover .gi { transform: scale(1.14); color: #f1d9a8; }
+body.adm .nav-fly-head[aria-expanded="true"] .chev { opacity: 1; transform: translateX(3px); color: #f1d9a8; }
+body.adm .nav-fly-head[aria-expanded="true"] { box-shadow: inset 0 0 0 1px rgba(241, 217, 168, .28); }
+body.adm .nav-fly-head:focus-visible { outline: 2px solid rgba(241, 217, 168, .75); outline-offset: 1px; }
+/* The section holding the page you are on, marked as the page itself is. */
+body.adm .nav-fly-head.has-active { background: var(--adm-cream); color: #6a1828; font-weight: 600; box-shadow: 0 4px 14px rgba(30, 4, 10, .22); }
+body.adm .nav-fly-head.has-active .gi,
+body.adm .nav-fly-head.has-active .chev { color: #7b1d30; opacity: .9; }
+.nav-fly-count {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+    background: #f1d9a8; color: #5d1423; font-size: 10px; font-weight: 800; line-height: 1;
+}
+.nav-fly-count[hidden] { display: none; }
+body.adm .nav-fly-head.has-active .nav-fly-count { background: #7b1d30; color: #fff; }
+
+/* The rail: the sidebar folded down to its icons. */
+body.adm .app-sidebar.collapsed { width: 78px; }
+body.adm .app-sidebar.collapsed .sidebar-nav { padding: 4px 10px 10px; }
+body.adm .app-sidebar.collapsed .nav-fly-head { justify-content: center; padding: 11px 0; }
+body.adm .app-sidebar.collapsed .nav-fly-head .lbl,
+body.adm .app-sidebar.collapsed .nav-fly-head .chev { display: none; }
+body.adm .app-sidebar.collapsed .nav-fly-count { position: absolute; top: 3px; right: 6px; height: 16px; min-width: 16px; font-size: 9px; }
+
+/* The panel */
+.nav-fly-layer { position: relative; z-index: 1035; }
+.nav-fly {
+    position: fixed; top: 0; left: 0; z-index: 1035; width: 272px;
+    padding: 8px; border-radius: 16px;
+    background: var(--adm-surface); border: 1px solid var(--adm-line); color: var(--adm-ink);
+    box-shadow: 0 18px 44px rgba(60, 12, 22, .22), 0 2px 8px rgba(60, 12, 22, .08);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transform: translateX(-8px) scale(.985); transform-origin: 0 var(--fly-y, 24px);
+    transition: opacity .16s ease, transform .2s cubic-bezier(.22, .61, .36, 1), visibility 0s linear .2s;
+}
+.nav-fly.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
+.nav-fly.wide { width: 500px; }
+/* The pointer on the panel's edge, level with the row that opened it */
+.nav-fly::before {
+    content: ''; position: absolute; left: -7px; top: var(--fly-y, 24px); width: 12px; height: 12px;
+    background: var(--adm-surface); border-left: 1px solid var(--adm-line); border-bottom: 1px solid var(--adm-line);
+    border-bottom-left-radius: 3px; transform: translateY(-50%) rotate(45deg);
+}
+/* A gold hairline over the top, the house signature */
+.nav-fly::after {
+    content: ''; position: absolute; left: 18px; right: 18px; top: -1px; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--adm-gold), transparent); opacity: .8;
+}
+.nav-fly-top { display: flex; align-items: center; gap: 11px; padding: 8px 8px 12px; margin-bottom: 6px; border-bottom: 1px solid var(--adm-line-soft); }
+.nav-fly-top .gi {
+    width: 36px; height: 36px; flex: 0 0 36px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+    background: var(--adm-icon-bg); color: var(--adm-accent); font-size: 15px;
+}
+.nav-fly-title { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.nav-fly-title b { font-family: var(--adm-serif); font-size: 16.5px; font-weight: 700; color: var(--adm-ink); }
+.nav-fly-title em { font-style: normal; font-size: 11.5px; color: var(--adm-ink-3); margin-top: 2px; }
+.nav-fly-back {
+    display: none; width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; border: 1px solid var(--adm-line);
+    background: var(--adm-surface-2); color: var(--adm-ink); align-items: center; justify-content: center;
+}
+.nav-fly-list { max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+.nav-fly.wide .nav-fly-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; }
+.nav-fly-list::-webkit-scrollbar { width: 4px; }
+.nav-fly-list::-webkit-scrollbar-thumb { background: var(--adm-line); border-radius: 2px; }
+body.adm .nav-fly .nav-item {
+    margin: 0; padding: 9px 10px; border-radius: 10px; color: var(--adm-ink); font-size: 13px; gap: 11px;
+    animation: none; box-shadow: none;
+}
+body.adm .nav-fly .nav-item i { width: 18px; color: var(--adm-ink-3); font-size: 13.5px; }
+body.adm .nav-fly .nav-item:hover,
+body.adm .nav-fly .nav-item:focus-visible { background: var(--adm-surface-2); color: var(--adm-accent); transform: translateX(2px); outline: 0; }
+body.adm .nav-fly .nav-item:hover i,
+body.adm .nav-fly .nav-item:focus-visible i { color: var(--adm-accent); transform: none; }
+body.adm .nav-fly .nav-item:focus-visible { box-shadow: inset 0 0 0 2px var(--brand-ring); }
+body.adm .nav-fly .nav-item.active { background: var(--adm-soft); color: var(--adm-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--adm-accent); }
+body.adm .nav-fly .nav-item.active i { color: var(--adm-accent); }
+body.adm .nav-fly .nav-badge,
+body.adm .nav-fly .nav-item [style*="border-radius:10px"][style*="position:absolute"] { background: var(--adm-solid) !important; color: #fff !important; }
+body.adm .nav-fly .nav-item.active .nav-badge { background: var(--adm-solid) !important; }
+[data-theme="dark"] .nav-fly {
+    border-color: rgba(221, 184, 113, .16);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .3), 0 0 36px rgba(155, 43, 66, .18);
+}
+[data-theme="dark"] .nav-fly::before { border-color: rgba(221, 184, 113, .16); }
+
+/* On a phone the panel slides over the menu drawer, with a way back. */
+.nav-fly.sheet {
+    height: 100%; height: 100dvh; border-radius: 0 22px 22px 0; padding: 12px 10px;
+    transform: translateX(-14px); transform-origin: 0 0; border-width: 0 1px 0 0;
+}
+.nav-fly.sheet.open { transform: none; }
+.nav-fly.sheet::before { display: none; }
+.nav-fly.sheet .nav-fly-back { display: inline-flex; }
+.nav-fly.sheet .nav-fly-list { max-height: calc(100% - 64px); display: flex; flex-direction: column; }
 
 /* ── Top bar ──────────────────────────────────────────────────────────────── */
 body.adm .app-topbar {
@@ -314,6 +419,7 @@ body.adm .card {
     background: var(--adm-surface); border-color: var(--adm-line);
     border-radius: var(--adm-r) !important; box-shadow: var(--adm-shadow);
 }
+[data-theme="dark"] body.adm .card { border-color: transparent; }
 body.adm .card-header {
     background: var(--adm-surface) !important; border-color: var(--adm-line-soft) !important;
     border-radius: var(--adm-r) var(--adm-r) 0 0 !important; color: var(--adm-ink);
@@ -374,9 +480,183 @@ body.adm .modal-content { background: var(--adm-surface); border-color: var(--ad
    ════════════════════════════════════════════════════════════════════════════ */
 .adm-home { display: flex; flex-direction: column; gap: 18px; }
 .adm-card {
+    position: relative;
     background: var(--adm-surface); border: 1px solid var(--adm-line);
     border-radius: var(--adm-r); box-shadow: var(--adm-shadow);
 }
+
+/* ── The cards' neon ─────────────────────────────────────────────────────────
+   The same light the rest of the system's cards carry at night (style.css):
+   a crisp rim drawn only on the border ring, a soft glow behind it, and on
+   hover the card lifts and the light runs round its edge. */
+[data-theme="dark"] body.adm .adm-card {
+    border-color: transparent;
+    --neon-angle: 115deg;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .5), 0 3px 10px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04);
+    transition: transform .35s cubic-bezier(.22, .61, .36, 1), box-shadow .35s cubic-bezier(.22, .61, .36, 1), background .25s;
+}
+[data-theme="dark"] body.adm .adm-card::before,
+[data-theme="dark"] body.adm .adm-card::after,
+[data-theme="dark"] body.adm .adm-hero::before {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: conic-gradient(from var(--neon-angle), var(--neon-g), var(--neon-b) 32%, var(--neon-r) 66%, var(--neon-g));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask-composite: exclude;
+    transition: opacity .35s;
+}
+[data-theme="dark"] body.adm .adm-card::before { padding: 1.5px; opacity: .45; }
+[data-theme="dark"] body.adm .adm-card::after  { padding: 2.5px; opacity: .28; filter: blur(10px); }
+[data-theme="dark"] body.adm .adm-card:hover {
+    /* Raised above its neighbours too, so a pop-up inside it (the calendar's
+       day card) is never painted under the card below. */
+    z-index: 2;
+    transform: perspective(1200px) rotateX(1.2deg) translateY(-5px);
+    box-shadow:
+        0 24px 56px rgba(0, 0, 0, .6),
+        0 0 44px rgba(59, 130, 246, .30),
+        0 0 34px rgba(34, 197, 94, .20),
+        0 0 28px rgba(239, 68, 68, .16),
+        inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+[data-theme="dark"] body.adm .adm-card:hover::before { opacity: 1; animation: neonSpin 3.2s linear infinite; }
+[data-theme="dark"] body.adm .adm-card:hover::after  { opacity: .95; filter: blur(16px); animation: neonSpin 3.2s linear infinite; }
+/* The big panels lift less: a tall card tilting as far as a small one looks
+   like it is falling over. */
+[data-theme="dark"] body.adm .adm-grid .adm-card:hover { transform: perspective(1800px) rotateX(.5deg) translateY(-3px); }
+/* By day the cards keep their lift, without the light. */
+html:not([data-theme="dark"]) body.adm .adm-kpi:hover { transform: translateY(-3px); }
+
+/* ── Welcome ──────────────────────────────────────────────────────────────────
+   The office banner's words (who you are, today, three figures) in the
+   workshop banner's frame: the yard's own stock sliding past behind a veil that
+   is solid where the words are and clears to the right. Maroon by day and by
+   night: it is the brand's own panel, as the sidebar is. */
+.adm-hero {
+    --hero-rgb: 104, 24, 42;
+    position: relative; overflow: hidden; isolation: isolate;
+    display: flex; align-items: stretch; min-height: 188px;
+    border-radius: 20px; border: 1px solid rgba(221, 184, 113, .30);
+    background:
+        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(221, 184, 113, .16), transparent 60%),
+        linear-gradient(115deg, #7b1d30 0%, #64172a 50%, #4a1020 100%);
+    color: #fbefe6;
+    box-shadow: 0 14px 36px rgba(74, 24, 32, .22);
+}
+.adm-hero.has-reel { min-height: 214px; }
+[data-theme="dark"] .adm-hero {
+    --hero-rgb: 40, 10, 18;
+    --neon-angle: 115deg;
+    border-color: transparent;
+    background:
+        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(221, 184, 113, .10), transparent 60%),
+        linear-gradient(115deg, #3a0e19 0%, #2a0a12 55%, #1d0710 100%);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 4px 24px rgba(155, 43, 66, .22);
+}
+/* The rim at night, as on the cards: steady, and running when the pointer rests. */
+[data-theme="dark"] body.adm .adm-hero::before { padding: 1.5px; opacity: .5; z-index: 4; }
+[data-theme="dark"] body.adm .adm-hero:hover::before { opacity: 1; animation: neonSpin 3.2s linear infinite; }
+
+.adm-hero-reel { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+.adm-hero-frame {
+    position: absolute; inset: 0; margin: 0; opacity: 0; transform: translateX(7%);
+    transition: opacity .9s ease, transform 1.25s cubic-bezier(.22, .61, .36, 1);
+}
+.adm-hero-frame.on  { opacity: 1; transform: none; }
+.adm-hero-frame.out { opacity: 0; transform: translateX(-7%); }
+.adm-hero-frame img {
+    width: 100%; height: 100%; display: block; object-fit: cover; object-position: center 58%;
+    transform: scale(1.08);
+}
+.adm-hero-frame.on img { animation: admPan 9.5s linear forwards; }
+@keyframes admPan {
+    from { transform: scale(1.08) translateX(0); }
+    to   { transform: scale(1.16) translateX(-1.6%); }
+}
+/* Which vehicle is showing, low on the right, above the veil. */
+.adm-hero-cap {
+    position: absolute; right: 18px; bottom: 16px; z-index: 3;
+    display: inline-flex; align-items: center; gap: 8px; max-width: 42%;
+    padding: 6px 12px; border-radius: 999px;
+    background: rgba(20, 6, 10, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 241, 236, .16);
+    font-size: 12px; font-weight: 600; color: #fbefe6;
+    transition: opacity .45s ease, transform .45s ease;
+}
+.adm-hero-cap[hidden] { display: none; }
+.adm-hero-cap.swap { opacity: 0; transform: translateY(6px); }
+.adm-hero-cap span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-hero-cap i { color: #f1d9a8; font-size: 11px; }
+.adm-hero-cap em {
+    font-style: normal; font-size: 10.5px; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px; white-space: nowrap;
+    background: rgba(241, 217, 168, .16); color: #f1d9a8;
+}
+.adm-hero-cap em[hidden] { display: none; }
+.adm-hero-veil {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background:
+        radial-gradient(ellipse 50% 130% at 0% 0%, rgba(221, 184, 113, .14), transparent 62%),
+        linear-gradient(98deg,
+            rgb(var(--hero-rgb))         0,
+            rgb(var(--hero-rgb))         max(34%, 480px),
+            rgba(var(--hero-rgb), .86)   max(46%, 590px),
+            rgba(var(--hero-rgb), .22)   max(76%, 820px),
+            rgba(var(--hero-rgb), .08)   93%,
+            rgba(var(--hero-rgb), .26)   100%),
+        linear-gradient(180deg,
+            rgba(var(--hero-rgb), .24)   0,
+            rgba(var(--hero-rgb), 0)     34%,
+            rgba(var(--hero-rgb), 0)     66%,
+            rgba(var(--hero-rgb), .32)   100%);
+}
+.adm-hero-art { position: absolute; right: 0; top: 0; bottom: 0; width: 46%; min-width: 280px; z-index: 0; color: #f1d9a8; opacity: .9; }
+.adm-hero-art svg { width: 100%; height: 100%; display: block; }
+
+.adm-hero-text { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; padding: 24px 30px 24px; max-width: 640px; }
+.adm-hero-k {
+    display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 12.5px; font-weight: 600; letter-spacing: .02em; color: #f1d9a8;
+}
+.adm-hero-k i { font-size: 12px; }
+.adm-hero-k .sep { width: 4px; height: 4px; border-radius: 50%; background: rgba(241, 217, 168, .6); }
+.adm-hero-text h2 {
+    margin: 6px 0 8px; font-family: var(--adm-serif); font-size: 29px; font-weight: 700; line-height: 1.15;
+    letter-spacing: -.01em; color: #fff8f2; text-shadow: 0 2px 14px rgba(20, 4, 8, .35);
+}
+.adm-hero-text p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0; }
+.adm-hero-role {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
+    background: #f8efe5; color: #6a1828; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+}
+.adm-hero-role i { font-size: 10.5px; color: #9b2b42; }
+.adm-hero-note { font-size: 13px; color: rgba(255, 241, 236, .72); }
+.adm-hero-cta {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 13px; border-radius: 999px;
+    background: linear-gradient(135deg, #d9b268, #b88a3e); color: #3b0c17 !important;
+    font-size: 12.5px; font-weight: 700; text-decoration: none !important;
+    box-shadow: 0 6px 16px rgba(184, 138, 62, .3); transition: transform .18s ease, box-shadow .18s ease;
+}
+.adm-hero-cta:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(184, 138, 62, .38); }
+.adm-hero-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.adm-hero-stat {
+    display: flex; align-items: center; gap: 11px; padding: 9px 16px 9px 9px; border-radius: 14px;
+    background: rgba(255, 241, 236, .07); border: 1px solid rgba(255, 241, 236, .14);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    color: inherit !important; text-decoration: none !important;
+    transition: background .2s, border-color .2s, transform .2s ease;
+}
+a.adm-hero-stat:hover { background: rgba(255, 241, 236, .12); border-color: rgba(241, 217, 168, .5); transform: translateY(-2px); }
+.adm-hero-stat .ico {
+    width: 38px; height: 38px; flex: 0 0 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+    background: rgba(241, 217, 168, .14); color: #f1d9a8; font-size: 15px;
+}
+.adm-hero-stat .txt { display: flex; flex-direction: column; line-height: 1.15; }
+.adm-hero-stat b {
+    font-family: var(--adm-serif); font-size: 21px; font-weight: 700; color: #fff; white-space: nowrap;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.adm-hero-stat .txt span { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 241, 236, .62); margin-top: 3px; }
 .adm-card-head {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
     padding: 18px 20px 12px;
@@ -678,6 +958,15 @@ body.adm .adm-day {
     .adm-lead-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .adm-search { flex-basis: 260px; }
 }
+@media (max-width: 1100px) {
+    /* Narrower: the veil thickens, so the words stay readable over any photo. */
+    .adm-hero-veil {
+        background:
+            linear-gradient(98deg, rgb(var(--hero-rgb)) 0, rgba(var(--hero-rgb), .92) 52%, rgba(var(--hero-rgb), .45) 100%),
+            linear-gradient(180deg, rgba(var(--hero-rgb), .2), rgba(var(--hero-rgb), .4));
+    }
+    .adm-hero-cap { max-width: 60%; }
+}
 @media (max-width: 860px) {
     .adm-date, .adm-subtitle { display: none; }
     .adm-search span, .adm-search kbd { display: none; }
@@ -703,6 +992,15 @@ body.adm .adm-day {
     .adm-veh { grid-template-columns: 60px minmax(0, 1fr); }
     .adm-veh-prog { grid-column: 1 / -1; }
     body.adm .topbar-title { font-size: 21px; }
+    .adm-hero-text { padding: 20px 18px; }
+    .adm-hero-text h2 { font-size: 23px; }
+    .adm-hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .adm-hero-stat { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; }
+    .adm-hero-stat .ico { width: 30px; height: 30px; flex-basis: 30px; font-size: 13px; border-radius: 9px; }
+    .adm-hero-stat b { font-size: 16px; white-space: normal; word-break: break-word; }
+    .adm-hero-stat .txt span { font-size: 9.5px; letter-spacing: .06em; }
+    .adm-hero-cap { display: none; }
+    .adm-hero-art { opacity: .35; }
 }
 @media (prefers-reduced-motion: reduce) {
     body.adm *, body.adm *::before, body.adm *::after { animation: none !important; transition: none !important; }

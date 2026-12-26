@@ -30,6 +30,15 @@ if (wkInWorkspace()) {
     header('Location: ' . BASE_URL . '/modules/workshop/index.php');
     exit;
 }
+// The finance portal keeps the same promise. Without it, somebody who had
+// stepped into finance and then landed here got this page drawn inside the
+// finance portal's frame: the office dashboard under the finance menu, neither
+// one thing nor the other. Leaving goes through the portal's own way out.
+require_once __DIR__ . '/modules/finance/_shell.php';
+if (finInWorkspace()) {
+    header('Location: ' . BASE_URL . '/modules/finance/index.php');
+    exit;
+}
 
 // Administrators land on the main dashboard, the same as Super Admin. They
 // were being sent to the Workshop board instead — the other half of the

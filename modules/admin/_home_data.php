@@ -79,6 +79,60 @@ function admShortMoney(float $v): string
 }
 
 /**
+ * The welcome banner: the three figures the office banner always carried, and
+ * the yard's own photographs to set behind them.
+ *
+ * The figures keep the definitions they had on the old banner, so the numbers
+ * people are used to reading there do not change under them:
+ *
+ *   Total fleet     every vehicle on the books
+ *   Open jobs       job cards not completed and not cancelled
+ *   Revenue (MTD)   paid invoices raised this month
+ *
+ * Photographs are chosen the way the workshop's banner chooses them: one per
+ * vehicle, stock still in the yard, the newest first, and every file opened
+ * before it is offered. A half-finished upload leaves a file with a JPEG header
+ * and nothing behind it, and a thumbnail stretched across a banner is not a
+ * photograph of a car, so both are left out. At most six files are opened.
+ */
+function admHero(PDO $db): array
+{
+    $fleet   = (int)admNum($db, "SELECT COUNT(*) FROM cars");
+    $inStock = (int)admNum($db, "SELECT COUNT(*) FROM cars WHERE COALESCE(status, '') NOT IN ('sold', 'archived')");
+    $open    = (int)admNum($db, "SELECT COUNT(*) FROM workshop_jobs WHERE status NOT IN ('completed', 'cancelled')");
+    $revenue = admNum($db, "SELECT COALESCE(SUM(total), 0) FROM invoices
+                             WHERE status = 'paid'
+                               AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                               AND created_at <  DATE_FORMAT(CURDATE(), '%Y-%m-01') + INTERVAL 1 MONTH");
+
+    // $order names columns, which no bound parameter can do; it is only ever
+    // one of the two literals below.
+    $pick = fn(string $order): array => admRows($db, "
+        SELECT c.id, c.make, c.model, c.year, c.registration_number, ci.file_path
+          FROM cars c
+          JOIN car_images ci ON ci.id = (SELECT ci2.id FROM car_images ci2 WHERE ci2.car_id = c.id {$order} LIMIT 1)
+         WHERE COALESCE(c.status, '') NOT IN ('sold', 'archived')
+      ORDER BY c.id DESC
+         LIMIT 16");
+    // sort_order came with gallery reordering; an install without it yet falls
+    // back to the order every query used before it existed.
+    $rows = $pick('ORDER BY ci2.sort_order ASC, ci2.is_primary DESC, ci2.id ASC')
+         ?: $pick('ORDER BY ci2.is_primary DESC, ci2.id ASC');
+
+    $photos = [];
+    foreach ($rows as $r) {
+        if (empty($r['file_path'])) continue;
+        $size = @getimagesize(BASE_PATH . '/uploads/cars/' . $r['file_path']);
+        if (!$size || (int)$size[0] < 640) continue;
+        $r['caption'] = trim(($r['year'] ? $r['year'] . ' ' : '') . ($r['make'] ?? '') . ' ' . ($r['model'] ?? ''));
+        $photos[] = $r;
+        if (count($photos) === 6) break;
+    }
+
+    return ['fleet' => $fleet, 'inStock' => $inStock, 'openJobs' => $open, 'revenue' => $revenue, 'photos' => $photos];
+}
+
+/**
  * Everything the admin home shows.
  *
  * @param string $calMonth  YYYY-MM of the calendar month to show, '' for this month

@@ -562,7 +562,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <a href="<?= BASE_URL ?>/modules/installments/index.php"
            class="nav-item <?= isActive('/modules/installments/') ?>"
            data-label="Payment Plans">
-            <i class="fa fa-calendar-dollar"></i><span>Payment Plans</span>
+            <i class="fa fa-money-check-dollar"></i><span>Payment Plans</span>
         </a>
         <?php endif; ?>
 

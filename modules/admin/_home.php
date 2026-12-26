@@ -17,10 +17,16 @@ require_once BASE_PATH . '/includes/images.php';
 
 $calParam = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['cal'] ?? '')) ? (string)$_GET['cal'] : '';
 $D = admHomeData($db, $calParam);
+$H = admHero($db);
 
 $pageTitle    = 'Dashboard';
-$firstName    = trim(explode(' ', trim((string)($user['name'] ?? '')))[0] ?? '') ?: 'there';
-$pageSubtitle = 'Welcome back, ' . $firstName . '. Here\'s your month at a glance.';
+$pageSubtitle = 'Your month at a glance · ' . $D['month'];
+
+// The banner greets by the time of day in the yard, which is the database's
+// clock (Nairobi), not the server's (UTC).
+$hourNow  = (int)admNum($db, 'SELECT HOUR(NOW())');
+$greeting = $hourNow < 12 ? 'Good morning' : ($hourNow < 17 ? 'Good afternoon' : 'Good evening');
+$roleName = ucwords(str_replace('_', ' ', (string)$role));
 
 $stages = admLeadStages();
 $dpPendingItems = [];
@@ -139,6 +145,41 @@ $extraJs = <<<'JS'
     pop.addEventListener('mouseleave', hide);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { pop.hidden = true; current = null; } });
 }());
+(function () {
+    'use strict';
+    /* ── The banner's reel: one photograph at a time, the next sliding in from
+       the right. Still for anyone who has asked their machine to stop moving
+       things, and paused while the tab is hidden. */
+    var reel = document.getElementById('admReel');
+    var frames = reel ? [].slice.call(reel.children) : [];
+    if (frames.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var cap = document.getElementById('admReelCap');
+    var at = 0, timer = null;
+    function label(frame) {
+        if (!cap) return;
+        cap.classList.add('swap');
+        window.setTimeout(function () {
+            var c = frame.getAttribute('data-cap') || '', r = frame.getAttribute('data-reg') || '';
+            cap.querySelector('span').textContent = c;
+            var em = cap.querySelector('em');
+            em.textContent = r; em.hidden = !r;
+            cap.hidden = !c;
+            cap.classList.remove('swap');
+        }, 520);
+    }
+    function step() {
+        var from = frames[at];
+        at = (at + 1) % frames.length;
+        from.classList.remove('on'); from.classList.add('out');
+        frames[at].classList.add('on');
+        label(frames[at]);
+        window.setTimeout(function () { from.classList.remove('out'); }, 1300);
+    }
+    function start() { if (!timer) timer = window.setInterval(step, 6500); }
+    function stop()  { window.clearInterval(timer); timer = null; }
+    document.addEventListener('visibilitychange', function () { document.hidden ? stop() : start(); });
+    if (!document.hidden) start();
+}());
 </script>
 JS;
 
@@ -146,8 +187,89 @@ include BASE_PATH . '/includes/header.php';
 ?>
 <div class="adm-home">
 
+<!-- ── Welcome ───────────────────────────────────────────────────────────── -->
+<?php $attnCount = count($approvals) + count($dpPendingItems); ?>
+<section class="adm-hero<?= $H['photos'] ? ' has-reel' : '' ?>" aria-labelledby="admHeroH">
+    <?php if ($H['photos']): ?>
+    <?php /* Decorative: the welcome beside it says where you are, and a screen
+             reader announcing six photographs first would tell nobody anything. */ ?>
+    <div class="adm-hero-reel" id="admReel" aria-hidden="true">
+        <?php foreach ($H['photos'] as $i => $hp): $set = imgSrcset('cars', $hp['file_path']); ?>
+        <div class="adm-hero-frame<?= $i === 0 ? ' on' : '' ?>" data-cap="<?= e($hp['caption']) ?>" data-reg="<?= e((string)$hp['registration_number']) ?>">
+            <img src="<?= BASE_URL ?>/uploads/cars/<?= e($hp['file_path']) ?>" alt=""
+                 <?php if ($set): ?>srcset="<?= e($set) ?>" sizes="(max-width: 1100px) 100vw, 60vw"<?php endif; ?>
+                 loading="<?= $i === 0 ? 'eager' : 'lazy' ?>" decoding="async">
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <div class="adm-hero-veil" aria-hidden="true"></div>
+    <?php /* Which vehicle is showing. One label above the veil, changed by the
+             reel as it turns, rather than one per photograph under it. */
+          $hp0 = $H['photos'][0]; ?>
+    <div class="adm-hero-cap" id="admReelCap" aria-hidden="true"<?= $hp0['caption'] === '' ? ' hidden' : '' ?>>
+        <i class="fa fa-car-side"></i><span><?= e($hp0['caption']) ?></span><em<?= $hp0['registration_number'] ? '' : ' hidden' ?>><?= e((string)$hp0['registration_number']) ?></em>
+    </div>
+    <?php else: ?>
+    <?php /* The drawing stands in only when the yard has no photographs on
+             file, so the banner is never an empty block. */ ?>
+    <div class="adm-hero-art" aria-hidden="true">
+        <svg viewBox="0 0 440 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="338" cy="62" r="82" fill="currentColor" fill-opacity=".10"/>
+            <circle cx="250" cy="148" r="54" fill="currentColor" fill-opacity=".07"/>
+            <g stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M186 150 H404"/>
+                <path d="M214 128 c4 -16 12 -24 26 -28 l30 -22 c6 -4 13 -6 20 -6 h46 c9 0 17 4 23 10 l20 20 c18 2 30 8 34 26 v8 a6 6 0 0 1 -6 6 h-12"/>
+                <path d="M214 128 v6 a8 8 0 0 0 8 8 h12"/>
+                <path d="M272 142 h58"/>
+                <path d="M266 100 h112"/>
+                <path d="M300 74 v26"/>
+                <circle cx="252" cy="142" r="15"/>
+                <circle cx="350" cy="142" r="15"/>
+                <circle cx="252" cy="142" r="5"/>
+                <circle cx="350" cy="142" r="5"/>
+            </g>
+            <g stroke="currentColor" stroke-opacity=".55" stroke-width="2" stroke-linecap="round">
+                <path d="M150 112 h34 M138 124 h40 M160 136 h22"/>
+            </g>
+        </svg>
+    </div>
+    <?php endif; ?>
+
+    <div class="adm-hero-text">
+        <span class="adm-hero-k"><i class="fa <?= $hourNow < 17 ? 'fa-sun' : 'fa-moon' ?>" aria-hidden="true"></i><?= e($greeting) ?>
+            <span class="sep" aria-hidden="true"></span><?= e($D['today']->format('l, j F Y')) ?></span>
+        <h2 id="admHeroH">Welcome back, <?= e((string)($user['name'] ?? '')) ?></h2>
+        <p>
+            <span class="adm-hero-role"><i class="fa fa-shield-halved" aria-hidden="true"></i><?= e($roleName) ?></span>
+            <?php if ($attnCount): ?>
+            <a class="adm-hero-cta" href="#admAttn">
+                <?= $attnCount === 1 ? 'One thing needs you' : $attnCount . ' things need you' ?>
+                <i class="fa fa-arrow-down-long" aria-hidden="true"></i>
+            </a>
+            <?php else: ?>
+            <span class="adm-hero-note">The yard, the workshop and the books, in one place.</span>
+            <?php endif; ?>
+        </p>
+        <div class="adm-hero-stats">
+            <?php
+            $heroStats = [
+                ['fa-car-side',          number_format($H['fleet']),    'Total Fleet',   number_format($H['inStock']) . ' in stock', canAccess('cars') ? BASE_URL . '/modules/cars/index.php' : ''],
+                ['fa-screwdriver-wrench', number_format($H['openJobs']), 'Open Jobs',     'on the workshop floor',                     canAccess('jobs') ? BASE_URL . '/modules/jobs/index.php' : ''],
+                ['fa-sack-dollar',        money($H['revenue']),          'Revenue (MTD)', 'paid invoices, ' . $D['today']->format('F'), canAccess('invoices') ? BASE_URL . '/modules/invoices/index.php' : ''],
+            ];
+            foreach ($heroStats as [$ico, $val, $lbl, $hint, $href]):
+                $tag = $href !== '' ? 'a' : 'div'; ?>
+            <<?= $tag ?> class="adm-hero-stat"<?= $href !== '' ? ' href="' . e($href) . '"' : '' ?> title="<?= e($lbl . ': ' . $hint) ?>">
+                <span class="ico"><i class="fa <?= $ico ?>" aria-hidden="true"></i></span>
+                <span class="txt"><b><?= e($val) ?></b><span><?= e($lbl) ?></span></span>
+            </<?= $tag ?>>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</section>
+
 <?php if ($approvals || $dpPendingItems): ?>
-<section class="adm-attn" aria-labelledby="admAttnH">
+<section class="adm-attn" id="admAttn" aria-labelledby="admAttnH">
     <h2 id="admAttnH"><i class="fa fa-bell" aria-hidden="true"></i>Needs your attention
         <span class="adm-attn-n"><?= count($approvals) + count($dpPendingItems) ?></span></h2>
     <div class="adm-attn-list">
