@@ -83,6 +83,14 @@ if (in_array($role, ['finance_manager', 'accountant', 'cashier'], true)) {
     exit;
 }
 
+// The administration tier has its own home: the month at a glance (cars in the
+// workshop, reservations, deliveries, LPOs), the sales pipeline, the workshop
+// calendar, and the vehicles on the floor. See modules/admin/_home.php.
+if (in_array($role, ['super_admin', 'admin'], true)) {
+    require __DIR__ . '/modules/admin/_home.php';
+    exit;
+}
+
 // ── Role-specific stats ───────────────────────────────────────────────────
 $stats = [];
 if ($role === 'mechanic') {

@@ -73,6 +73,8 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <span class="brand-name"><?= e(getSetting('company_name', 'Mascardi')) ?></span>
             <?php if (authRole() === 'super_admin'): ?>
             <span class="brand-sub" style="color:#f59e0b;font-size:9.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase">Super Admin</span>
+            <?php elseif (!empty($__adm)): ?>
+            <span class="brand-sub">Admin Portal</span>
             <?php else: ?>
             <span class="brand-sub">Showroom Management System</span>
             <?php endif; ?>
@@ -856,7 +858,46 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
 
     </nav>
 
+    <?php if (!empty($__adm)):
+        /* The admin portal's foot: where to get help, and who is signed in. */
+        $__me      = authUser() ?? [];
+        $__phone   = trim((string)getSetting('company_phone', ''));
+        $__meName  = (string)($__me['name'] ?? '');
+        $__meInit  = mb_strtoupper(mb_substr(trim($__meName), 0, 1)) ?: '?';
+        try {
+            $__pi = getDB()->prepare("SELECT profile_image FROM users WHERE id = ?");
+            $__pi->execute([(int)($__me['id'] ?? 0)]);
+            $__meImg = (string)($__pi->fetchColumn() ?: '');
+        } catch (\Throwable $_) { $__meImg = ''; } ?>
+    <div class="sidebar-footer adm-side-foot">
+        <div class="adm-help">
+            <div class="adm-help-top">
+                <i class="fa fa-headset" aria-hidden="true"></i>
+                <div><b>Help &amp; Support</b><span><?= $__phone !== '' ? e($__phone) : 'Ask Karl, the assistant' ?></span></div>
+            </div>
+            <?php /* Opens Karl where she is on the page (admin.js); a phone link
+                     otherwise, so the button always does something. */ ?>
+            <a class="adm-help-btn" id="admHelp" href="<?= $__phone !== '' ? 'tel:' . e(preg_replace('/\s+/', '', $__phone)) : BASE_URL . '/profile.php' ?>">
+                Need help? <i class="fa fa-arrow-right" aria-hidden="true"></i>
+            </a>
+        </div>
+        <div class="adm-me dropup">
+            <span class="adm-me-av"><?php if ($__meImg !== ''): ?><img src="<?= BASE_URL ?>/uploads/profiles/<?= e($__meImg) ?>" alt=""><?php else: ?><?= e($__meInit) ?><?php endif; ?></span>
+            <span class="adm-me-text"><b><?= e($__meName) ?></b><span><?= e(ucwords(str_replace('_', ' ', (string)($__me['role'] ?? '')))) ?></span></span>
+            <button type="button" class="adm-me-menu" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">
+                <i class="fa fa-ellipsis" aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/profile.php"><i class="fa fa-user-circle me-2"></i>My Profile</a></li>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/settings/index.php"><i class="fa fa-gear me-2"></i>System Settings</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/logout.php"><i class="fa fa-right-from-bracket me-2"></i>Sign Out</a></li>
+            </ul>
+        </div>
+    </div>
+    <?php else: ?>
     <div class="sidebar-footer">
         <small class="text-muted" style="font-size:10.5px">v<?= APP_VERSION ?></small>
     </div>
+    <?php endif; ?>
 </div>

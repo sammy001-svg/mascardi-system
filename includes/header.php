@@ -8,6 +8,11 @@ require_once __DIR__ . '/../modules/finance/_shell.php';
 $__wk          = wkChromeActive();
 $__fin         = !$__wk && finChromeActive();
 $__portalShell = $__wk || $__fin;
+/* The administration tier wears the admin portal (assets/css/admin.css): the
+   same pages in the house's maroon, gold and cream. Not inside the workshop or
+   finance portals, which keep their own interface; and impersonating somebody
+   shows their screens, not ours, because authRole() is then theirs. */
+$__adm         = !$__portalShell && function_exists('authRole') && in_array(authRole(), ['admin', 'super_admin'], true);
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -110,6 +115,10 @@ $__portalShell = $__wk || $__fin;
 <?php if ($__portalShell): ?>
 <link href="<?= BASE_URL ?>/assets/css/workshop.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/workshop.css') ?>" rel="stylesheet">
 <?php endif; ?>
+<?php if ($__adm): ?>
+<link href="<?= BASE_URL ?>/assets/css/admin.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/admin.css') ?>" rel="stylesheet">
+<script src="<?= BASE_URL ?>/assets/js/admin.js?v=<?= (int) @filemtime(BASE_PATH . '/assets/js/admin.js') ?>" defer></script>
+<?php endif; ?>
 <meta name="csrf-token" content="<?= csrfToken() ?>">
 
 <!-- PWA — capture install prompt BEFORE any other scripts load -->
@@ -124,7 +133,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 });
 </script>
 </head>
-<body<?= $__portalShell ? ' class="wk wk-embed"' : '' ?>>
+<body<?= $__portalShell ? ' class="wk wk-embed"' : ($__adm ? ' class="adm"' : '') ?>>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->
@@ -345,7 +354,21 @@ window.addEventListener('beforeinstallprompt', function(e) {
         <button class="toggle-btn" id="sidebarToggle" title="Toggle menu">
             <i class="fa fa-bars"></i>
         </button>
+        <?php if ($__adm): ?>
+        <div class="adm-titles">
+            <h1 class="topbar-title m-0"><?= isset($pageTitle) ? e($pageTitle) : 'Dashboard' ?></h1>
+            <?php if (!empty($pageSubtitle)): ?><span class="adm-subtitle"><?= e($pageSubtitle) ?></span><?php endif; ?>
+        </div>
+        <?php /* Opens the search palette (assets/js/admin.js): every page in the
+                 menu, and a search of leads and service bookings. */ ?>
+        <button type="button" class="adm-search" id="admSearchOpen" aria-haspopup="dialog" aria-label="Search">
+            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+            <span>Search leads, bookings, pages…</span>
+            <kbd>Ctrl K</kbd>
+        </button>
+        <?php else: ?>
         <span class="topbar-title"><?= isset($pageTitle) ? e($pageTitle) : 'Dashboard' ?></span>
+        <?php endif; ?>
         <?php if ($__wk): ?>
         <form class="wk-top-search" role="search" action="<?= BASE_URL ?>/modules/jobs/index.php" method="get">
             <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
@@ -374,7 +397,15 @@ window.addEventListener('beforeinstallprompt', function(e) {
         </a>
         <?php endif; ?>
 
+        <?php if ($__adm):
+            /* The database's date, not PHP's: PHP runs UTC here, so after
+               midnight in Nairobi date() still shows yesterday. */
+            try { $__today = new DateTimeImmutable((string)getDB()->query('SELECT CURDATE()')->fetchColumn()); }
+            catch (\Throwable $e) { $__today = new DateTimeImmutable('today'); } ?>
+        <span class="adm-date d-none d-lg-inline-flex"><i class="fa fa-calendar" aria-hidden="true"></i><?= e($__today->format('D, M j, Y')) ?></span>
+        <?php else: ?>
         <span class="topbar-date d-none d-lg-inline"><?= date('d M Y') ?></span>
+        <?php endif; ?>
 
         <?php /* Karl — sits immediately before the bell. Loaded here rather than
                  in the footer so she is present in the navbar itself; the file
