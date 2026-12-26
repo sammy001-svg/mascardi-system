@@ -6,11 +6,16 @@ ob_start();
 require_once __DIR__ . '/../modules/workshop/_shell.php';
 require_once __DIR__ . '/../modules/finance/_shell.php';
 require_once __DIR__ . '/../modules/crm/_shell.php';
+require_once __DIR__ . '/../modules/inventory/_shell.php';
 $__wk          = wkChromeActive();
 $__fin         = !$__wk && finChromeActive();
 /* Sales & CRM: Customer Relations always, an administrator once stepped in. */
 $__crm         = !$__wk && !$__fin && crmChromeActive();
-$__portalShell = $__wk || $__fin || $__crm;
+/* Inventory: an administrator once stepped in. */
+$__ivp         = !$__wk && !$__fin && !$__crm && ivpChromeActive();
+$__portalShell = $__wk || $__fin || $__crm || $__ivp;
+/* The Inventory dashboard keeps its look when opened outside the portal. */
+$__ivpCss      = $__ivp || !empty($ivpLookOutsidePortal);
 /* A page can ask for the Sales & CRM look outside the portal too: the CRM
    dashboard does, for the sales roles who open it from their own menu. */
 $__crmCss      = $__crm || !empty($crmLookOutsidePortal);
@@ -118,8 +123,11 @@ $__adm         = !$__portalShell && function_exists('authRole') && in_array(auth
       href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
 <link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(BASE_PATH . '/assets/css/style.css') ?: time() ?>" rel="stylesheet">
-<?php if ($__portalShell || $__crmCss): ?>
+<?php if ($__portalShell || $__crmCss || $__ivpCss): ?>
 <link href="<?= BASE_URL ?>/assets/css/workshop.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/workshop.css') ?>" rel="stylesheet">
+<?php endif; ?>
+<?php if ($__ivpCss): ?>
+<link href="<?= BASE_URL ?>/assets/css/inventory.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/inventory.css') ?>" rel="stylesheet">
 <?php endif; ?>
 <?php if ($__crmCss): ?>
 <link href="<?= BASE_URL ?>/assets/css/crm.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/crm.css') ?>" rel="stylesheet">
@@ -142,7 +150,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 });
 </script>
 </head>
-<body<?= $__portalShell ? ' class="wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . '"' : ($__adm ? ' class="adm"' : '') ?>>
+<body<?= $__portalShell ? ' class="wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . ($__ivp ? ' ivp-portal ivp-tone' : '') . '"' : ($__adm ? ' class="adm"' : '') ?>>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->
@@ -190,7 +198,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
         var ICONS = {
             'fleet': 'fa-car-side', 'imports': 'fa-ship', 'dispatch & team': 'fa-truck-fast',
             'team': 'fa-people-group', 'operations': 'fa-gears', 'workshop': 'fa-screwdriver-wrench',
-            'inventory': 'fa-boxes-stacked', 'sales & crm': 'fa-handshake', 'finance': 'fa-coins',
+            'inventory': 'fa-warehouse', 'sales & crm': 'fa-handshake', 'finance': 'fa-coins',
             'human resources': 'fa-user-tie', 'analytics': 'fa-chart-line',
             'communication': 'fa-comments', 'administration': 'fa-shield-halved'
         };
@@ -474,6 +482,14 @@ window.addEventListener('beforeinstallprompt', function(e) {
             <input type="search" name="q" placeholder="Search leads by name, phone or car…"
                    aria-label="Search leads" value="<?= str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/crm/leads') ? e((string)($_GET['q'] ?? '')) : '' ?>">
         </form>
+        <?php elseif ($__ivp && canAccess('inventory')): ?>
+        <?php /* The parts list reads ?q= against name and part number; the
+                 vehicle list filters as you type on its own page. */ ?>
+        <form class="wk-top-search" role="search" action="<?= BASE_URL ?>/modules/inventory/index.php" method="get">
+            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" name="q" placeholder="Search parts by name or part number…"
+                   aria-label="Search parts" value="<?= str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/inventory/index') ? e((string)($_GET['q'] ?? '')) : '' ?>">
+        </form>
         <?php endif; ?>
     </div>
 
@@ -612,6 +628,10 @@ window.addEventListener('beforeinstallprompt', function(e) {
                 </a></li>
                 <?php elseif ($__crm && !crmIsHome()): ?>
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/crm/leave.php">
+                    <i class="fa fa-arrow-left-long"></i>Back to the main system
+                </a></li>
+                <?php elseif ($__ivp): ?>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/inventory/leave.php">
                     <i class="fa fa-arrow-left-long"></i>Back to the main system
                 </a></li>
                 <?php endif; ?>

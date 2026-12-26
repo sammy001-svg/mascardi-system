@@ -45,6 +45,12 @@ if (crmInWorkspace()) {
     header('Location: ' . BASE_URL . '/modules/crm/my_dashboard.php');
     exit;
 }
+// And Inventory.
+require_once __DIR__ . '/modules/inventory/_shell.php';
+if (ivpInWorkspace()) {
+    header('Location: ' . BASE_URL . '/modules/inventory/dashboard.php');
+    exit;
+}
 
 // Administrators land on the main dashboard, the same as Super Admin. They
 // were being sent to the Workshop board instead — the other half of the

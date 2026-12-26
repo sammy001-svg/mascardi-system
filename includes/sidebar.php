@@ -43,6 +43,13 @@ if (crmChromeActive()) {
     return;
 }
 
+// The Inventory portal, for an administrator who has stepped into it.
+require_once __DIR__ . '/../modules/inventory/_shell.php';
+if (ivpChromeActive()) {
+    include __DIR__ . '/sidebar_inventory.php';
+    return;
+}
+
 // Supervisors get their own location-scoped sidebar
 if (authRole() === 'supervisor') {
     include __DIR__ . '/sidebar_supervisor.php';
@@ -93,9 +100,20 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-gauge-high"></i><span>Dashboard</span>
         </a>
 
-        <!-- ══ FLEET ══════════════════════════════════════════════ -->
-        <?php if (canAccess('cars') || canAccess('mechanics') || canAccess('drivers') || canAccess('car_documents')): ?>
-        <div class="nav-section">Fleet</div>
+        <!-- ══ INVENTORY (was Fleet; parts stock and suppliers folded in) ══ -->
+        <?php if (canAccess('cars') || canAccess('mechanics') || canAccess('drivers') || canAccess('car_documents')
+               || canAccess('inventory') || canAccess('suppliers')): ?>
+        <div class="nav-section">Inventory</div>
+
+        <?php // The portal's front door, as the Workshop, Finance and Sales & CRM
+              // Dashboards are theirs. Offered on the admin portal. ?>
+        <?php if (ivpCanEnter()): ?>
+        <a href="<?= BASE_URL ?>/modules/inventory/dashboard.php"
+           class="nav-item <?= isActive('/modules/inventory/dashboard') ?>"
+           data-label="Inventory Dashboard">
+            <i class="fa fa-chart-pie"></i><span>Inventory Dashboard</span>
+        </a>
+        <?php endif; ?>
 
         <?php if (canAccess('cars')): ?>
         <a href="<?= BASE_URL ?>/modules/cars/index.php"
@@ -175,6 +193,25 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            class="nav-item <?= isActive('/modules/car_documents/') ?>"
            data-label="Car Documents">
             <i class="fa fa-folder-open"></i><span>Car Documents</span>
+        </a>
+        <?php endif; ?>
+
+        <?php // Parts and the people who supply them, from what was its own
+              // Inventory section. isActive() is a substring match, so the
+              // portal's dashboard (also /modules/inventory/) is left out. ?>
+        <?php if (canAccess('inventory')): ?>
+        <a href="<?= BASE_URL ?>/modules/inventory/index.php"
+           class="nav-item <?= (str_contains($__uri, '/modules/inventory/') && !str_contains($__uri, '/modules/inventory/dashboard')) ? 'active' : '' ?>"
+           data-label="Parts Stock">
+            <i class="fa fa-boxes-stacked"></i><span>Parts Stock</span>
+        </a>
+        <?php endif; ?>
+
+        <?php if (canAccess('suppliers')): ?>
+        <a href="<?= BASE_URL ?>/modules/suppliers/index.php"
+           class="nav-item <?= isActive('/modules/suppliers/') ?>"
+           data-label="Suppliers">
+            <i class="fa fa-truck-field"></i><span>Suppliers</span>
         </a>
         <?php endif; ?>
         <?php endif; ?>
@@ -398,27 +435,6 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            class="nav-item <?= isActive('/modules/issues/') ?>"
            data-label="Issues">
             <i class="fa fa-triangle-exclamation"></i><span>Issues</span>
-        </a>
-        <?php endif; ?>
-        <?php endif; ?>
-
-        <!-- ══ INVENTORY ══════════════════════════════════════════ -->
-        <?php if (canAccess('inventory') || canAccess('suppliers')): ?>
-        <div class="nav-section">Inventory</div>
-
-        <?php if (canAccess('inventory')): ?>
-        <a href="<?= BASE_URL ?>/modules/inventory/index.php"
-           class="nav-item <?= isActive('/modules/inventory/') ?>"
-           data-label="Parts Stock">
-            <i class="fa fa-boxes-stacked"></i><span>Parts Stock</span>
-        </a>
-        <?php endif; ?>
-
-        <?php if (canAccess('suppliers')): ?>
-        <a href="<?= BASE_URL ?>/modules/suppliers/index.php"
-           class="nav-item <?= isActive('/modules/suppliers/') ?>"
-           data-label="Suppliers">
-            <i class="fa fa-truck"></i><span>Suppliers</span>
         </a>
         <?php endif; ?>
         <?php endif; ?>

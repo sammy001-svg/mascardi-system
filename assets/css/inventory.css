@@ -1,0 +1,274 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   The Inventory portal.
+
+   The workshop's furniture (workshop.css) in the portal's own colour, so the
+   four portals read as one system and you still know which room you are in:
+   blue for the workshop, violet for sales, teal for the stock.
+
+   Worn as body.ivp-tone inside the portal, and as a .wk.ivp-tone wrapper when
+   the dashboard is opened outside it. Loaded after workshop.css.
+
+   Every token set in the light block is set again in the dark block: the
+   light block (.wk.ivp-tone) is as specific as workshop.css's dark one and
+   comes later, so a token re-pointed only for the light theme would leak.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.wk.ivp-tone {
+    --wk-plane:       #f2f8f7;
+    --wk-surface-2:   #f6fbfa;
+    --wk-line:        #dfecea;
+    --wk-line-soft:   #ecf5f3;
+
+    --wk-blue:        #0f766e;
+    --wk-blue-deep:   #0b4f4a;
+    --wk-blue-soft:   #e3f4f1;
+    --wk-focus:       #a7ddd5;
+
+    /* Teal leads; the green third slot would sit too close to it, so blue
+       takes that place. */
+    --wk-s1:          #0f8f84;
+    --wk-s3:          #257de0;
+    --wk-area:        rgba(15, 143, 132, .09);
+
+    --wk-c-info-bg:   #e3f4f1;
+    --wk-c-info-fg:   #0b5a53;
+
+    --wk-hero-bg:     linear-gradient(104deg, #e6f5f2 0%, #dbf0ec 44%, #c9e8e2 100%);
+    --wk-hero-edge:   #d4ebe6;
+    --wk-hero-k:      #2f6d66;
+    --wk-hero-p:      #3f6f69;
+    --wk-hero-art:    rgba(11, 79, 74, .30);
+    --wk-veil-rgb:    230, 245, 242;
+    --wk-veil-wash:   rgba(230, 245, 242, .12);
+
+    --ivp-solid:      #0f766e;
+    --ivp-solid-2:    #0b5f58;
+    --ivp-rgb:        15, 118, 110;
+    --ivp-side:       linear-gradient(170deg, #149488 0%, #0f7f75 46%, #0b625b 100%);
+}
+
+[data-theme="dark"] .wk.ivp-tone {
+    --wk-plane:       #071312;
+    --wk-surface:     #0e1f1e;
+    --wk-surface-2:   #132826;
+    --wk-line:        #1f3d3a;
+    --wk-line-soft:   #18302e;
+
+    --wk-blue:        #3fd0bf;
+    --wk-blue-deep:   #c9f5ee;
+    --wk-blue-soft:   rgba(63, 208, 191, .15);
+    --wk-focus:       #2a7d74;
+
+    --wk-s1:          #2fb9aa;
+    --wk-s3:          #4a93e8;
+    --wk-area:        rgba(47, 185, 170, .16);
+
+    --wk-c-info-bg:   rgba(63, 208, 191, .16);
+    --wk-c-info-fg:   #9debe0;
+
+    --wk-grid:        #183230;
+    --wk-axis:        #24453f;
+    --wk-tip-bg:      #1d3a37;
+
+    --wk-hero-bg:     linear-gradient(104deg, #0f2e2c 0%, #0d2927 44%, #0b2321 100%);
+    --wk-hero-edge:   #1f3d3a;
+    --wk-hero-k:      #94cfc6;
+    --wk-hero-p:      #87b8b1;
+    --wk-hero-art:    rgba(120, 230, 215, .24);
+    --wk-veil-rgb:    15, 46, 44;
+    --wk-veil-wash:   rgba(10, 24, 23, .40);
+
+    --ivp-solid:      #0d7c72;
+    --ivp-solid-2:    #11968a;
+    --ivp-rgb:        63, 208, 191;
+    --ivp-side:       linear-gradient(176deg, #0c2422 0%, #081a19 56%, #050f0e 100%);
+}
+
+/* Inside the portal the system's brand colour follows, so module pages'
+   primary buttons and links wear the portal's teal. */
+body.ivp-portal {
+    --brand:       var(--ivp-solid);
+    --brand-dark:  var(--ivp-solid-2);
+    --brand-soft:  var(--wk-blue-soft);
+    --brand-ring:  rgba(var(--ivp-rgb), .2);
+    --bs-primary:  var(--ivp-solid);
+    --bs-link-color: var(--wk-blue);
+}
+body.ivp-portal .btn-primary:hover { box-shadow: 0 4px 12px rgba(var(--ivp-rgb), .32); }
+body.ivp-portal .topbar-avatar { background: var(--ivp-solid); }
+
+.ivp-scope { background: transparent !important; font-size: inherit; }
+
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+.wk-side.ivp-side { background: var(--ivp-side); }
+[data-theme="dark"] .wk-side.ivp-side { box-shadow: 1px 0 0 rgba(255, 255, 255, .06); }
+[data-theme="dark"] .ivp-side .wk-nav-item.on {
+    background: rgba(63, 208, 191, .16); color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(63, 208, 191, .38);
+}
+[data-theme="dark"] .ivp-side .wk-brand-mark { background: rgba(63, 208, 191, .2); color: #c9f5ee; }
+[data-theme="dark"] .ivp-side .wk-sub-item.on { background: rgba(63, 208, 191, .16); }
+[data-theme="dark"] .ivp-side .wk-support-ico { background: rgba(63, 208, 191, .2); color: #c9f5ee; }
+.ivp-nav-label {
+    padding: 14px 12px 5px; font-size: 10.5px; font-weight: 700;
+    letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .56);
+}
+.ivp-nav > .wk-nav-item:first-child { margin-bottom: 2px; }
+
+/* ── Hero ────────────────────────────────────────────────────────────────── */
+.ivp-tone .wk-hero-cta {
+    background: var(--ivp-solid);
+    box-shadow: 0 6px 16px rgba(var(--ivp-rgb), .30);
+}
+.ivp-tone .wk-hero-cta:hover { box-shadow: 0 10px 22px rgba(var(--ivp-rgb), .36); }
+.ivp-hero .k { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.ivp-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .55; display: inline-block; }
+.ivp-hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ivp-hero-ghost {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 8px 16px; border-radius: 999px;
+    border: 1px solid rgba(var(--ivp-rgb), .38); background: rgba(255, 255, 255, .55);
+    color: var(--wk-blue-deep) !important; font-size: 13px; font-weight: 600;
+    transition: background .18s ease, transform .18s ease;
+}
+.ivp-hero-ghost:hover { background: rgba(255, 255, 255, .85); transform: translateY(-1px); }
+[data-theme="dark"] .ivp-hero-ghost { background: rgba(255, 255, 255, .06); }
+[data-theme="dark"] .ivp-hero-ghost:hover { background: rgba(255, 255, 255, .12); }
+.ivp-hero-pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(var(--ivp-rgb), .10); color: var(--wk-hero-p);
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.ivp-hero-pill i { color: var(--wk-s4); }
+.ivp-hero-cap {
+    position: absolute; right: 18px; bottom: 16px; z-index: 3; max-width: 42%;
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 999px;
+    background: rgba(6, 22, 21, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, .16); color: #fff;
+    font-size: 12px; font-weight: 600; transition: opacity .45s ease, transform .45s ease;
+}
+.ivp-hero-cap[hidden] { display: none; }
+.ivp-hero-cap.swap { opacity: 0; transform: translateY(6px); }
+.ivp-hero-cap span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ivp-hero-cap i { font-size: 11px; opacity: .85; }
+.ivp-hero-cap em {
+    font-style: normal; font-size: 10.5px; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px;
+    background: rgba(255, 255, 255, .16); white-space: nowrap;
+}
+.ivp-hero-cap em[hidden] { display: none; }
+
+/* ── Rows two and three ──────────────────────────────────────────────────── */
+.ivp-row-b { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .95fr); margin-bottom: 18px; }
+.ivp-row-c { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.1fr) minmax(0, 1.1fr); }
+
+/* ── Time in stock ───────────────────────────────────────────────────────── */
+.ivp-age { display: flex; flex-direction: column; gap: 9px; }
+.ivp-age-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 34px 38px; align-items: center; gap: 10px; }
+.ivp-age-row .nm { font-size: 12.5px; color: var(--wk-ink-2); white-space: nowrap; }
+.ivp-age-row .bar { height: 10px; border-radius: 5px; background: var(--wk-line-soft); overflow: hidden; }
+.ivp-age-row .bar i { display: block; height: 100%; border-radius: 5px; background: var(--tone); }
+.ivp-age-row .n { text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ivp-age-row .pc { text-align: right; font-size: 11.5px; color: var(--wk-ink-3); font-variant-numeric: tabular-nums; }
+.ivp-age-row.t-good     { --tone: var(--wk-good); }
+.ivp-age-row.t-info     { --tone: var(--wk-s1); }
+.ivp-age-row.t-warn     { --tone: var(--wk-warn); }
+.ivp-age-row.t-serious  { --tone: var(--wk-serious); }
+.ivp-age-row.t-critical { --tone: var(--wk-critical); }
+.ivp-age-foot {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; padding-top: 14px;
+}
+.ivp-age + .ivp-age-foot { margin-top: 16px; }
+.ivp-age-foot > div {
+    display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px;
+    background: var(--wk-surface-2); border: 1px solid var(--wk-line-soft);
+}
+.ivp-age-foot strong { font-size: 17px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.ivp-age-foot span { font-size: 11px; color: var(--wk-ink-2); }
+
+/* ── Latest into stock ───────────────────────────────────────────────────── */
+.ivp-thumb {
+    width: 52px; height: 38px; flex: 0 0 52px; border-radius: 9px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--wk-blue-soft); color: var(--wk-blue); font-size: 14px;
+    border: 1px solid var(--wk-line-soft);
+}
+.ivp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ── Parts running low ───────────────────────────────────────────────────── */
+.ivp-parts { display: flex; flex-direction: column; }
+.ivp-part {
+    display: flex; align-items: center; gap: 14px; padding: 9px 0;
+    border-bottom: 1px solid var(--wk-line-soft); color: inherit !important; text-decoration: none !important;
+}
+.ivp-part:last-child { border-bottom: 0; }
+.ivp-part-main { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.ivp-part-main strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ivp-part-main span { font-size: 11px; color: var(--wk-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ivp-part:hover .ivp-part-main strong { color: var(--wk-blue); }
+.ivp-part-level { flex: 0 0 132px; display: flex; flex-direction: column; gap: 5px; }
+.ivp-part-n { font-size: 11px; color: var(--wk-ink-3); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ivp-part-n b { font-size: 13px; color: var(--wk-ink); }
+.ivp-part-bar { display: block; height: 6px; border-radius: 3px; background: var(--wk-line-soft); overflow: hidden; }
+.ivp-part-bar i { display: block; height: 100%; border-radius: 3px; background: var(--wk-warn); }
+.ivp-part.out .ivp-part-n b { color: var(--wk-critical); }
+.ivp-part.out .ivp-part-bar { background: var(--wk-c-crit-bg); }
+
+/* ── Where the stock is ──────────────────────────────────────────────────── */
+.ivp-where-h { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--wk-ink-3); margin: 0 0 8px; }
+.ivp-status { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.ivp-status .wk-chip { font-size: 11.5px; padding: 4px 10px; }
+.ivp-status .wk-chip b { font-weight: 800; margin-left: 3px; }
+.ivp-locs { display: flex; flex-direction: column; gap: 8px; }
+.ivp-loc { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr) 34px; align-items: center; gap: 10px; }
+.ivp-loc .nm { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ivp-loc .bar { height: 8px; border-radius: 4px; background: var(--wk-line-soft); overflow: hidden; }
+.ivp-loc .bar i { display: block; height: 100%; border-radius: 4px; background: var(--wk-s1); }
+.ivp-loc .n { text-align: right; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ── Parts in and out ────────────────────────────────────────────────────── */
+.ivp-moves, .ivp-docs { display: flex; flex-direction: column; }
+.ivp-move, .ivp-doc {
+    display: flex; align-items: center; gap: 11px; padding: 9px 0;
+    border-bottom: 1px solid var(--wk-line-soft); color: inherit !important; text-decoration: none !important;
+}
+.ivp-move:last-child, .ivp-doc:last-child { border-bottom: 0; }
+.ivp-move-ico {
+    width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 11px;
+}
+.ivp-move-ico.t-good    { background: var(--wk-c-good-bg);    color: var(--wk-c-good-fg); }
+.ivp-move-ico.t-serious { background: var(--wk-c-serious-bg); color: var(--wk-c-serious-fg); }
+.ivp-move-ico.t-mute    { background: var(--wk-c-mute-bg);    color: var(--wk-c-mute-fg); }
+.ivp-move-main, .ivp-doc-main { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.ivp-move-main strong, .ivp-doc-main strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ivp-move-main span, .ivp-doc-main span { font-size: 11px; color: var(--wk-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ivp-move:hover .ivp-move-main strong, .ivp-doc:hover .ivp-doc-main strong { color: var(--wk-blue); }
+.ivp-move-q { flex: 0 0 auto; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ivp-move-q small { font-size: 10.5px; font-weight: 500; color: var(--wk-ink-3); }
+.ivp-move-q.t-good    { color: var(--wk-c-good-fg); }
+.ivp-move-q.t-serious { color: var(--wk-c-serious-fg); }
+.ivp-move-q.t-mute    { color: var(--wk-ink-2); }
+
+/* ── Narrower ────────────────────────────────────────────────────────────── */
+@media (max-width: 1340px) {
+    .ivp-row-b, .ivp-row-c { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .ivp-row-b > :nth-child(3), .ivp-row-c > :nth-child(3) { grid-column: 1 / -1; }
+}
+@media (max-width: 820px) {
+    .ivp-row-b, .ivp-row-c { grid-template-columns: minmax(0, 1fr); }
+    .ivp-row-b > :nth-child(3), .ivp-row-c > :nth-child(3) { grid-column: auto; }
+    .ivp-hero-cap { display: none; }
+}
+@media (max-width: 560px) {
+    .ivp-age-row { grid-template-columns: 92px minmax(0, 1fr) 30px; }
+    .ivp-age-row .pc { display: none; }
+    .ivp-part-level { flex-basis: 96px; }
+    .ivp-hero-pill { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ivp-hero-cap, .ivp-hero-ghost { transition: none !important; }
+}
+@media print {
+    .ivp-hero-actions { display: none !important; }
+}
