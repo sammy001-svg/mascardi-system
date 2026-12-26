@@ -35,8 +35,10 @@ if (finChromeActive()) {
     return;
 }
 
-// Customer Relations Managers get a lean, focused sidebar
-if (authRole() === 'customer_relations') {
+// The Sales & CRM portal: Customer Relations on every page, and an
+// administrator who has stepped into it from the admin portal.
+require_once __DIR__ . '/../modules/crm/_shell.php';
+if (crmChromeActive()) {
     include __DIR__ . '/sidebar_crm.php';
     return;
 }
@@ -428,6 +430,17 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         ?>
         <?php if ($__hasSales): ?>
         <div class="nav-section">Sales &amp; CRM</div>
+
+        <?php // The portal's front door, as the Workshop Dashboard is the workshop's:
+              // opening it steps into Sales & CRM, menu and all, until "Back to the
+              // main system". Offered on the admin portal only. ?>
+        <?php if (crmCanEnter()): ?>
+        <a href="<?= BASE_URL ?>/modules/crm/my_dashboard.php"
+           class="nav-item <?= isActive('/modules/crm/my_dashboard') ?>"
+           data-label="Sales &amp; CRM Dashboard">
+            <i class="fa fa-chart-pie"></i><span>Sales &amp; CRM Dashboard</span>
+        </a>
+        <?php endif; ?>
 
         <?php if (canAccess('clients')): ?>
         <a href="<?= BASE_URL ?>/modules/clients/index.php"

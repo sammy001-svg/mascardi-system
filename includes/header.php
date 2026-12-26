@@ -5,9 +5,15 @@ ob_start();
    dashboard. wkChromeActive() decides; everything below just asks. */
 require_once __DIR__ . '/../modules/workshop/_shell.php';
 require_once __DIR__ . '/../modules/finance/_shell.php';
+require_once __DIR__ . '/../modules/crm/_shell.php';
 $__wk          = wkChromeActive();
 $__fin         = !$__wk && finChromeActive();
-$__portalShell = $__wk || $__fin;
+/* Sales & CRM: Customer Relations always, an administrator once stepped in. */
+$__crm         = !$__wk && !$__fin && crmChromeActive();
+$__portalShell = $__wk || $__fin || $__crm;
+/* A page can ask for the Sales & CRM look outside the portal too: the CRM
+   dashboard does, for the sales roles who open it from their own menu. */
+$__crmCss      = $__crm || !empty($crmLookOutsidePortal);
 /* The administration tier wears the admin portal (assets/css/admin.css): the
    same pages in the house's maroon, gold and cream. Not inside the workshop or
    finance portals, which keep their own interface; and impersonating somebody
@@ -112,8 +118,11 @@ $__adm         = !$__portalShell && function_exists('authRole') && in_array(auth
       href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
 <link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(BASE_PATH . '/assets/css/style.css') ?: time() ?>" rel="stylesheet">
-<?php if ($__portalShell): ?>
+<?php if ($__portalShell || $__crmCss): ?>
 <link href="<?= BASE_URL ?>/assets/css/workshop.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/workshop.css') ?>" rel="stylesheet">
+<?php endif; ?>
+<?php if ($__crmCss): ?>
+<link href="<?= BASE_URL ?>/assets/css/crm.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/crm.css') ?>" rel="stylesheet">
 <?php endif; ?>
 <?php if ($__adm): ?>
 <link href="<?= BASE_URL ?>/assets/css/admin.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/admin.css') ?>" rel="stylesheet">
@@ -133,7 +142,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 });
 </script>
 </head>
-<body<?= $__portalShell ? ' class="wk wk-embed"' : ($__adm ? ' class="adm"' : '') ?>>
+<body<?= $__portalShell ? ' class="wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . '"' : ($__adm ? ' class="adm"' : '') ?>>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->
@@ -456,6 +465,15 @@ window.addEventListener('beforeinstallprompt', function(e) {
             <input type="search" name="q" placeholder="Search credit accounts, buyers, registrations…"
                    aria-label="Search credit accounts" value="<?= e((string)($_GET['q'] ?? '')) ?>">
         </form>
+        <?php elseif ($__crm): ?>
+        <?php /* The leads list reads ?q= against name, phone, email, the car
+                 asked about and the campaign; an agent's search stays inside
+                 their own leads, as the list itself does. */ ?>
+        <form class="wk-top-search" role="search" action="<?= BASE_URL ?>/modules/crm/leads.php" method="get">
+            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" name="q" placeholder="Search leads by name, phone or car…"
+                   aria-label="Search leads" value="<?= str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/crm/leads') ? e((string)($_GET['q'] ?? '')) : '' ?>">
+        </form>
         <?php endif; ?>
     </div>
 
@@ -586,6 +604,10 @@ window.addEventListener('beforeinstallprompt', function(e) {
                          else to go. */
                 if ($__wk && !wkIsHome()): ?>
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/workshop/leave.php">
+                    <i class="fa fa-arrow-left-long"></i>Back to the main system
+                </a></li>
+                <?php elseif ($__crm && !crmIsHome()): ?>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/crm/leave.php">
                     <i class="fa fa-arrow-left-long"></i>Back to the main system
                 </a></li>
                 <?php endif; ?>

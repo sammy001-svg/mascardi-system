@@ -39,6 +39,12 @@ if (finInWorkspace()) {
     header('Location: ' . BASE_URL . '/modules/finance/index.php');
     exit;
 }
+// And Sales & CRM, for an administrator who stepped into it.
+require_once __DIR__ . '/modules/crm/_shell.php';
+if (crmInWorkspace()) {
+    header('Location: ' . BASE_URL . '/modules/crm/my_dashboard.php');
+    exit;
+}
 
 // Administrators land on the main dashboard, the same as Super Admin. They
 // were being sent to the Workshop board instead — the other half of the
