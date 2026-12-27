@@ -1,0 +1,281 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   All Leads as a list: the page's default view (modules/crm/leads.php).
+
+   A register, one row per customer, in columns: the customer and how to reach
+   them, the car (a small photo when one is pinned), the stage and when the
+   lead came in, the value, the next follow-up and the last contact, the owner
+   and the source, and the actions. A thin bar at the left of each row carries
+   the stage's colour. With the newest or the oldest first, the rows sit under
+   headings by when they came in (Today, Yesterday, Last 7 days, Last 30 days,
+   then by month).
+
+   The columns fold as the room shrinks, by a container query on
+   .ld-listwrap: the car photos go first, then each row breaks onto two lines
+   and the column heads go (the select box stays), then onto four.
+
+   leads.css comes first and holds what the list shares with the cards: the
+   stage tones (--t-rgb, --t-ink), the avatars, the stage chip, the flags.
+   Built on the system's tokens (--surface, --border, --text...), so it reads
+   the same by day, by night and on the glass background.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* ── List or cards ───────────────────────────────────────────────────────── */
+.ld-meta-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ld-view {
+    display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px;
+    background: var(--surface-alt); border: 1px solid var(--border);
+}
+.ld-view a {
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px;
+    font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    color: var(--text-2) !important; text-decoration: none !important;
+    transition: background-color .2s, color .2s, box-shadow .2s;
+}
+.ld-view a i { font-size: 12px; }
+.ld-view a:hover { color: var(--text) !important; }
+.ld-view a.on { background: var(--surface); color: var(--brand) !important; box-shadow: var(--sh-sm); }
+[data-theme="dark"] .ld-view a.on { background: rgba(59, 130, 246, .18); color: #bfdbfe !important; box-shadow: none; }
+
+/* ── The register ────────────────────────────────────────────────────────── */
+.ld-listwrap { container-type: inline-size; }
+.ld-list {
+    /* The actions column: WhatsApp, call, follow-up and more, 32px each;
+       without the right to edit there is no follow-up button. */
+    --lr-acts: 143px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--ld-r);
+    box-shadow: var(--sh-sm);
+}
+.ld-list.no-cal { --lr-acts: 106px; }
+/* The first and last pieces carry the corners, so a hover tint stays inside
+   them. The list itself does not clip: a row's menu has to get out. */
+.ld-list > :first-child { border-top-left-radius: var(--ld-r); border-top-right-radius: var(--ld-r); }
+.ld-list > :last-child  { border-bottom-left-radius: var(--ld-r); border-bottom-right-radius: var(--ld-r); }
+
+.ld-row {
+    position: relative; display: grid;
+    grid-template-columns: 56px minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(124px, .85fr) minmax(0, .9fr) minmax(0, 1fr) minmax(0, .9fr) var(--lr-acts);
+    grid-template-areas: "pick cust veh stage val fu own acts";
+    align-items: center; gap: 8px 14px; padding: 11px 16px 11px 14px;
+    border-top: 1px solid var(--border);
+    transition: background-color .15s;
+    animation: ldRowIn .4s ease-out backwards;
+    animation-delay: calc(var(--i, 0) * 12ms);
+}
+@keyframes ldRowIn { from { opacity: 0; } to { opacity: 1; } }
+.ld-row > div { min-width: 0; }
+.ld-row > .c-pick  { grid-area: pick; display: flex; align-items: center; gap: 6px; }
+.ld-row > .c-cust  { grid-area: cust; display: flex; align-items: center; gap: 11px; }
+.ld-row > .c-veh   { grid-area: veh; display: flex; align-items: center; gap: 10px; }
+.ld-row > .c-stage { grid-area: stage; }
+.ld-row > .c-val   { grid-area: val; text-align: right; padding-right: 6px; }
+.ld-row > .c-fu    { grid-area: fu; }
+.ld-row > .c-own   { grid-area: own; }
+.ld-row > .c-acts  { grid-area: acts; display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+
+/* The stage's colour, down the left edge */
+.ld-row:not(.ld-th)::before {
+    content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0;
+    background: rgb(var(--t-rgb)); opacity: .9;
+}
+.ld-row[data-href] { cursor: pointer; }
+.ld-row[data-href]:hover { background: rgba(var(--brand-rgb), .04); }
+.ld-row.is-picked, .ld-row.is-picked:hover { background: rgba(var(--brand-rgb), .085); }
+[data-theme="dark"] .ld-row[data-href]:hover { background: rgba(96, 165, 250, .06); }
+[data-theme="dark"] .ld-row.is-picked, [data-theme="dark"] .ld-row.is-picked:hover { background: rgba(96, 165, 250, .13); }
+/* Above the rows after it while in use, so its menu is not drawn under them. */
+.ld-row:focus-within { z-index: 2; }
+.ld-row.is-gone { opacity: 0; transition: opacity .3s; }
+
+/* The column heads */
+.ld-row.ld-th {
+    padding-top: 9px; padding-bottom: 9px; border-top: 0; animation: none;
+    background: var(--surface-alt);
+    font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3);
+}
+.ld-th > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ld-th a { display: inline-flex; align-items: center; gap: 5px; color: inherit !important; text-decoration: none !important; }
+.ld-th a i { font-size: 10px; opacity: .45; transition: opacity .2s; }
+.ld-th a:hover, .ld-th a.on { color: var(--brand) !important; }
+.ld-th a:hover i, .ld-th a.on i { opacity: 1; }
+[data-theme="dark"] .ld-th a:hover, [data-theme="dark"] .ld-th a.on { color: #93c5fd !important; }
+.ld-th .sm { display: none; margin: 0; cursor: pointer; }
+
+/* The headings by date entered */
+.ld-grp {
+    display: flex; align-items: center; gap: 9px; margin: 0; padding: 8px 16px 8px 18px;
+    border-top: 1px solid var(--border);
+    background: linear-gradient(90deg, rgba(var(--brand-rgb), .07), rgba(var(--brand-rgb), 0) 60%);
+    font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2);
+}
+.ld-grp .d { font-size: 11.5px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--text-3); }
+.ld-grp .n {
+    margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10.5px; letter-spacing: 0; background: var(--brand-soft); color: var(--brand);
+}
+[data-theme="dark"] .ld-grp .n { color: #bfdbfe; }
+
+/* Tick box and star */
+.ld-row .form-check-input { flex: 0 0 17px; width: 17px; height: 17px; margin: 0; cursor: pointer; }
+.ld-row .ld-star {
+    position: static; width: 28px; height: 28px; border-radius: 8px; border: 0; padding: 0;
+    background: none; color: var(--text-3); font-size: 13.5px; opacity: .65; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.ld-row .ld-star:hover { transform: none; opacity: 1; background: var(--gold-soft); color: var(--gold); }
+.ld-row .ld-star.on { opacity: 1; background: none; color: #f59e0b; box-shadow: none; }
+.ld-row .ld-star.on:hover { background: var(--gold-soft); }
+
+/* Lines of text in a cell */
+.ld-r-main { flex: 1; min-width: 0; line-height: 1.3; }
+.ld-r-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ld-r-name a {
+    min-width: 0; font-size: 14px; font-weight: 700; letter-spacing: -.005em;
+    color: var(--text) !important; text-decoration: none !important;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ld-r-name a:hover { color: var(--brand) !important; }
+[data-theme="dark"] .ld-r-name a:hover { color: #93c5fd !important; }
+.ld-r-name .client { flex: 0 0 auto; font-size: 12px; color: #12a37f; }
+[data-theme="dark"] .ld-r-name .client { color: #2fc79c; }
+.ld-r-name .ld-flag { flex: 0 0 auto; height: 19px; padding: 0 6px; gap: 4px; border-radius: 6px; font-size: 10px; }
+.ld-r-t {
+    font-size: 13px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ld-r-t.muted { font-weight: 500; color: var(--text-3); }
+.ld-r-s {
+    display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 3px;
+    font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden;
+}
+.ld-r-s > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ld-r-s > i { flex: 0 0 auto; font-size: 10.5px; }
+.ld-r-s.warn { color: var(--gold-ink); }
+.ld-row .num, .ld-r-val { font-variant-numeric: tabular-nums; }
+
+/* The customer */
+.ld-row > .c-cust .ld-av {
+    width: 38px; height: 38px; flex: 0 0 38px; border: 0; font-size: 13px;
+    box-shadow: 0 3px 8px rgba(15, 23, 42, .14);
+}
+
+/* The car */
+.ld-r-thumb {
+    flex: 0 0 62px; width: 62px; height: 42px; border-radius: 9px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-3); font-size: 15px;
+}
+.ld-r-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ld-r-plate {
+    display: inline-block; padding: 0 6px; border-radius: 5px; line-height: 17px;
+    border: 1px solid var(--border); background: var(--surface-alt); color: var(--text-2);
+    font-size: 10px; font-weight: 800; letter-spacing: .08em;
+}
+
+/* The stage */
+.ld-row > .c-stage .ld-chip { height: 24px; max-width: 100%; padding: 0 9px; font-size: 11px; overflow: hidden; }
+
+/* The value */
+.ld-r-val {
+    font-size: 13.5px; font-weight: 800; letter-spacing: -.01em; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ld-r-val .cur { margin-right: 4px; font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--text-3); }
+.ld-r-val.muted { font-weight: 600; color: var(--text-3); }
+.ld-row > .c-val .ld-r-s { justify-content: flex-end; }
+.ld-row > .c-val .fa-handshake { color: #12a37f; }
+[data-theme="dark"] .ld-row > .c-val .fa-handshake { color: #2fc79c; }
+
+/* The follow-up */
+.ld-r-fu {
+    display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 24px; padding: 0 9px; border-radius: 7px;
+    font-size: 11.5px; font-weight: 700; white-space: nowrap;
+    background: var(--brand-soft); color: var(--brand);
+}
+.ld-r-fu > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ld-r-fu > i { flex: 0 0 auto; font-size: 10.5px; }
+.ld-r-fu.over   { background: rgba(224, 72, 62, .11); color: #b8281f; }
+.ld-r-fu.today  { background: var(--gold-soft); color: var(--gold-ink); }
+.ld-r-fu.none   { background: transparent; border: 1px dashed var(--border); color: var(--text-3); font-weight: 600; }
+.ld-r-fu.closed { background: var(--surface-alt); color: var(--text-3); font-weight: 600; }
+[data-theme="dark"] .ld-r-fu.next { color: #93c5fd; }
+[data-theme="dark"] .ld-r-fu.over { background: rgba(242, 103, 93, .16); color: #ffaaa3; }
+
+/* The owner */
+.ld-r-own { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.ld-r-own > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ld-r-own .ld-av { width: 22px; height: 22px; flex: 0 0 22px; border: 0; box-shadow: none; font-size: 9px; letter-spacing: 0; }
+.ld-r-own.none { font-weight: 500; color: var(--text-3); }
+.ld-r-own.none .ld-av { background: var(--surface-alt); color: var(--text-3); }
+
+/* The actions */
+.ld-ra {
+    width: 32px; height: 32px; flex: 0 0 32px; padding: 0; border-radius: 9px;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2) !important;
+    font-size: 13px; text-decoration: none !important;
+    transition: border-color .2s, background-color .2s, color .2s, box-shadow .2s;
+}
+.ld-ra:hover { border-color: rgba(var(--brand-rgb), .45); color: var(--brand) !important; box-shadow: var(--sh-sm); }
+[data-theme="dark"] .ld-ra:hover { color: #bfdbfe !important; }
+.ld-ra.wa i { font-size: 15px; color: #1faa59; }
+.ld-ra.wa:hover { border-color: rgba(31, 170, 89, .5); background: rgba(31, 170, 89, .08); }
+.ld-ra.call i { color: var(--brand); }
+.ld-ra.cal i { color: var(--gold); }
+[data-theme="dark"] .ld-ra.wa i { color: #4ade80; }
+[data-theme="dark"] .ld-ra.call i { color: #93c5fd; }
+.ld-ra.off { opacity: .4; pointer-events: none; box-shadow: none; }
+.ld-row .dropdown-menu { min-width: 190px; font-size: 13px; border-radius: 12px; }
+.ld-row .dropdown-item { display: flex; align-items: center; gap: 9px; }
+.ld-row .dropdown-item i { width: 15px; text-align: center; color: var(--text-3); }
+.ld-row .dropdown-item.text-danger i { color: inherit; }
+.ld-row form { margin: 0; }
+
+/* ── Less room ───────────────────────────────────────────────────────────── */
+/* The car photos go. */
+@container (max-width: 1239.98px) {
+    .ld-r-thumb { display: none; }
+}
+
+/* Two lines a row: customer, stage, value and actions; then the car, the
+   follow-up and the owner. The column heads give way to the select box. */
+@container (max-width: 999.98px) {
+    .ld-row {
+        grid-template-columns: 30px minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, .9fr) var(--lr-acts);
+        grid-template-areas:
+            "pick cust stage val acts"
+            "pick veh  fu    own own";
+        gap: 10px 14px; padding: 12px 14px 12px 12px;
+    }
+    .ld-row > .c-pick { flex-direction: column; align-self: start; gap: 4px; padding-top: 4px; }
+    .ld-r-thumb { display: flex; flex-basis: 52px; width: 52px; height: 36px; }
+    .ld-row.ld-th { grid-template-columns: 30px minmax(0, 1fr); grid-template-areas: "pick cust"; }
+    .ld-row.ld-th > div:not(.c-pick):not(.c-cust) { display: none; }
+    .ld-row.ld-th > .c-pick { align-self: center; padding-top: 0; }
+    .ld-th .lg { display: none; }
+    .ld-th .sm { display: inline; }
+}
+
+/* Four lines a row, for a phone. */
+@container (max-width: 699.98px) {
+    .ld-row {
+        grid-template-columns: 28px minmax(0, 1fr) var(--lr-acts);
+        grid-template-areas:
+            "pick cust  acts"
+            "pick veh   veh"
+            "pick stage val"
+            "pick fu    own";
+        gap: 9px 12px;
+    }
+    .ld-row > .c-cust .ld-av { width: 34px; height: 34px; flex-basis: 34px; font-size: 12px; }
+    .ld-row > .c-val { padding-right: 0; }
+    .ld-row > .c-own { text-align: right; }
+    .ld-row > .c-own .ld-r-own, .ld-row > .c-own .ld-r-s { justify-content: flex-end; }
+    .ld-row.ld-th { grid-template-columns: 28px minmax(0, 1fr); }
+    .ld-grp { padding-left: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ld-row { animation: none; transition: none; }
+    .ld-view a, .ld-ra { transition: none; }
+}

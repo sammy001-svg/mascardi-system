@@ -1,12 +1,18 @@
 <?php
 /**
- * All Leads: every lead a person may see, one card each, four abreast.
+ * All Leads: every lead a person may see, as a list (the default) or as cards.
  *
- * A card is a customer: the car they are about (its photo, when a car is
- * pinned to the lead), who they are and how to reach them, what the deal is
- * worth and where it stands, and when they are next due a call. From the card:
- * WhatsApp, a call, the next follow-up date, a star to keep them in sight
- * (api/star_lead.php), and, for the General Manager and a Super Admin, delete.
+ * The list is a register, one row per customer, in columns: who they are and
+ * how to reach them, the car (its photo when a car is pinned), the stage and
+ * when the lead came in, what the deal is worth, the next follow-up and the
+ * last contact, and who owns it. With the newest or the oldest first the rows
+ * sit under headings by when they came in. A click on a row opens the lead.
+ * The cards show the same, one customer each, four abreast. Which of the two
+ * is remembered for the session (?view=list|cards).
+ *
+ * From a row or a card: WhatsApp, a call, the next follow-up date, a star to
+ * keep them in sight (api/star_lead.php), and, for the General Manager and a
+ * Super Admin, delete.
  *
  * Repeats stay out of the grid. One customer is one lead (_dupes.php now stops
  * a second one being made in any way), but the books from before that rule can
@@ -17,7 +23,7 @@
  * visit to this page.
  *
  * The filters are remembered between visits (_leads_query.php), the export link
- * carries them, and the grid shows 24 cards a page.
+ * carries them. The list shows 30 rows a page, the grid 24 cards.
  */
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/images.php';
@@ -246,6 +252,15 @@ $sortBy         = $leadF['sort'];
 // link rather than the remembered set, and the export ignores it.
 $starOnly       = !empty($_GET['starred']);
 
+// The list or the cards. The list is the default; a choice is kept for the
+// session, like the filters, so it survives opening a lead and coming back.
+if (isset($_GET['view']) && in_array($_GET['view'], ['list', 'cards'], true)) {
+    $_SESSION['crm_leads_view'] = $_GET['view'];
+}
+$viewMode = ($_SESSION['crm_leads_view'] ?? 'list') === 'cards' ? 'cards' : 'list';
+$asList   = $viewMode === 'list';
+$viewWord = $asList ? 'list' : 'cards';
+
 // ── Repeats ───────────────────────────────────────────────────────────────────
 // Groups of leads sharing a phone number or an email, within what this person
 // may see (an agent's repeats are among their own leads). The earliest lead of
@@ -320,8 +335,8 @@ try {
     $starN = (int)$st->fetchColumn();
 } catch (\Throwable $_) {}
 
-// ── This page of cards ────────────────────────────────────────────────────────
-$perPage = 24;
+// ── This page of rows or cards ────────────────────────────────────────────────
+$perPage = $asList ? 30 : 24;
 $total   = $filterStage !== '' ? (int)($stageN[$filterStage] ?? 0) : $allN;
 $pages   = max(1, (int)ceil($total / $perPage));
 $page    = min($pages, max(1, (int)($_GET['p'] ?? 1)));
@@ -392,6 +407,21 @@ try {
     $st->execute($listQ['params']);
     $staleN = (int)$st->fetchColumn();
 } catch (\Throwable $_) {}
+
+// For the list: days since somebody last logged a call, a message or a note
+// on each lead. Only what a person logged (created_by set): the automatic
+// messages write notes of their own, and those are not a contact.
+$touch = [];
+if ($asList && $pageIds) {
+    try {
+        foreach ($db->query("SELECT lead_id, DATEDIFF(CURDATE(), DATE(MAX(created_at))) AS d
+                               FROM crm_activities
+                              WHERE lead_id IN ($inPage) AND created_by IS NOT NULL
+                           GROUP BY lead_id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $touch[(int)$r['lead_id']] = (int)$r['d'];
+        }
+    } catch (\Throwable $_) {}
+}
 
 // Who leads can be reassigned to (the bar for picked cards): CRM agents see
 // none; supervisors see only their location's users; managers see all.
@@ -511,12 +541,35 @@ $short = static function (float $v): string {
     return 'KES ' . number_format($v);
 };
 
+/**
+ * The heading a row sits under in the list, by when the lead came in:
+ * [key, label, date or ''].
+ */
+$grpOf = static function (array $l): array {
+    $d  = (int)($l['age_days'] ?? 0);
+    $ts = strtotime((string)$l['created_at']) ?: 0;
+    if ($d <= 0)  return ['d0', 'Today', date('D j M', $ts)];
+    if ($d === 1) return ['d1', 'Yesterday', date('D j M', $ts)];
+    if ($d < 7)   return ['w1', 'Last 7 days', ''];
+    if ($d < 30)  return ['m1', 'Last 30 days', ''];
+    return ['ym' . date('Ym', $ts), date('F Y', $ts), ''];
+};
+// Headings only when the rows run by date entered.
+$grouped = $asList && in_array($sortBy, ['newest', 'oldest'], true);
+$grpN    = [];
+if ($grouped) {
+    foreach ($leads as $l) {
+        $k = $grpOf($l)[0];
+        $grpN[$k] = ($grpN[$k] ?? 0) + 1;
+    }
+}
+
 $listTitle = $isCrmAgent ? 'My Leads' : ($isSupervisor ? 'Location Leads' : 'All Leads');
 $fromN     = $total ? $offset + 1 : 0;
 $toN       = min($total, $offset + count($leads));
 $hasDates  = $filterFrom !== '' || $filterTo !== '';
 
-$pageStyles = ['leads.css'];
+$pageStyles = ['leads.css', 'leads_list.css'];
 include __DIR__ . '/../../includes/header.php';
 ?>
 
@@ -528,7 +581,7 @@ include __DIR__ . '/../../includes/header.php';
         <span class="ld-title-ico"><i class="fa fa-address-card" aria-hidden="true"></i></span>
         <div>
             <h1><?= e($listTitle) ?> <span class="n"><?= number_format($allN) ?></span></h1>
-            <p><?= $isCrmAgent ? 'Every customer assigned to you, one card each.' : 'Every customer on the books, one card each.' ?></p>
+            <p><?= $isCrmAgent ? 'Every customer assigned to you' : 'Every customer on the books' ?><?= $asList ? ', in one register.' : ', one card each.' ?></p>
         </div>
     </div>
     <div class="ld-actions">
@@ -538,7 +591,7 @@ include __DIR__ . '/../../includes/header.php';
         <a href="index.php" class="ld-btn"><i class="fa fa-table-columns"></i>Pipeline</a>
         <?php if ($repeatN): ?>
         <button type="button" class="ld-btn repeat" data-bs-toggle="modal" data-bs-target="#ldRepeatModal"
-                title="Leads that share a phone number or an email with an earlier lead. They are kept out of the cards.">
+                title="Leads that share a phone number or an email with an earlier lead. They are kept out of the <?= $viewWord ?>.">
             <i class="fa fa-clone"></i>Repeated <span class="c"><?= $repeatN ?></span>
         </button>
         <?php endif; ?>
@@ -682,22 +735,33 @@ include __DIR__ . '/../../includes/header.php';
         <?php if ($starOnly): ?><span class="pill"><i class="fa fa-star"></i>Starred only</span><?php endif; ?>
         <?php if ($repeatN): ?>
         <a href="#" class="pill text-decoration-none" data-bs-toggle="modal" data-bs-target="#ldRepeatModal">
-            <i class="fa fa-clone"></i><?= $repeatN ?> repeat<?= $repeatN === 1 ? '' : 's' ?> kept out of the cards
+            <i class="fa fa-clone"></i><?= $repeatN ?> repeat<?= $repeatN === 1 ? '' : 's' ?> kept out of the <?= $viewWord ?>
         </a>
         <?php endif; ?>
     </div>
-    <?php if ($leads): ?>
-    <label class="ld-sel"><input type="checkbox" id="ldSelectAll"> Select this page</label>
-    <?php endif; ?>
+    <div class="ld-meta-r">
+        <?php /* The list has its box in the column heads. */ ?>
+        <?php if ($leads && !$asList): ?>
+        <label class="ld-sel"><input type="checkbox" id="ldSelectAll"> Select this page</label>
+        <?php endif; ?>
+        <?php /* $linkTo keeps the filters and the stage; the page goes back to
+                 the first, since a page of rows and a page of cards differ. */ ?>
+        <div class="ld-view" role="group" aria-label="Show the leads as">
+            <a href="<?= e($linkTo() . '&view=list') ?>" class="<?= $asList ? 'on' : '' ?>"
+               <?= $asList ? 'aria-current="true"' : '' ?> title="One row per lead"><i class="fa fa-list-ul"></i>List</a>
+            <a href="<?= e($linkTo() . '&view=cards') ?>" class="<?= $asList ? '' : 'on' ?>"
+               <?= $asList ? '' : 'aria-current="true"' ?> title="One card per lead"><i class="fa fa-table-cells-large"></i>Cards</a>
+        </div>
+    </div>
 </div>
 
-<!-- ── The cards ────────────────────────────────────────────────────────── -->
+<!-- ── The rows or the cards ────────────────────────────────────────────── -->
 <?php if (!$leads): ?>
 <div class="ld-empty">
     <span class="ld-empty-ico"><i class="fa <?= $starOnly ? 'fa-star' : 'fa-address-card' ?>"></i></span>
     <?php if ($starOnly): ?>
         <h3>No starred leads here</h3>
-        <p>Star a lead on its card to keep it in sight. Starred leads are yours alone.</p>
+        <p>Star a lead to keep it in sight. Starred leads are yours alone.</p>
     <?php elseif (leadsFilterActive($leadF, $leadScope)): ?>
         <h3>No lead matches these filters</h3>
         <p>Try another stage, a wider date range, or clear the filters to see every lead.</p>
@@ -716,10 +780,38 @@ include __DIR__ . '/../../includes/header.php';
         <?php endif; ?>
     </div>
 </div>
+<?php elseif ($asList):
+    // A column head that sorts: on when that order is in force; the date one
+    // turns newest-first into oldest-first and back.
+    $byDate   = in_array($sortBy, ['newest', 'oldest'], true);
+    $dateSort = $sortBy === 'newest' ? 'oldest' : 'newest';
+?>
+<div class="ld-listwrap">
+<div class="ld-list<?= $canEdit ? '' : ' no-cal' ?>">
+    <div class="ld-row ld-th">
+        <div class="c-pick"><input type="checkbox" class="form-check-input" id="ldSelectAll" aria-label="Select every lead on this page" title="Select this page"></div>
+        <div class="c-cust"><span class="lg">Customer</span><label class="sm" for="ldSelectAll">Select this page</label></div>
+        <div class="c-veh">Vehicle</div>
+        <div class="c-stage">
+            <a href="<?= e($linkTo(['sort' => $dateSort])) ?>" class="<?= $byDate ? 'on' : '' ?>"
+               title="<?= $sortBy === 'newest' ? 'Newest first: click for oldest first' : 'Sort by date entered, newest first' ?>">
+                Stage · Added<i class="fa <?= $sortBy === 'oldest' ? 'fa-arrow-up-short-wide' : 'fa-arrow-down-wide-short' ?>"></i>
+            </a>
+        </div>
+        <div class="c-val">Value</div>
+        <div class="c-fu">
+            <a href="<?= e($linkTo(['sort' => 'overdue'])) ?>" class="<?= $sortBy === 'overdue' ? 'on' : '' ?>" title="Overdue follow-ups first">
+                Follow-up<i class="fa fa-arrow-down-wide-short"></i>
+            </a>
+        </div>
+        <div class="c-own"><?= $isCrmAgent ? 'Source' : 'Owner · Source' ?></div>
+        <div class="c-acts"></div>
+    </div>
 <?php else: ?>
 <div class="ld-gridwrap">
 <div class="ld-grid">
-<?php foreach ($leads as $i => $l):
+<?php endif; ?>
+<?php if ($leads): $grpPrev = null; foreach ($leads as $i => $l):
     $id     = (int)$l['id'];
     $name   = (string)$l['name'];
     $stage  = (string)$l['stage'];
@@ -774,7 +866,172 @@ include __DIR__ . '/../../includes/header.php';
     $score   = (int)($l['lead_score'] ?? 0);
     $srcLbl  = $sources[$l['source']] ?? ucwords(str_replace('_', ' ', (string)$l['source']));
     $added   = $ago($l['age_days']);
-?>
+
+    // The "More" menu, the same on a row and on a card.
+    ob_start(); ?>
+                    <li><a class="dropdown-item" href="view_lead.php?id=<?= $id ?>"><i class="fa fa-arrow-up-right-from-square"></i>Open the lead</a></li>
+                    <?php if (!empty($l['email'])): ?>
+                    <li><a class="dropdown-item" href="mailto:<?= e($l['email']) ?>"><i class="fa fa-envelope"></i>Email <?= e(strtok($name, ' ')) ?></a></li>
+                    <?php endif; ?>
+                    <?php if ($carId): ?>
+                    <li><a class="dropdown-item" href="<?= $b ?>/modules/cars/view.php?id=<?= $carId ?>"><i class="fa fa-car-side"></i>Open the car</a></li>
+                    <?php endif; ?>
+                    <?php if ($canDeleteLeads): ?>
+                    <li><hr class="dropdown-divider"></li>
+                    <li>
+                        <form method="POST" class="delete-lead-form" data-name="<?= e($name) ?>">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="action"  value="delete_lead">
+                            <input type="hidden" name="lead_id" value="<?= $id ?>">
+                            <input type="hidden" name="back_p"  value="<?= $page ?>">
+                            <?php if ($starOnly): ?><input type="hidden" name="back_starred" value="1"><?php endif; ?>
+                            <button type="submit" class="dropdown-item text-danger"><i class="fa fa-trash"></i>Delete the lead</button>
+                        </form>
+                    </li>
+                    <?php endif; ?>
+<?php
+    $menuItems = ob_get_clean();
+
+    if ($asList):
+        // The car, in words: the pinned one, else what they asked about.
+        $vehTitle = $car !== '' ? $car : $asked;
+        // The next follow-up, short enough for its column.
+        if (!$isOpen($stage))   $fuShort = $stage === 'delivered' ? 'Delivered' : 'Closed';
+        elseif ($fuIn === null) $fuShort = 'Not scheduled';
+        elseif ($fuIn < 0)      $fuShort = (-$fuIn) . ' day' . ($fuIn === -1 ? '' : 's') . ' overdue';
+        elseif ($fuIn === 0)    $fuShort = 'Due today';
+        elseif ($fuIn === 1)    $fuShort = 'Tomorrow';
+        else                    $fuShort = fmtDate($l['follow_up_date'], 'D j M');
+        $fuWhen = $fuIn !== null ? fmtDate($l['follow_up_date'], 'D j M Y') : '';
+        // The last time somebody logged a contact.
+        $touchD = $touch[$id] ?? null;
+        if ($touchD === null)  $touchTxt = 'No contact logged';
+        elseif ($touchD <= 0)  $touchTxt = 'Contacted today';
+        elseif ($touchD === 1) $touchTxt = 'Contacted yesterday';
+        else                   $touchTxt = 'Last contact ' . $ago($touchD);
+        $camp   = trim((string)($l['campaign'] ?? ''));
+        $owner  = trim((string)($l['assigned_name'] ?? ''));
+
+        if ($grouped):
+            [$gk, $gLabel, $gDate] = $grpOf($l);
+            if ($gk !== $grpPrev):
+                $grpPrev = $gk;
+                $gn = (int)($grpN[$gk] ?? 0); ?>
+    <h2 class="ld-grp">
+        <span class="t"><?= e($gLabel) ?></span>
+        <?php if ($gDate !== ''): ?><span class="d"><?= e($gDate) ?></span><?php endif; ?>
+        <span class="n" title="<?= $gn ?> lead<?= $gn === 1 ? '' : 's' ?> under this heading on this page"><?= $gn ?></span>
+    </h2>
+            <?php endif;
+        endif; ?>
+    <article class="ld-row s-<?= e($stTone) ?>" style="--i:<?= $i ?>" data-id="<?= $id ?>" data-href="view_lead.php?id=<?= $id ?>">
+        <div class="c-pick">
+            <input type="checkbox" class="form-check-input ld-check" value="<?= $id ?>" aria-label="Select <?= e($name) ?>">
+            <button type="button" class="ld-star<?= $isStar ? ' on' : '' ?>" data-id="<?= $id ?>"
+                    aria-pressed="<?= $isStar ? 'true' : 'false' ?>" aria-label="Star <?= e($name) ?>"
+                    title="<?= $isStar ? 'Starred: click to unstar' : 'Star this lead' ?>">
+                <i class="fa-<?= $isStar ? 'solid' : 'regular' ?> fa-star"></i>
+            </button>
+        </div>
+
+        <div class="c-cust">
+            <span class="ld-av av<?= $tint ?>" aria-hidden="true"><?= e($initials($name)) ?></span>
+            <div class="ld-r-main">
+                <div class="ld-r-name">
+                    <a href="view_lead.php?id=<?= $id ?>" title="<?= e($name) ?>"><?= e($name) ?></a>
+                    <?php if (!empty($l['client_id'])): ?><i class="fa fa-circle-check client" title="Already a client"></i><?php endif; ?>
+                    <?php if ($isStale): ?><span class="ld-flag f-cold" title="A week old with nothing logged in the last 7 days"><i class="fa fa-hourglass-half"></i>Going cold</span><?php endif; ?>
+                    <?php if ($score > 0): ?><span class="ld-flag f-score" title="Lead score <?= $score ?>"><i class="fa fa-bolt"></i><?= $score ?></span><?php endif; ?>
+                </div>
+                <div class="ld-r-s">
+                    <?php if ($phone !== ''): ?><i class="fa fa-phone"></i><span class="num"><?= e($phone) ?></span>
+                    <?php elseif (!empty($l['email'])): ?><i class="fa fa-envelope"></i><span><?= e($l['email']) ?></span>
+                    <?php else: ?><span>No phone or email</span><?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <div class="c-veh">
+            <span class="ld-r-thumb">
+                <?php if ($photo !== ''): ?>
+                <img src="<?= $b ?>/uploads/cars/<?= e($photo) ?>" alt="" loading="lazy" decoding="async"<?php if ($set): ?> srcset="<?= e($set) ?>" sizes="72px"<?php endif; ?>>
+                <?php else: ?>
+                <i class="fa fa-car-side" aria-hidden="true"></i>
+                <?php endif; ?>
+            </span>
+            <div class="ld-r-main">
+                <?php if ($vehTitle !== ''): ?>
+                <div class="ld-r-t" title="<?= e($vehTitle) ?>"><?= e($vehTitle) ?></div>
+                <div class="ld-r-s">
+                    <?php if ($plate !== ''): ?><span class="ld-r-plate"><?= e($plate) ?></span>
+                    <?php elseif ($carId): ?><span>Pinned to the lead</span>
+                    <?php else: ?><span>Asked about, not pinned</span><?php endif; ?>
+                </div>
+                <?php else: ?>
+                <div class="ld-r-t muted">No car chosen yet</div>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div class="c-stage">
+            <span class="ld-chip s-<?= e($stTone) ?>"><i class="fa <?= e($stIcon) ?>"></i><?= e($stLabel) ?></span>
+            <div class="ld-r-s" title="Added <?= e(fmtDate($l['created_at'], 'j M Y')) ?>"><i class="fa-regular fa-clock"></i><span>Added <?= e($added) ?></span></div>
+        </div>
+
+        <div class="c-val">
+            <?php if ($value > 0): ?>
+            <div class="ld-r-val" title="<?= e('KES ' . number_format($value)) ?>"><span class="cur">KES</span><?= e(number_format($value)) ?></div>
+            <div class="ld-r-s"><?php if ($agreed > 0): ?><i class="fa fa-handshake"></i><span>Agreed price</span><?php else: ?><span>Budget</span><?php endif; ?></div>
+            <?php else: ?>
+            <div class="ld-r-val muted">—</div>
+            <div class="ld-r-s"><span>No budget yet</span></div>
+            <?php endif; ?>
+        </div>
+
+        <div class="c-fu">
+            <span class="ld-r-fu <?= $fuCls ?>"<?= $fuWhen !== '' ? ' title="' . e($fuWhen) . '"' : '' ?>><i class="fa <?= $fuIco ?>"></i><span><?= e($fuShort) ?></span></span>
+            <div class="ld-r-s<?= $touchD === null && $isOpen($stage) ? ' warn' : '' ?>"><span><?= e($touchTxt) ?></span></div>
+        </div>
+
+        <div class="c-own">
+            <?php if (!$isCrmAgent): ?>
+                <?php if ($owner !== ''): ?>
+                <div class="ld-r-own"><span class="ld-av av<?= (int)($l['assigned_to'] ?? 0) % 6 ?>" aria-hidden="true"><?= e($initials($owner)) ?></span><span title="<?= e($owner) ?>"><?= e($owner) ?></span></div>
+                <?php else: ?>
+                <div class="ld-r-own none"><span class="ld-av" aria-hidden="true"><i class="fa fa-user"></i></span><span>Unassigned</span></div>
+                <?php endif; ?>
+                <div class="ld-r-s" title="<?= e($srcLbl . ($camp !== '' ? ' · ' . $camp : '')) ?>"><span><?= e($srcLbl) ?><?= $camp !== '' ? ' · ' . e($camp) : '' ?></span></div>
+            <?php else: ?>
+                <div class="ld-r-t" title="<?= e($srcLbl) ?>"><?= e($srcLbl) ?></div>
+                <div class="ld-r-s"><?php if ($camp !== ''): ?><i class="fa fa-bullhorn"></i><span title="<?= e($camp) ?>"><?= e($camp) ?></span><?php else: ?><span>No campaign</span><?php endif; ?></div>
+            <?php endif; ?>
+        </div>
+
+        <div class="c-acts">
+            <?php if ($waHref !== ''): ?>
+            <a class="ld-ra wa" href="<?= e($waHref) ?>" target="_blank" rel="noopener" title="WhatsApp <?= e($phone) ?>" aria-label="WhatsApp <?= e($name) ?>"><i class="fab fa-whatsapp"></i></a>
+            <a class="ld-ra call" href="<?= e($telHref) ?>" title="Call <?= e($phone) ?>" aria-label="Call <?= e($name) ?>"><i class="fa fa-phone"></i></a>
+            <?php else: ?>
+            <span class="ld-ra wa off" aria-disabled="true" title="No phone number on this lead"><i class="fab fa-whatsapp"></i></span>
+            <span class="ld-ra call off" aria-disabled="true" title="No phone number on this lead"><i class="fa fa-phone"></i></span>
+            <?php endif; ?>
+            <?php if ($canEdit): ?>
+            <button type="button" class="ld-ra cal" data-follow data-id="<?= $id ?>" data-name="<?= e($name) ?>"
+                    data-date="<?= e((string)($l['follow_up_date'] ?? '')) ?>" title="Set the next follow-up" aria-label="Set the next follow-up for <?= e($name) ?>">
+                <i class="fa-regular fa-calendar"></i>
+            </button>
+            <?php endif; ?>
+            <div class="dropdown">
+                <button type="button" class="ld-ra" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More for <?= e($name) ?>">
+                    <i class="fa fa-ellipsis-vertical"></i>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+<?= $menuItems ?>
+                </ul>
+            </div>
+        </div>
+    </article>
+<?php else: ?>
     <article class="ld-card" style="--i:<?= $i ?>" data-id="<?= $id ?>">
         <a class="ld-media<?= $photo === '' ? ' mg' . $tint : '' ?>" href="view_lead.php?id=<?= $id ?>" aria-label="Open <?= e($name) ?>" tabindex="-1">
             <?php if ($photo !== ''): ?>
@@ -863,30 +1120,12 @@ include __DIR__ . '/../../includes/header.php';
                     <i class="fa fa-ellipsis"></i>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                    <li><a class="dropdown-item" href="view_lead.php?id=<?= $id ?>"><i class="fa fa-arrow-up-right-from-square"></i>Open the lead</a></li>
-                    <?php if (!empty($l['email'])): ?>
-                    <li><a class="dropdown-item" href="mailto:<?= e($l['email']) ?>"><i class="fa fa-envelope"></i>Email <?= e(strtok($name, ' ')) ?></a></li>
-                    <?php endif; ?>
-                    <?php if ($carId): ?>
-                    <li><a class="dropdown-item" href="<?= $b ?>/modules/cars/view.php?id=<?= $carId ?>"><i class="fa fa-car-side"></i>Open the car</a></li>
-                    <?php endif; ?>
-                    <?php if ($canDeleteLeads): ?>
-                    <li><hr class="dropdown-divider"></li>
-                    <li>
-                        <form method="POST" class="delete-lead-form" data-name="<?= e($name) ?>">
-                            <?= csrfField() ?>
-                            <input type="hidden" name="action"  value="delete_lead">
-                            <input type="hidden" name="lead_id" value="<?= $id ?>">
-                            <input type="hidden" name="back_p"  value="<?= $page ?>">
-                            <?php if ($starOnly): ?><input type="hidden" name="back_starred" value="1"><?php endif; ?>
-                            <button type="submit" class="dropdown-item text-danger"><i class="fa fa-trash"></i>Delete the lead</button>
-                        </form>
-                    </li>
-                    <?php endif; ?>
+<?= $menuItems ?>
                 </ul>
             </div>
         </div>
     </article>
+<?php endif; ?>
 <?php endforeach; ?>
 </div>
 </div>
@@ -1018,7 +1257,7 @@ ob_start();
                     <i class="fa fa-circle-info"></i>
                     <div>
                         Each group below is one customer entered more than once, matched by phone number or email.
-                        The earliest lead stays on the cards; the others are kept out of them.
+                        The earliest lead stays in the <?= $viewWord ?>; the others are kept out of it.
                         <?php if ($canDeleteLeads): ?>
                         Open each one to see which to keep, then delete the extra. A lead holding a deposit, a credit
                         agreement, signed papers or a delivery will not delete: that one is the real deal.
@@ -1053,7 +1292,7 @@ ob_start();
                             </small>
                         </div>
                         <span class="ld-chip s-<?= e($rt) ?>"><i class="fa <?= e($ri) ?>"></i><?= e($rl) ?></span>
-                        <span class="ld-rep-tag <?= $hidden ? 'hide' : 'keep' ?>"><?= $hidden ? 'Repeat' : 'On the cards' ?></span>
+                        <span class="ld-rep-tag <?= $hidden ? 'hide' : 'keep' ?>"><?= $hidden ? 'Repeat' : 'Shown' ?></span>
                         <a href="view_lead.php?id=<?= $rid ?>" class="btn btn-sm btn-outline-primary">Open</a>
                         <?php if ($canDeleteLeads): ?>
                         <form method="POST" class="delete-lead-form" data-name="<?= e($r['name']) ?>">
@@ -1106,7 +1345,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* ── Picking cards ────────────────────────────────────────────────── */
+    /* ── Picking rows or cards ────────────────────────────────────────── */
     var bar     = document.getElementById('ldBulk');
     var countEl = document.getElementById('bulkCount');
     var all     = document.getElementById('ldSelectAll');
@@ -1115,7 +1354,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function sync() {
         var n = 0, list = checks();
         list.forEach(function (c) {
-            var card = c.closest('.ld-card');
+            var card = c.closest('.ld-card, .ld-row');
             if (card) card.classList.toggle('is-picked', c.checked);
             if (c.checked) n++;
         });
@@ -1140,6 +1379,26 @@ document.addEventListener('DOMContentLoaded', function () {
         if (e.key === 'Escape' && bar && bar.classList.contains('show') && !document.querySelector('.modal.show') && clear) clear.click();
     });
     sync();   // a reload can keep boxes ticked
+
+    /* ── The list: a click on a row opens its lead ────────────────────── */
+    // Not on its links, buttons and menus, which do their own thing, nor
+    // while somebody is selecting text (a phone number to copy). Near the
+    // tick box a click ticks it. Ctrl/Cmd or Shift opens a new tab.
+    root.addEventListener('click', function (e) {
+        var row = e.target.closest('.ld-row[data-href]');
+        if (!row) return;
+        if (e.target.closest('a, button, input, label, select, textarea, form, .dropdown-menu')) return;
+        var pick = e.target.closest('.c-pick');
+        if (pick) {
+            var box = pick.querySelector('.ld-check');
+            if (box) { box.checked = !box.checked; sync(); }
+            return;
+        }
+        if (window.getSelection && String(window.getSelection()) !== '') return;
+        var href = row.getAttribute('data-href');
+        if (e.ctrlKey || e.metaKey || e.shiftKey) window.open(href, '_blank');
+        else window.location.href = href;
+    });
 
     /* ── What to do to them ───────────────────────────────────────────── */
     var form = document.getElementById('bulkForm');
@@ -1184,9 +1443,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (i) i.className = (on ? 'fa-solid' : 'fa-regular') + ' fa-star';
                 var n = document.getElementById('ldStarN');
                 if (n) n.textContent = Math.max(0, (parseInt(n.textContent.replace(/\D/g, ''), 10) || 0) + (on ? 1 : -1));
-                // In the starred view an unstarred card has no business staying.
+                // In the starred view an unstarred lead has no business staying.
                 if (!on && root.getAttribute('data-starred') === '1') {
-                    var card = s.closest('.ld-card');
+                    var card = s.closest('.ld-card, .ld-row');
                     if (card) {
                         card.classList.add('is-gone');
                         setTimeout(function () { card.remove(); sync(); }, 320);
