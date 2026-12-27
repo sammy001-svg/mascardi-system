@@ -56,7 +56,8 @@ if (isset($db)) {
         'sales_performance.php'=> ['fa-trophy',              'Sales'],
         'vehicle_profit.php'   => ['fa-car-side',            'Vehicle P&amp;L'],
         'crm.php'              => ['fa-funnel-dollar',       'CRM'],
-        'inventory_aging.php'  => ['fa-boxes-stacked',       'Inv. Aging'],
+        // Inventory ageing is a report of its own now, in the Inventory portal
+        // (Reports › Stock Ageing), and does not sit among these.
         'lead_conversion.php'  => ['fa-arrow-trend-up',      'Conversions'],
         'weekly_digest.php'    => ['fa-envelope-open-text',  'Digest'],
         'kpi.php'              => ['fa-bullseye',            'KPI Targets'],

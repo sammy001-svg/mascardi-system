@@ -1,0 +1,86 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Inventory ageing (modules/reports/inventory_aging.php).
+   Built on leads.css (.ld-*) and crm_analytics.css (.ca-*); this adds the age
+   bands, the stacked bars, the profile rows and the register.
+   Each band carries its colour as --c (r, g, b).
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.ag-snap { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+    background: var(--brand-soft); color: var(--brand); }
+[data-theme="dark"] .ag-snap { color: #93c5fd; }
+
+/* The filter bar */
+.ag-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; margin-bottom: 16px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--sh-sm); }
+.ag-bar .ag-search { position: relative; flex: 1 1 240px; min-width: 200px; }
+.ag-bar .ag-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-3); font-size: 13px; }
+.ag-bar .ag-search input { height: 38px; padding-left: 34px; border-radius: 11px; font-size: 13px; }
+.ag-bar .form-select { height: 38px; width: auto; min-width: 140px; max-width: 200px; border-radius: 11px; font-size: 13px; }
+
+/* Bands */
+.ag-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap;
+    background: rgba(var(--c), .12); color: rgb(var(--c)); }
+.ag-chip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--c)); }
+.ag-stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-alt); }
+.ag-stack i { display: block; height: 100%; background: rgb(var(--c)); }
+.ag-stack i + i { box-shadow: inset 1px 0 0 rgba(255, 255, 255, .55); }
+[data-theme="dark"] .ag-stack i + i { box-shadow: inset 1px 0 0 rgba(0, 0, 0, .35); }
+.ag-stack.sm { height: 8px; border-radius: 4px; min-width: 110px; }
+
+/* The profile: one row per band */
+.ag-profile { display: grid; gap: 12px; margin-top: 14px; }
+.ag-prow { display: grid; grid-template-columns: 132px minmax(0, 1fr) 54px 46px 110px; gap: 12px; align-items: center; font-size: 13px;
+    color: inherit; text-decoration: none; padding: 4px 6px; margin: -4px -6px; border-radius: 10px; }
+a.ag-prow:hover { background: var(--surface-alt); }
+.ag-prow.on { background: rgba(var(--c), .08); }
+.ag-prow .track { height: 9px; border-radius: 5px; background: var(--surface-alt); overflow: hidden; }
+.ag-prow .track i { display: block; height: 100%; border-radius: 5px; background: rgb(var(--c)); }
+.ag-prow b { font-weight: 800; color: var(--text); text-align: right; }
+.ag-prow em { font-style: normal; color: var(--text-3); text-align: right; font-size: 12px; }
+.ag-prow span.v { text-align: right; color: var(--text-2); font-weight: 600; white-space: nowrap; }
+.ag-key { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; font-size: 12px; color: var(--text-2); }
+.ag-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ag-key i { width: 9px; height: 9px; border-radius: 3px; background: rgb(var(--c)); }
+
+/* Benchmarks */
+.ag-bench { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ag-bench div { padding: 12px; border-radius: 13px; background: var(--surface-alt); border: 1px solid var(--border); min-width: 0; }
+.ag-bench b { display: block; font-size: 20px; font-weight: 800; color: var(--text); line-height: 1.15; }
+.ag-bench span { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.ag-bench .bad b { color: #dc2626; } [data-theme="dark"] .ag-bench .bad b { color: #f87171; }
+.ag-oldest { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.ag-oldest li { display: flex; align-items: center; gap: 10px; font-size: 13px; min-width: 0; }
+.ag-oldest a { color: var(--text); font-weight: 700; text-decoration: none; min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-oldest a:hover { color: var(--brand); }
+.ag-oldest small { color: var(--text-3); }
+
+/* Tables */
+.ag-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ag-table th { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3);
+    padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; background: transparent !important; }
+.ag-table td { padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text); }
+.ag-table tr:last-child td { border-bottom: 0; }
+.ag-table .r { text-align: right; } .ag-table .c { text-align: center; }
+.ag-table td small { display: block; color: var(--text-3); font-size: 11.5px; }
+.ag-table a.v { color: var(--text); font-weight: 700; text-decoration: none; }
+.ag-table a.v:hover { color: var(--brand); }
+.ag-table tfoot td { font-weight: 800; border-top: 2px solid var(--border); border-bottom: 0; }
+.ag-table tr.is-red td { background: rgba(220, 38, 38, .05); }
+.ag-table tr.is-red td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+.ag-days { display: inline-block; min-width: 46px; padding: 3px 8px; border-radius: 8px; text-align: center; font-weight: 800;
+    background: rgba(var(--c), .12); color: rgb(var(--c)); }
+.ag-plate { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 800; letter-spacing: .06em;
+    background: var(--surface-alt); border: 1px solid var(--border); color: var(--text); }
+.ag-act { font-size: 12px; color: var(--text-2); }
+.ag-table-wrap .dataTables_wrapper .dataTables_filter input { border-radius: 10px; }
+
+.ag-plot { position: relative; height: 260px; }
+
+@media (max-width: 991px) {
+    .ag-prow { grid-template-columns: 110px minmax(0, 1fr) 44px 40px; }
+    .ag-prow span.v { display: none; }
+}
+@media (max-width: 575px) {
+    .ag-bench { grid-template-columns: minmax(0, 1fr); }
+    .ag-bar .form-select { max-width: none; flex: 1 1 140px; }
+}
