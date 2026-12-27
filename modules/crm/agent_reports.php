@@ -63,7 +63,7 @@ if ($agentId) {
 $types = [
     'call' => ['Call', 'fa-phone', '#12a37f'], 'whatsapp' => ['WhatsApp', 'fa-comment-dots', '#25a35a'], 'email' => ['E-mail', 'fa-envelope', '#3563d9'],
     'visit' => ['Visit', 'fa-location-dot', '#e39a19'], 'test_drive' => ['Test drive', 'fa-car-side', '#7c4ddb'],
-    'meeting' => ['Meeting', 'fa-users', '#2b8fd6'], 'note' => ['Note', 'fa-note-sticky', '#8a7d83'],
+    'meeting' => ['Meeting', 'fa-users', '#2b8fd6'], 'note' => ['Note', 'fa-note-sticky', '#64748b'],
 ];
 
 $extraJs = '';
@@ -75,8 +75,8 @@ if ($R) {
     if (!window.Chart) return;
     var dark = document.documentElement.getAttribute("data-theme") === "dark";
     Chart.defaults.font.family = "Inter, system-ui, sans-serif";
-    Chart.defaults.color = dark ? "#c9b3bc" : "#5e4a52";
-    var grid = dark ? "rgba(255,255,255,.06)" : "rgba(60,16,30,.07)";
+    Chart.defaults.color = dark ? "#9fb0c8" : "#475569";
+    var grid = dark ? "rgba(255,255,255,.06)" : "rgba(15,23,42,.07)";
     var labels = ' . json_encode(array_column($W, 'label')) . ';
     var entered = ' . json_encode(array_column($W, 'entered')) . ';
     var target = ' . json_encode(array_column($W, 'target')) . ';
@@ -90,12 +90,12 @@ if ($R) {
     if (e) new Chart(e, { data: { labels: labels, datasets: [
         { type: "bar", label: "Leads entered", data: entered, borderRadius: 6, maxBarThickness: 34,
           backgroundColor: met.map(function (m) { return m ? (dark ? "rgba(47,199,156,.8)" : "rgba(18,163,127,.85)") : (dark ? "rgba(248,113,113,.8)" : "rgba(220,38,38,.8)"); }) },
-        { type: "line", label: "Target", data: target, borderColor: "#d9ab55", borderDash: [6, 4], pointRadius: 0, borderWidth: 2, stepped: "middle" }
+        { type: "line", label: "Target", data: target, borderColor: "#f59e0b", borderDash: [6, 4], pointRadius: 0, borderWidth: 2, stepped: "middle" }
     ] }, options: opts });
     var u = document.getElementById("arUpdated");
     if (u) new Chart(u, { data: { labels: labels, datasets: [
         { type: "bar", label: "Leads updated", data: updated, borderRadius: 6, maxBarThickness: 34, backgroundColor: dark ? "rgba(110,143,240,.8)" : "rgba(53,99,217,.82)" },
-        { type: "line", label: "Activities logged", data: activities, borderColor: "#d9ab55", backgroundColor: "#d9ab55", tension: .35, pointRadius: 3, borderWidth: 2 }
+        { type: "line", label: "Activities logged", data: activities, borderColor: "#f59e0b", backgroundColor: "#f59e0b", tension: .35, pointRadius: 3, borderWidth: 2 }
     ] }, options: opts });
 
     // A day opens to show its sessions and what was logged.
@@ -231,7 +231,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="ca-panel-b">
             <?php if (!$R['recent']): ?><div class="ca-none">Nothing logged yet.</div><?php else: ?>
             <div class="ca-feed">
-                <?php foreach ($R['recent'] as $a): $ty = $types[$a['type']] ?? [ucwords(str_replace('_', ' ', (string)$a['type'])), 'fa-pen', '#8a7d83']; ?>
+                <?php foreach ($R['recent'] as $a): $ty = $types[$a['type']] ?? [ucwords(str_replace('_', ' ', (string)$a['type'])), 'fa-pen', '#64748b']; ?>
                 <a href="<?= $a['lead_id'] ? 'view_lead.php?id=' . (int)$a['lead_id'] : '#' ?>" style="--c:<?= e($ty[2]) ?>">
                     <span class="ic"><i class="fa <?= e($ty[1]) ?>"></i></span>
                     <span class="tx"><b><?= e($ty[0]) ?></b> · <?= e($a['lead_name'] ?: 'no lead') ?><span><?= e((string)$a['summary']) ?></span></span>
@@ -259,7 +259,7 @@ include __DIR__ . '/../../includes/header.php';
             <?php endif; ?>
         </div>
     </section>
-    <section class="ca-panel" style="--t-rgb:200,150,62">
+    <section class="ca-panel" style="--t-rgb:217,119,6">
         <div class="ca-panel-h"><h2><span class="ic"><i class="fa fa-calendar-day"></i></span>Upcoming follow-ups</h2><span class="aside">next 14 days</span></div>
         <div class="ca-panel-b">
             <?php if (!$R['upcoming']): ?><div class="ca-none">Nothing scheduled.</div><?php else: ?>
@@ -283,7 +283,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="ca-panel-h"><h2><span class="ic"><i class="fa fa-user-plus"></i></span>Leads entered per week</h2>
             <span class="aside"><?= count(array_filter($W, static fn($w) => $w['met'] && !$w['current'])) ?> of <?= count($W) - 1 ?> past weeks on target</span></div>
         <div class="ca-panel-b">
-            <div class="ca-key"><span><i style="background:#12a37f"></i>On target</span><span><i style="background:#dc2626"></i>Below target</span><span><i class="line" style="background:#d9ab55"></i>Target</span></div>
+            <div class="ca-key"><span><i style="background:#12a37f"></i>On target</span><span><i style="background:#dc2626"></i>Below target</span><span><i class="line" style="background:#f59e0b"></i>Target</span></div>
             <div class="ar-plot"><canvas id="arEntered" role="img" aria-label="Leads entered per week against the target"></canvas></div>
         </div>
     </section>
@@ -291,14 +291,14 @@ include __DIR__ . '/../../includes/header.php';
         <div class="ca-panel-h"><h2><span class="ic"><i class="fa fa-pen-to-square"></i></span>Leads updated per week</h2>
             <span class="aside">different leads worked on</span></div>
         <div class="ca-panel-b">
-            <div class="ca-key"><span><i style="background:#3563d9"></i>Leads updated</span><span><i class="line" style="background:#d9ab55"></i>Activities logged</span></div>
+            <div class="ca-key"><span><i style="background:#3563d9"></i>Leads updated</span><span><i class="line" style="background:#f59e0b"></i>Activities logged</span></div>
             <div class="ar-plot"><canvas id="arUpdated" role="img" aria-label="Leads updated and activities logged per week"></canvas></div>
         </div>
     </section>
 </div>
 
 <!-- ── 6: time on the system, day by day ───────────────────────────────── -->
-<section class="ca-panel full" style="--t-rgb:142,27,58">
+<section class="ca-panel full" style="--t-rgb:37,99,235">
     <div class="ca-panel-h">
         <h2><span class="ic"><i class="fa fa-stopwatch"></i></span>Time active on the system, per day</h2>
         <span class="aside">Click a day to see its sessions and everything logged.<?= $R['lowDays'] ? ' ' . (int)$R['lowDays'] . ' working day' . ($R['lowDays'] === 1 ? '' : 's') . ' under an hour.' : '' ?></span>
@@ -362,7 +362,7 @@ include __DIR__ . '/../../includes/header.php';
                                 <h4>What they logged</h4>
                                 <?php if (!$d['acts']): ?><p class="small ca-muted mb-0">Nothing logged<?= $d['entered'] ? ' (but ' . (int)$d['entered'] . ' lead' . ($d['entered'] === 1 ? '' : 's') . ' entered)' : '' ?>.</p><?php else: ?>
                                 <ul>
-                                    <?php foreach ($d['acts'] as $a): $ty = $types[$a['type']] ?? [ucwords(str_replace('_', ' ', (string)$a['type'])), 'fa-pen', '#8a7d83']; ?>
+                                    <?php foreach ($d['acts'] as $a): $ty = $types[$a['type']] ?? [ucwords(str_replace('_', ' ', (string)$a['type'])), 'fa-pen', '#64748b']; ?>
                                     <li><time><?= e(date('H:i', strtotime($a['created_at']))) ?> · <?= e($ty[0]) ?></time>
                                         <span><?php if ($a['lead_id']): ?><a href="view_lead.php?id=<?= (int)$a['lead_id'] ?>"><?= e($a['lead_name']) ?></a> — <?php endif; ?><?= e((string)$a['summary']) ?></span></li>
                                     <?php endforeach; ?>

@@ -68,11 +68,11 @@
 .ca-team tr.is-red > td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
 .ca-person { display: flex; align-items: center; gap: 10px; min-width: 170px; }
 .ca-av { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; color: #fff;
-    background: linear-gradient(135deg, var(--brand), #d9ab55); }
+    background: linear-gradient(135deg, var(--brand), #60a5fa); }
 .ca-person b { display: block; color: var(--text); font-weight: 700; white-space: nowrap; }
 .ca-role { display: inline-block; margin-top: 1px; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--surface-alt); color: var(--text-2); }
 .ca-role.cr { background: rgba(var(--brand-rgb), .12); color: var(--brand); }
-[data-theme="dark"] .ca-role.cr { color: #f08aa6; }
+[data-theme="dark"] .ca-role.cr { color: #93c5fd; }
 .ca-target { min-width: 120px; }
 .ca-target .v { font-weight: 800; color: var(--text); }
 .ca-target .v.bad { color: #c8352b; }
@@ -137,7 +137,7 @@
 .ca-opt span { font-size: 12px; color: var(--text-2); }
 .ca-scope { padding: 12px 14px; border-radius: 13px; background: var(--brand-soft); color: var(--text); font-size: 13px; margin-bottom: 14px; }
 .ca-scope b { color: var(--brand); }
-[data-theme="dark"] .ca-scope b { color: #f08aa6; }
+[data-theme="dark"] .ca-scope b { color: #93c5fd; }
 
 @media (max-width: 1199.98px) {
     .ca-row.a, .ca-row.b, .ca-row.c { grid-template-columns: minmax(0, 1fr); }

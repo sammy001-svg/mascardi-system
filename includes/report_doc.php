@@ -46,19 +46,21 @@ function rdStyles(string $footer): string
     $foot = rdCss($footer);
     return <<<CSS
 <style>
-:root { --wine: #7b1d30; --wine-2: #a3324b; --gold: #c8963e; --ink: #1f1418; --ink-2: #5e4a52; --ink-3: #9c8891; --line: #e9dde1; --soft: #faf6f7; }
+/* The system's own colours: --wine is the house accent (its blue), --gold the
+   warm one (its amber), the inks and lines its slate. */
+:root { --wine: #1d4ed8; --wine-2: #2563eb; --gold: #f59e0b; --ink: #0f172a; --ink-2: #475569; --ink-3: #94a3b8; --line: #e2e8f0; --soft: #f8fafc; }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: #e7e1e3; color: var(--ink); font-family: Inter, 'Helvetica Neue', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { margin: 0; background: #e2e8f0; color: var(--ink); font-family: Inter, 'Helvetica Neue', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { padding: 76px 0 40px; }
 .bar { position: fixed; top: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: 12px 20px;
-       background: rgba(35, 12, 20, .92); color: #fff; backdrop-filter: blur(12px); box-shadow: 0 6px 24px rgba(0,0,0,.2); }
+       background: rgba(15, 23, 42, .92); color: #fff; backdrop-filter: blur(12px); box-shadow: 0 6px 24px rgba(0,0,0,.2); }
 .bar b { font-size: 14px; } .bar span { font-size: 12px; opacity: .7; }
 .bar .sp { flex: 1; }
 .bar a, .bar button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22);
        background: rgba(255,255,255,.08); color: #fff; font: 600 13px Inter, sans-serif; text-decoration: none; cursor: pointer; }
-.bar .go { background: linear-gradient(135deg, #f3d9a0, #d9ab55); color: #3b0c17; border-color: transparent; }
-.tip { max-width: 210mm; margin: 0 auto 14px; font-size: 12px; color: #6b5a61; text-align: center; }
-.sheet { width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; padding: 15mm 14mm 16mm; box-shadow: 0 18px 50px rgba(40, 10, 20, .18); font-size: 9.5pt; line-height: 1.5; }
+.bar .go { background: #2563eb; color: #fff; border-color: transparent; }
+.tip { max-width: 210mm; margin: 0 auto 14px; font-size: 12px; color: #64748b; text-align: center; }
+.sheet { width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; padding: 15mm 14mm 16mm; box-shadow: 0 18px 50px rgba(15, 23, 42, .18); font-size: 9.5pt; line-height: 1.5; }
 .lh { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .lh-brand { display: flex; align-items: center; gap: 14px; }
 .lh-logo { width: 62px; height: 62px; object-fit: contain; }
@@ -68,7 +70,7 @@ body { padding: 76px 0 40px; }
 .lh-tag { font-size: 7.5pt; letter-spacing: .22em; text-transform: uppercase; color: var(--ink-3); margin-top: 4px; }
 .lh-contact { text-align: right; font-size: 8.5pt; color: var(--ink-2); line-height: 1.65; }
 .lh-contact b { color: var(--ink); font-weight: 700; }
-.lh-rule { height: 4px; margin: 12px 0 16px; border-radius: 2px; background: linear-gradient(90deg, var(--wine) 0%, var(--wine-2) 55%, var(--gold) 100%); }
+.lh-rule { height: 4px; margin: 12px 0 16px; border-radius: 2px; background: linear-gradient(90deg, var(--wine) 0%, var(--wine-2) 55%, #38bdf8 100%); }
 .title { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 12px; }
 .title h1 { margin: 0; font-size: 17pt; font-weight: 800; letter-spacing: .02em; color: var(--ink); }
 .title p { margin: 2px 0 0; font-size: 10pt; color: var(--ink-2); }
@@ -99,15 +101,15 @@ th.r, td.r { text-align: right; } th.c, td.c { text-align: center; }
 td { padding: 5.5px 7px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink); }
 tbody tr:nth-child(even) td { background: var(--soft); }
 tr { page-break-inside: avoid; break-inside: avoid; }
-tfoot td { font-weight: 800; background: #f3e9ec !important; border-top: 2px solid var(--wine); border-bottom: 0; }
+tfoot td { font-weight: 800; background: #eff6ff !important; border-top: 2px solid var(--wine); border-bottom: 0; }
 td small { display: block; color: var(--ink-3); font-size: 7.4pt; }
 tr.red td { background: #fdeceb !important; }
 tr.red td:first-child { box-shadow: inset 3px 0 0 #b8281f; }
 .neg { color: #b8281f; } .pos { color: #0a7a5a; }
 .chip { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 7pt; font-weight: 700; }
-.chip.ok { background: #e3f6ef; color: #0a6b52; } .chip.bad { background: #fde8e6; color: #b8281f; } .chip.mute { background: #f1ecee; color: #6b5a61; }
+.chip.ok { background: #e3f6ef; color: #0a6b52; } .chip.bad { background: #fde8e6; color: #b8281f; } .chip.mute { background: #f1f5f9; color: #475569; }
 .empty { padding: 14px; text-align: center; color: var(--ink-3); border: 1px dashed var(--line); border-radius: 8px; font-size: 8.5pt; }
-.notes { margin-top: 12px; padding: 8px 11px; border-left: 3px solid var(--gold); background: #fdf9f1; font-size: 8pt; color: var(--ink-2); }
+.notes { margin-top: 12px; padding: 8px 11px; border-left: 3px solid var(--gold); background: #fffbeb; font-size: 8pt; color: var(--ink-2); }
 .notes p { margin: 2px 0; }
 .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 22px; page-break-inside: avoid; break-inside: avoid; }
 .sign div { font-size: 8pt; color: var(--ink-2); }
@@ -116,12 +118,12 @@ tr.red td:first-child { box-shadow: inset 3px 0 0 #b8281f; }
 .foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font-size: 7.4pt; color: var(--ink-3); }
 .bars { display: grid; gap: 5px; }
 .bars div { display: grid; grid-template-columns: 96px 1fr 44px; gap: 8px; align-items: center; font-size: 8.4pt; }
-.bars i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--wine), var(--gold)); }
+.bars i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--wine), #60a5fa); }
 .bars span:last-child { text-align: right; font-weight: 700; }
 @page {
     size: A4; margin: 13mm 12mm 15mm;
-    @bottom-left  { content: "{$foot}"; font: 7pt Inter, sans-serif; color: #9c8891; }
-    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7pt Inter, sans-serif; color: #9c8891; }
+    @bottom-left  { content: "{$foot}"; font: 7pt Inter, sans-serif; color: #94a3b8; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7pt Inter, sans-serif; color: #94a3b8; }
 }
 @media print {
     html, body { background: #fff; }

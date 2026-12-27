@@ -2629,83 +2629,36 @@ a.wf-step-in:hover { background: var(--surface-alt); color: var(--text); }
 @media print { .wf-rail { display: none !important; } }
 
 /* ─────────────────────────────────────────────────────────
-   THE NAVBAR — the house maroon, everywhere
+   THE NAVBAR — the system's original navy, everywhere
    ─────────────────────────────────────────────────────────
-   Every sidebar in the system wears this: the office menu for
-   every role, the admin portal's, and the Workshop, Finance,
-   Sales & CRM and Inventory portals' (workshop.css paints those
-   from the same tokens). The pages beside it keep the system's
-   own colours; the navbar is the one thing that is the house's.
+   The office menu is painted by its own rules above (the deep
+   navy gradient, blue for the item you are on). These tokens
+   carry the same colours to the menus drawn elsewhere: the
+   admin portal's (admin.css) and the frosted one (glass.css).
 
-   Declared here, on the root, because style.css is the one file
-   every page loads, so a portal cannot drift from the rest.
+   The names are the ones those sheets already ask for; the
+   values are the original palette: navy, with blue where the
+   maroon menu had cream and gold.
    ───────────────────────────────────────────────────────── */
 :root {
-    --nav-1:          #7b1d30;
-    --nav-2:          #5d1423;
-    --nav-ink:        rgba(255,241,236,.88);
-    --nav-ink-2:      rgba(255,241,236,.58);
-    --nav-line:       rgba(255,241,236,.14);
-    --nav-hover:      rgba(255,241,236,.09);
-    --nav-cream:      #f8efe5;           /* the item you are on */
-    --nav-active-ink: #6a1828;
-    --nav-active-ico: #7b1d30;
-    --nav-gold:       #f1d9a8;
-    --nav-gold-line:  rgba(221,184,113,.65);
-    /* The navbar's colour where it meets a page surface: a pop-out
+    --nav-1:          #0d1424;
+    --nav-2:          #070b16;
+    --nav-ink:        rgba(226,236,255,.82);
+    --nav-ink-2:      rgba(226,236,255,.52);
+    --nav-line:       rgba(255,255,255,.08);
+    --nav-hover:      rgba(255,255,255,.07);
+    --nav-cream:      rgba(59,130,246,.16);   /* the item you are on */
+    --nav-active-ink: #93c5fd;
+    --nav-active-ico: #93c5fd;
+    --nav-gold:       #93c5fd;                /* the accent on the menu */
+    --nav-gold-line:  rgba(59,130,246,.45);
+    /* The menu's colour where it meets a page surface: a pop-out
        panel's current item, say. */
-    --nav-accent:      #7c1d31;
-    --nav-accent-soft: rgba(124,29,49,.08);
+    --nav-accent:      #2563eb;
+    --nav-accent-soft: rgba(37,99,235,.08);
     --nav-bg:         linear-gradient(180deg, var(--nav-1) 0%, var(--nav-2) 100%);
-    --sidebar-bg:     var(--nav-1);
 }
 [data-theme="dark"] {
-    --nav-1:           #4c1220;
-    --nav-2:           #2b0911;
-    --nav-cream:       #f3e6db;
-    --nav-accent:      #e07a8b;
-    --nav-accent-soft: rgba(224,122,139,.14);
-    --sidebar-bg:      var(--nav-1);
+    --nav-accent:      #60a5fa;
+    --nav-accent-soft: rgba(96,165,250,.14);
 }
-
-/* The office menu: scoped to .app-sidebar, because .nav-item is also
-   Bootstrap's class for a tab, and tabs are not the navbar. */
-.app-sidebar {
-    background: var(--nav-bg);
-    border-right: 0;
-}
-.app-sidebar::-webkit-scrollbar-thumb { background: rgba(255,241,236,.18); }
-.app-sidebar .sidebar-brand { border-bottom-color: var(--nav-line); }
-.app-sidebar .brand-logo {
-    background: rgba(255,241,236,.08);
-    border: 1.5px solid var(--nav-gold-line);
-    box-shadow: none;
-    color: var(--nav-gold);
-    animation: none;
-}
-.app-sidebar .brand-name { color: #fbefe6; }
-.app-sidebar .brand-sub  { color: rgba(241,217,168,.75); }
-.app-sidebar .nav-section { color: rgba(255,241,236,.42); }
-.app-sidebar .nav-section.nav-group-head { color: rgba(255,241,236,.52); }
-.app-sidebar .nav-section.nav-group-head:hover { background: var(--nav-hover); color: rgba(255,241,236,.85); }
-.app-sidebar .nav-section.nav-group-head:focus-visible { outline-color: rgba(241,217,168,.7); }
-.app-sidebar .nav-section.nav-group-head .nav-group-dot { background: var(--nav-gold); box-shadow: 0 0 0 3px rgba(241,217,168,.18); }
-.app-sidebar .nav-section.nav-group-head.has-active-hidden { color: rgba(255,241,236,.88); background: rgba(241,217,168,.10); }
-.app-sidebar .nav-item { color: rgba(255,241,236,.8); }
-.app-sidebar .nav-item i { color: rgba(255,241,236,.74); }
-.app-sidebar .nav-item:hover { background: var(--nav-hover); color: #fff; }
-.app-sidebar .nav-item:hover i { color: var(--nav-gold); }
-.app-sidebar .nav-item.active {
-    background: var(--nav-cream);
-    color: var(--nav-active-ink);
-    border-left-color: transparent;
-    box-shadow: 0 4px 14px rgba(30,4,10,.22);
-    animation: none;
-}
-.app-sidebar .nav-item.active i { color: var(--nav-active-ico); }
-.app-sidebar.collapsed .nav-item.active { background: var(--nav-cream); }
-.app-sidebar .nav-item .nav-badge { background: var(--nav-cream); color: var(--nav-active-ink); }
-.app-sidebar .nav-item .nav-badge-bad { background: #dc2626; color: #fff; }
-.app-sidebar .nav-item.active .nav-badge { background: var(--nav-active-ico); color: #fff; }
-.app-sidebar .sidebar-footer { border-top-color: var(--nav-line); color: var(--nav-ink-2); }
-.app-sidebar .sidebar-footer .text-muted { color: var(--nav-ink-2) !important; }

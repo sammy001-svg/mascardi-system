@@ -65,7 +65,7 @@ $__glass = $__ui['glass'] && !$__modal;
 <link rel="manifest" href="<?= BASE_URL ?>/manifest.php">
 
 <!-- PWA — Theme & status bar (dark is the app default) -->
-<meta name="theme-color" content="#4c1220">
+<meta name="theme-color" content="#0a0f1e">
 <meta name="color-scheme" content="dark light">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="application-name" content="<?= e(getSetting('company_name', APP_NAME)) ?>">
@@ -156,9 +156,9 @@ foreach ((array)($pageStyles ?? []) as $__ps):
     if (!preg_match('/^[\w.-]+\.css$/', (string)$__ps)) continue; ?>
 <link href="<?= BASE_URL ?>/assets/css/<?= e($__ps) ?>?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/' . $__ps) ?>" rel="stylesheet">
 <?php endforeach; ?>
-<?php /* The house palette, last of all so it decides the colours on every
-         page and in every portal: the navbar's wine, gold, and a colourful
-         supporting set. See the notes at the top of theme.css. */ ?>
+<?php /* Last of all: the few tokens the newer pages need, the neon on the
+         cards and the pop-up forms. The colours themselves are the system's
+         own (style.css and the portal sheets). See the top of theme.css. */ ?>
 <link href="<?= BASE_URL ?>/assets/css/theme.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/theme.css') ?>" rel="stylesheet">
 <?php /* Always loaded, inert without body.glass, so Settings › Appearance can
          preview glass being switched on without a reload. */ ?>

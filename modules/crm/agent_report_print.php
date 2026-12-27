@@ -194,8 +194,8 @@ $section = static function (array $R, int $n, int $of) use ($h, $dt, $label, $ty
             <em><?= $St['weekShort'] > 0 ? (int)$St['weekShort'] . ' short · ' . (int)$St['daysLeft'] . ' day' . ((int)$St['daysLeft'] === 1 ? '' : 's') . ' left' : 'On target' ?></em></div>
         <div class="kpi" style="--k:#3563d9"><small>Leads updated this week</small><b><?= (int)$cur['updated'] ?></b><em><?= (int)$cur['activities'] ?> activities logged</em></div>
         <div class="kpi" style="--k:#e0483e"><small>Overdue follow-ups</small><b><?= (int)$St['overdue'] ?></b><em><?= (int)$St['inactive'] ?> lead<?= (int)$St['inactive'] === 1 ? '' : 's' ?> with no contact <?= (int)$St['inactive_days'] ?>+ days</em></div>
-        <div class="kpi" style="--k:#c8963e"><small>Upcoming follow-ups</small><b><?= count($R['upcoming']) ?></b><em>next 14 days<?= $todayN ? ' · ' . $todayN . ' today' : '' ?></em></div>
-        <div class="kpi" style="--k:#7b1d30"><small>Active per working day</small><b><?= $R['avgMinutes'] !== null ? $h(crarMinutes((int)$R['avgMinutes'])) : '—' ?></b>
+        <div class="kpi" style="--k:#f59e0b"><small>Upcoming follow-ups</small><b><?= count($R['upcoming']) ?></b><em>next 14 days<?= $todayN ? ' · ' . $todayN . ' today' : '' ?></em></div>
+        <div class="kpi" style="--k:#1d4ed8"><small>Active per working day</small><b><?= $R['avgMinutes'] !== null ? $h(crarMinutes((int)$R['avgMinutes'])) : '—' ?></b>
             <em><?= $R['lowDays'] ? (int)$R['lowDays'] . ' day' . ($R['lowDays'] === 1 ? '' : 's') . ' under an hour' : 'average, last ' . count($R['days']) . ' days' ?></em></div>
     </div>
 
@@ -399,19 +399,19 @@ foreach ($reports as $R) $byId[(int)$R['agent']['id']] = $R;
 .kpi b .of { font-size: 9pt; font-weight: 600; color: var(--ink-3); }
 .more { margin: 4px 0 0; font-size: 7.4pt; color: var(--ink-3); }
 .chip.warn { background: #fff1d6; color: #925400; } .chip.info { background: #e6eefc; color: #2a55b8; }
-.wbar { position: relative; height: 8px; margin-top: 4px; border-radius: 4px; background: #f1ecee; }
+.wbar { position: relative; height: 8px; margin-top: 4px; border-radius: 4px; background: #f1f5f9; }
 .wbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #12a37f; }
 .wbar i.no { background: #dc2626; }
-.wbar u { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid #c8963e; }
+.wbar u { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid #f59e0b; }
 .days th, .days td { font-size: 7.3pt; padding: 4.5px 5px; }
 .days th .tk { display: block; font-size: 5.8pt; letter-spacing: .02em; font-weight: 600; opacity: .8; }
 .days tr.off td { color: var(--ink-3); }
-.days tr.mon td { border-top: 1.5px solid #d9c5cc; }
+.days tr.mon td { border-top: 1.5px solid #cbd5e1; }
 .days .why .chip { margin: 0 2px 2px 0; font-size: 6.6pt; }
 .days .why small { font-size: 6.6pt; margin-top: 1px; }
-.trk { position: relative; height: 9px; margin-top: 3px; border-radius: 3px; background: #f1ecee; overflow: hidden; }
+.trk { position: relative; height: 9px; margin-top: 3px; border-radius: 3px; background: #f1f5f9; overflow: hidden; }
 .trk i { position: absolute; top: 0; bottom: 0; min-width: 1.5px; background: linear-gradient(90deg, var(--wine), var(--wine-2)); border-radius: 2px; }
-.trk u { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #c4b0b8; }
+.trk u { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #94a3b8; }
 .glance th, .glance td { font-size: 7.4pt; padding: 5px 5px; }
 .redlist { margin: 8px 0 0; padding: 8px 11px; border-radius: 6px; background: #fdeceb; border: 1px solid #f5c2bd; font-size: 8.4pt; color: #7f1d1d; }
 .redlist b { color: #b8281f; }
@@ -467,7 +467,7 @@ foreach ($reports as $R) $byId[(int)$R['agent']['id']] = $R;
         <div class="kpi" style="--k:<?= $T['entered'] < $T['target'] ? '#dc2626' : '#12a37f' ?>"><small>Leads entered this week</small><b><?= $T['entered'] ?> <span class="of">/ <?= $T['target'] ?></span></b><em><?= count($reached) ?> of <?= count($team) ?> agents on target</em></div>
         <div class="kpi" style="--k:#3563d9"><small>Leads updated this week</small><b><?= $T['updated'] ?></b><em><?= $T['acts'] ?> activities logged</em></div>
         <div class="kpi" style="--k:#e0483e"><small>Overdue follow-ups</small><b><?= $T['overdue'] ?></b><em><?= $T['inactive'] ?> inactive leads</em></div>
-        <div class="kpi" style="--k:#7b1d30"><small>Active per working day</small><b><?= $T['avg'] !== null ? $h(crarMinutes((int)$T['avg'])) : '—' ?></b><em>average agent, last 2 weeks</em></div>
+        <div class="kpi" style="--k:#1d4ed8"><small>Active per working day</small><b><?= $T['avg'] !== null ? $h(crarMinutes((int)$T['avg'])) : '—' ?></b><em>average agent, last 2 weeks</em></div>
     </div>
 
     <h2>The team at a glance, this week</h2>

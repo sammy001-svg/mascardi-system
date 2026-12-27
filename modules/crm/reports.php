@@ -75,20 +75,20 @@ $extraJs = '<script src="' . BASE_URL . '/assets/vendor/chartjs/chart.umd.min.js
     if (!el || !window.Chart) return;
     var dark = document.documentElement.getAttribute("data-theme") === "dark";
     Chart.defaults.font.family = "Inter, system-ui, sans-serif";
-    Chart.defaults.color = dark ? "#c9b3bc" : "#5e4a52";
+    Chart.defaults.color = dark ? "#9fb0c8" : "#475569";
     var T = ' . json_encode($R['trend']) . ';
     new Chart(el, {
         data: { labels: T.labels, datasets: [
-            { type: "bar", label: "Leads added", data: T.added, backgroundColor: dark ? "rgba(224,87,127,.75)" : "rgba(142,27,58,.82)", borderRadius: 6, maxBarThickness: 26, order: 3 },
+            { type: "bar", label: "Leads added", data: T.added, backgroundColor: dark ? "rgba(96,165,250,.75)" : "rgba(37,99,235,.82)", borderRadius: 6, maxBarThickness: 26, order: 3 },
             { type: "bar", label: "Delivered", data: T.delivered, backgroundColor: dark ? "rgba(47,199,156,.75)" : "rgba(18,163,127,.8)", borderRadius: 6, maxBarThickness: 26, order: 2 },
-            { type: "bar", label: "Lost", data: T.lost, backgroundColor: dark ? "rgba(168,153,159,.55)" : "rgba(138,125,131,.45)", borderRadius: 6, maxBarThickness: 26, order: 4 },
-            { type: "line", label: "Activities", data: T.activities, yAxisID: "a", borderColor: "#d9ab55", backgroundColor: "#d9ab55",
+            { type: "bar", label: "Lost", data: T.lost, backgroundColor: dark ? "rgba(148,163,184,.55)" : "rgba(100,116,139,.45)", borderRadius: 6, maxBarThickness: 26, order: 4 },
+            { type: "line", label: "Activities", data: T.activities, yAxisID: "a", borderColor: "#f59e0b", backgroundColor: "#f59e0b",
               tension: .35, pointRadius: 3, borderWidth: 2.5, order: 1 }
         ] },
         options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
             plugins: { legend: { display: false } },
             scales: { x: { grid: { display: false } },
-                      y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: dark ? "rgba(255,255,255,.06)" : "rgba(60,16,30,.07)" },
+                      y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: dark ? "rgba(255,255,255,.06)" : "rgba(15,23,42,.07)" },
                            title: { display: true, text: "Leads" } },
                       a: { beginAtZero: true, position: "right", grid: { display: false }, ticks: { precision: 0 },
                            title: { display: true, text: "Activities" } } } }
@@ -190,8 +190,8 @@ include __DIR__ . '/../../includes/header.php';
             <div class="ca-key">
                 <span><i style="background:var(--brand)"></i>Leads added</span>
                 <span><i style="background:#12a37f"></i>Delivered</span>
-                <span><i style="background:#8a7d83"></i>Lost</span>
-                <span><i class="line" style="background:#d9ab55"></i>Activities</span>
+                <span><i style="background:#64748b"></i>Lost</span>
+                <span><i class="line" style="background:#f59e0b"></i>Activities</span>
             </div>
             <div class="ca-plot"><canvas id="caTrend" role="img" aria-label="Leads, deliveries, losses and activities by month"></canvas></div>
         </div>
@@ -201,7 +201,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="ca-panel-b">
             <?php if (!$R['pipeline']): ?><div class="ca-none">No open leads.</div><?php else: ?>
             <div class="ca-bars">
-                <?php foreach ($R['pipeline'] as $r): [$sl, $sc] = $stages[$r['k']] ?? [crmaLabel([], $r['k']), '#8a7d83']; ?>
+                <?php foreach ($R['pipeline'] as $r): [$sl, $sc] = $stages[$r['k']] ?? [crmaLabel([], $r['k']), '#64748b']; ?>
                 <a class="ca-bar text-decoration-none" style="--c:<?= e($sc) ?>" href="leads.php?stage=<?= e(urlencode((string)$r['k'])) ?>">
                     <b><i class="fa fa-circle" style="font-size:8px"></i><span><?= e($sl) ?></span></b>
                     <em><?= (int)$r['n'] ?><small><?= (float)$r['v'] > 0 ? 'KES ' . number_format((float)$r['v'] / 1e6, 1) . 'M' : '' ?></small></em>
@@ -216,7 +216,7 @@ include __DIR__ . '/../../includes/header.php';
 </div>
 
 <!-- ── The team ─────────────────────────────────────────────────────────── -->
-<section class="ca-panel full" style="--t-rgb:200,150,62">
+<section class="ca-panel full" style="--t-rgb:217,119,6">
     <div class="ca-panel-h">
         <h2><span class="ic"><i class="fa fa-people-group"></i></span><?= $isAgent ? 'Your numbers' : 'Customer Relations and the sales team' ?></h2>
         <span class="aside">Leads entered are held to <?= (int)$R['settings']['target'] ?> a week; red is below it</span>
@@ -289,7 +289,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="ca-panel-b">
             <?php if (!$R['actTypes']): ?><div class="ca-none">Nothing was logged in this period.</div><?php else: ?>
             <div class="ca-bars">
-                <?php foreach ($R['actTypes'] as $r): $ty = $types[$r['k']] ?? [crmaLabel([], $r['k']), 'fa-circle', '#8a7d83']; ?>
+                <?php foreach ($R['actTypes'] as $r): $ty = $types[$r['k']] ?? [crmaLabel([], $r['k']), 'fa-circle', '#64748b']; ?>
                 <div class="ca-bar" style="--c:<?= e($ty[2]) ?>">
                     <b><i class="fa <?= e($ty[1]) ?>"></i><span><?= e($ty[0]) ?></span></b>
                     <em><?= number_format((int)$r['n']) ?><small><?= $actTotal ? number_format((int)$r['n'] / $actTotal * 100) : 0 ?>%</small></em>
@@ -300,7 +300,7 @@ include __DIR__ . '/../../includes/header.php';
             <?php endif; ?>
         </div>
     </section>
-    <section class="ca-panel" style="--t-rgb:142,27,58">
+    <section class="ca-panel" style="--t-rgb:37,99,235">
         <div class="ca-panel-h"><h2><span class="ic"><i class="fa fa-calendar-week"></i></span>When the work happens</h2><span class="aside">by day and hour</span></div>
         <div class="ca-panel-b">
             <?php $hm = $R['heat']; $days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; ?>
@@ -352,13 +352,13 @@ include __DIR__ . '/../../includes/header.php';
             </div>
         </div>
     </section>
-    <section class="ca-panel" style="--t-rgb:138,125,131">
+    <section class="ca-panel" style="--t-rgb:100,116,139">
         <div class="ca-panel-h"><h2><span class="ic"><i class="fa fa-circle-xmark"></i></span>Why leads were lost</h2></div>
         <div class="ca-panel-b">
             <?php if (!$R['lostWhy']): ?><div class="ca-none">No leads were lost in this period.</div><?php else: ?>
             <div class="ca-bars">
                 <?php foreach ($R['lostWhy'] as $r): ?>
-                <div class="ca-bar" style="--c:#8a7d83">
+                <div class="ca-bar" style="--c:#64748b">
                     <b><span title="<?= e($r['k']) ?>"><?= e($r['k']) ?></span></b><em><?= (int)$r['n'] ?></em>
                     <span class="ca-track"><i style="width:<?= round((int)$r['n'] / $lostMax * 100) ?>%"></i></span>
                 </div>
@@ -392,7 +392,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="ca-panel-b">
             <?php if (!$R['feed']): ?><div class="ca-none">Nothing logged in this period.</div><?php else: ?>
             <div class="ca-feed">
-                <?php foreach ($R['feed'] as $a): $ty = $types[$a['type']] ?? [crmaLabel([], $a['type']), 'fa-pen', '#8a7d83']; ?>
+                <?php foreach ($R['feed'] as $a): $ty = $types[$a['type']] ?? [crmaLabel([], $a['type']), 'fa-pen', '#64748b']; ?>
                 <a href="<?= $a['lead_id'] ? 'view_lead.php?id=' . (int)$a['lead_id'] : '#' ?>" style="--c:<?= e($ty[2]) ?>">
                     <span class="ic"><i class="fa <?= e($ty[1]) ?>"></i></span>
                     <span class="tx"><b><?= e($a['user_name'] ?: 'System') ?></b> · <?= e(rtrim($ty[0], 's')) ?> on <b><?= e($a['lead_name'] ?: 'a lead') ?></b>

@@ -157,7 +157,7 @@ $red       = array_values(array_filter($R['team'], static fn($t) => $t['met'] ==
     <div class="kpis">
         <div class="kpi"><small>Leads added</small><b><?= number_format($K['added']) ?></b><em><?= $dl($K['added'], $P['added']) ?> vs <?= number_format($P['added']) ?></em></div>
         <div class="kpi" style="--k:#2f55c2"><small>Activities</small><b><?= number_format($K['activities']) ?></b><em><?= $dl($K['activities'], $P['activities']) ?> on <?= number_format($K['contacted']) ?> leads</em></div>
-        <div class="kpi" style="--k:#c8963e"><small>Speed to lead</small><b><?= $h(crmaDuration($SP['median'])) ?></b><em><?= $SP['withinPct'] !== null ? number_format($SP['withinPct']) . '% within a day' : 'No new leads' ?></em></div>
+        <div class="kpi" style="--k:#f59e0b"><small>Speed to lead</small><b><?= $h(crmaDuration($SP['median'])) ?></b><em><?= $SP['withinPct'] !== null ? number_format($SP['withinPct']) . '% within a day' : 'No new leads' ?></em></div>
         <div class="kpi" style="--k:#12a37f"><small>Delivered</small><b><?= number_format($K['delivered']) ?></b><em><?= $K['winRate'] !== null ? number_format($K['winRate']) . '% win rate' : '&nbsp;' ?> <?= $dl($K['delivered'], $P['delivered']) ?></em></div>
         <div class="kpi" style="--k:#e0483e"><small>New leads converted</small><b><?= $C['conv'] !== null ? number_format($C['conv'], 1) . '%' : '—' ?></b><em><?= (int)$C['won'] ?> of <?= (int)$C['n'] ?> so far</em></div>
     </div>
@@ -172,7 +172,7 @@ $red       = array_values(array_filter($R['team'], static fn($t) => $t['met'] ==
                 <div><span><?= $h($stages[$r['k']][0] ?? crmaLabel([], $r['k'])) ?></span><i style="width:<?= round((int)$r['n'] / $pipeMax * 100) ?>%"></i><span><?= (int)$r['n'] ?></span></div>
                 <?php endforeach; ?>
             </div>
-            <p style="font-size:8pt;color:#5e4a52;margin:6px 0 0"><?= number_format($pipeTotal) ?> open leads in all.</p>
+            <p style="font-size:8pt;color:#475569;margin:6px 0 0"><?= number_format($pipeTotal) ?> open leads in all.</p>
             <?php endif; ?>
         </div>
         <div>
@@ -241,7 +241,7 @@ $red       = array_values(array_filter($R['team'], static fn($t) => $t['met'] ==
                 <tr><td><?= $h(crmaLabel($sources, $r['k'])) ?></td><td class="r"><b><?= $n ?></b></td><td class="r"><?= (int)$r['won'] ?></td>
                     <td class="r"><?= (int)$r['lost'] ?></td><td class="r"><?= $n ? number_format((int)$r['won'] / $n * 100) : 0 ?>%</td></tr>
                 <?php endforeach; ?>
-                <?php if (!$R['sources']): ?><tr><td colspan="5" class="c" style="color:#9c8891">No new leads</td></tr><?php endif; ?>
+                <?php if (!$R['sources']): ?><tr><td colspan="5" class="c" style="color:#94a3b8">No new leads</td></tr><?php endif; ?>
                 </tbody>
             </table>
         </div>
@@ -253,7 +253,7 @@ $red       = array_values(array_filter($R['team'], static fn($t) => $t['met'] ==
                 <?php foreach ($R['actTypes'] as $r): ?>
                 <tr><td><?= $h(crmaLabel($types, $r['k'])) ?></td><td class="r"><b><?= (int)$r['n'] ?></b></td><td class="r"><?= $actTotal ? number_format((int)$r['n'] / $actTotal * 100) : 0 ?>%</td></tr>
                 <?php endforeach; ?>
-                <?php if (!$R['actTypes']): ?><tr><td colspan="3" class="c" style="color:#9c8891">Nothing logged</td></tr><?php endif; ?>
+                <?php if (!$R['actTypes']): ?><tr><td colspan="3" class="c" style="color:#94a3b8">Nothing logged</td></tr><?php endif; ?>
                 </tbody>
             </table>
         </div>
@@ -287,7 +287,7 @@ $red       = array_values(array_filter($R['team'], static fn($t) => $t['met'] ==
                 <thead><tr><th>Reason</th><th class="r">Leads</th></tr></thead>
                 <tbody>
                 <?php foreach ($R['lostWhy'] as $r): ?><tr><td><?= $h($r['k']) ?></td><td class="r"><?= (int)$r['n'] ?></td></tr><?php endforeach; ?>
-                <?php if (!$R['lostWhy']): ?><tr><td colspan="2" class="c" style="color:#9c8891">None lost</td></tr><?php endif; ?>
+                <?php if (!$R['lostWhy']): ?><tr><td colspan="2" class="c" style="color:#94a3b8">None lost</td></tr><?php endif; ?>
                 </tbody>
             </table>
         </div>

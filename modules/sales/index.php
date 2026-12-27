@@ -63,18 +63,18 @@ $extraJs = '<script src="' . BASE_URL . '/assets/vendor/chartjs/chart.umd.min.js
 (function () {
     if (!window.Chart) return;
     var dark = document.documentElement.getAttribute("data-theme") === "dark";
-    var ink  = dark ? "#c9b3bc" : "#5e4a52", grid = dark ? "rgba(255,255,255,.06)" : "rgba(60,16,30,.07)";
+    var ink  = dark ? "#9fb0c8" : "#475569", grid = dark ? "rgba(255,255,255,.06)" : "rgba(15,23,42,.07)";
     Chart.defaults.font.family = "Inter, system-ui, sans-serif";
     Chart.defaults.color = ink;
     var S = ' . json_encode($D['series']) . ';
     var showProfit = ' . ($canSeeProfit ? 'true' : 'false') . ';
     var trend = document.getElementById("spTrend");
     if (trend) {
-        var sets = [{ type: "bar", label: "Revenue", data: S.revenue, backgroundColor: dark ? "rgba(224,87,127,.75)" : "rgba(142,27,58,.82)",
+        var sets = [{ type: "bar", label: "Revenue", data: S.revenue, backgroundColor: dark ? "rgba(96,165,250,.75)" : "rgba(37,99,235,.82)",
                       borderRadius: 6, maxBarThickness: 34, order: 2 }];
         if (showProfit) sets.push({ type: "bar", label: "Gross profit", data: S.profit, backgroundColor: dark ? "rgba(47,199,156,.7)" : "rgba(18,163,127,.75)",
                       borderRadius: 6, maxBarThickness: 34, order: 3 });
-        sets.push({ type: "line", label: "Cars sold", data: S.units, yAxisID: "u", borderColor: "#d9ab55", backgroundColor: "#d9ab55",
+        sets.push({ type: "line", label: "Cars sold", data: S.units, yAxisID: "u", borderColor: "#f59e0b", backgroundColor: "#f59e0b",
                     tension: .35, pointRadius: 3.5, pointHoverRadius: 5, borderWidth: 2.5, order: 1 });
         new Chart(trend, {
             data: { labels: S.labels, datasets: sets },
@@ -110,7 +110,7 @@ $extraJs = '<script src="' . BASE_URL . '/assets/vendor/chartjs/chart.umd.min.js
 $pageStyles = ['leads.css', 'sales.css'];
 include __DIR__ . '/../../includes/header.php';
 
-$mixColors = ['emerald' => '#12a37f', 'gold' => '#c8963e', 'sapphire' => '#3563d9', 'coral' => '#e0483e'];
+$mixColors = ['emerald' => '#12a37f', 'gold' => '#f59e0b', 'sapphire' => '#3563d9', 'coral' => '#e0483e'];
 $mix = ['labels' => [], 'values' => [], 'colors' => []];
 foreach ($D['byStatus'] as $r) {
     [$lbl, $tone] = $st[$r['k']] ?? [ucwords(str_replace('_', ' ', (string)$r['k'])), 'coral'];
@@ -211,7 +211,7 @@ $deltaHtml = static function (?array $d, string $vs) {
             <div class="sp-key">
                 <span><i style="background:var(--brand)"></i>Revenue</span>
                 <?php if ($canSeeProfit): ?><span><i style="background:#12a37f"></i>Gross profit</span><?php endif; ?>
-                <span><i class="line" style="background:#d9ab55"></i>Cars sold</span>
+                <span><i class="line" style="background:#f59e0b"></i>Cars sold</span>
             </div>
             <div class="sp-plot"><canvas id="spTrend" role="img" aria-label="Revenue and cars sold by month"></canvas></div>
         </div>
@@ -246,7 +246,7 @@ $deltaHtml = static function (?array $d, string $vs) {
 
 <!-- ── Who sold, and what ───────────────────────────────────────────────── -->
 <div class="sp-row b">
-    <section class="sp-panel" style="--t-rgb:200,150,62">
+    <section class="sp-panel" style="--t-rgb:217,119,6">
         <div class="sp-panel-h"><h2><span class="ic"><i class="fa fa-trophy"></i></span>The sales team</h2><span class="aside"><?= e($f['label']) ?></span></div>
         <div class="sp-panel-b">
             <?php if (!$D['bySeller']): ?>

@@ -651,7 +651,7 @@ $__apOn    = getSetting('ui_glass', '1') === '1';
                             <input type="radio" name="ui_bg_preset" value="<?= e($k) ?>" <?= $__ap['scene'] === $k ? 'checked' : '' ?>>
                             <span class="ap-swatch" data-bg="<?= e($k) ?>"></span>
                             <b><?= e($lbl) ?></b>
-                            <small><?= e(['aurora' => 'Wine, gold and sapphire', 'showroom' => 'A lit gallery floor', 'midnight' => 'Deep blue and wine',
+                            <small><?= e(['aurora' => 'Blue, sky and emerald', 'showroom' => 'A lit gallery floor', 'midnight' => 'Deep blue and violet',
                                            'champagne' => 'Warm gold', 'plain' => 'No picture'][$k] ?? '') ?></small>
                         </label>
                         <?php endforeach; ?>

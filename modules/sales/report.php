@@ -186,7 +186,7 @@ $csvUrl = 'report.php?' . salesFilterQuery($f, ['format' => 'csv', 'opts' => $op
         <div class="kpi" style="--k:#12a37f"><small>Gross profit</small><b><?= $h(salesShort($K['profit'])) ?></b>
             <em><?= $K['margin'] !== null ? number_format($K['margin'], 1) . '% margin' : 'No costs recorded' ?></em></div>
         <?php endif; ?>
-        <div class="kpi" style="--k:#c8963e"><small>Average sale</small><b><?= $h(salesShort($K['avg'])) ?></b>
+        <div class="kpi" style="--k:#f59e0b"><small>Average sale</small><b><?= $h(salesShort($K['avg'])) ?></b>
             <em><?= $P ? $delta(salesDelta($K['avg'], $P['avg'])) : '&nbsp;' ?></em></div>
         <div class="kpi" style="--k:#e0483e"><small>Still owed</small><b><?= $h(salesShort($K['outstanding'])) ?></b>
             <em><?= (int)$K['pending_delivery'] ?> awaiting delivery</em></div>
@@ -203,7 +203,7 @@ $csvUrl = 'report.php?' . salesFilterQuery($f, ['format' => 'csv', 'opts' => $op
                     <td class="r"><?= $pct((float)$r['revenue'], $K['revenue']) ?></td>
                     <?php if ($withProfit): ?><td class="r"><?= $h(number_format((float)$r['profit'])) ?></td><?php endif; ?></tr>
                 <?php endforeach; ?>
-                <?php if (!$D['bySeller']): ?><tr><td colspan="<?= $withProfit ? 5 : 4 ?>" class="r" style="text-align:center;color:#9c8891">No sales</td></tr><?php endif; ?>
+                <?php if (!$D['bySeller']): ?><tr><td colspan="<?= $withProfit ? 5 : 4 ?>" class="r" style="text-align:center;color:#94a3b8">No sales</td></tr><?php endif; ?>
                 </tbody>
             </table>
         </div>
@@ -216,7 +216,7 @@ $csvUrl = 'report.php?' . salesFilterQuery($f, ['format' => 'csv', 'opts' => $op
                     <td class="r"><?= (int)$r['units'] ?></td><td class="r"><?= $h(number_format((float)$r['revenue'])) ?></td>
                     <td class="r"><?= $r['k'] === 'paid_full' ? '—' : $h(number_format((float)$r['balance'])) ?></td></tr>
                 <?php endforeach; ?>
-                <?php if (!$D['byStatus']): ?><tr><td colspan="4" style="text-align:center;color:#9c8891">No sales</td></tr><?php endif; ?>
+                <?php if (!$D['byStatus']): ?><tr><td colspan="4" style="text-align:center;color:#94a3b8">No sales</td></tr><?php endif; ?>
                 </tbody>
             </table>
             <table style="margin-top:10px">
@@ -238,7 +238,7 @@ $csvUrl = 'report.php?' . salesFilterQuery($f, ['format' => 'csv', 'opts' => $op
                 <tr><td><?= $h(date('F Y', strtotime($r['k'] . '-01'))) ?></td><td class="r"><?= (int)$r['units'] ?></td><td class="r"><?= $h(number_format((float)$r['revenue'])) ?></td>
                     <?php if ($withProfit): ?><td class="r"><?= $h(number_format((float)$r['profit'])) ?></td><?php endif; ?></tr>
                 <?php endforeach; ?>
-                <?php if (!$D['byMonth']): ?><tr><td colspan="<?= $withProfit ? 4 : 3 ?>" style="text-align:center;color:#9c8891">No sales</td></tr><?php endif; ?>
+                <?php if (!$D['byMonth']): ?><tr><td colspan="<?= $withProfit ? 4 : 3 ?>" style="text-align:center;color:#94a3b8">No sales</td></tr><?php endif; ?>
                 </tbody>
             </table>
         </div>
@@ -250,7 +250,7 @@ $csvUrl = 'report.php?' . salesFilterQuery($f, ['format' => 'csv', 'opts' => $op
                 <tr><td><?= $h($r['k'] ?: 'Unknown') ?></td><td class="r"><?= (int)$r['units'] ?></td><td class="r"><?= $h(number_format((float)$r['revenue'])) ?></td>
                     <td class="r"><?= $pct((float)$r['units'], (float)$K['units']) ?></td></tr>
                 <?php endforeach; ?>
-                <?php if (!$D['byMake']): ?><tr><td colspan="4" style="text-align:center;color:#9c8891">No sales</td></tr><?php endif; ?>
+                <?php if (!$D['byMake']): ?><tr><td colspan="4" style="text-align:center;color:#94a3b8">No sales</td></tr><?php endif; ?>
                 </tbody>
             </table>
         </div>
@@ -289,7 +289,7 @@ $csvUrl = 'report.php?' . salesFilterQuery($f, ['format' => 'csv', 'opts' => $op
                 <td class="r"><?= $h(number_format((float)$s['sale_price'])) ?></td>
                 <?php if ($withProfit): ?>
                 <td class="r"><?php if ($profit !== null): ?><span class="<?= $profit >= 0 ? 'pos' : 'neg' ?>"><?= $h(number_format($profit)) ?></span>
-                    <small><?= (float)$s['sale_price'] > 0 ? number_format($profit / (float)$s['sale_price'] * 100, 1) . '%' : '' ?></small><?php else: ?><span style="color:#9c8891">—</span><?php endif; ?></td>
+                    <small><?= (float)$s['sale_price'] > 0 ? number_format($profit / (float)$s['sale_price'] * 100, 1) . '%' : '' ?></small><?php else: ?><span style="color:#94a3b8">—</span><?php endif; ?></td>
                 <?php endif; ?>
                 <td class="r"><?= $s['payment_status'] !== 'paid_full' && (float)$s['balance_amount'] > 0 ? '<span class="neg">' . $h(number_format((float)$s['balance_amount'])) . '</span>' : '—' ?></td>
                 <td><?= $h($s['sold_by_name'] ?? '—') ?></td>

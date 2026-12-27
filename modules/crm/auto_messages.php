@@ -160,7 +160,7 @@ $sample   = ['name' => 'Jane Wanjiru', 'agent_name' => (string)($me['name'] ?? '
 $hh       = static fn(int $h): string => sprintf('%02d:00', $h % 24) . ($h === 24 ? ' (midnight)' : '');
 $dt       = static fn(?string $v, string $f = 'j M, H:i'): string => $v ? date($f, strtotime($v)) : '—';
 $stageRgb = ['hot' => '224,72,62', 'lukewarm' => '227,154,25', 'cold' => '43,143,214', 'new' => '124,77,219',
-             'reserved' => '176,48,106', 'import_order' => '53,99,217', 'delivered' => '18,163,127', 'lost' => '138,125,131'];
+             'reserved' => '176,48,106', 'import_order' => '53,99,217', 'delivered' => '18,163,127', 'lost' => '100,116,139'];
 $chip = static function (string $v): string {
     $map = ['sent' => ['ok', 'Sent'], 'failed' => ['bad', 'Failed'], 'skipped' => ['', 'Skipped'], 'sending' => ['info', 'Sending'],
             'none' => ['', '—'], 'would send' => ['info', 'Would send']];
@@ -278,7 +278,7 @@ if ($ch['wa'] && !$green) {
     </section>
 
     <!-- 2. The check-in -->
-    <section class="ca-panel am-msg" style="--t-rgb:123,29,48">
+    <section class="ca-panel am-msg" style="--t-rgb:37,99,235">
         <div class="ca-panel-h">
             <h2><span class="ic"><i class="fa fa-mug-hot"></i></span>2 · Check-in</h2>
             <div class="form-check form-switch" title="Send the check-in">
@@ -384,7 +384,7 @@ if ($ch['wa'] && !$green) {
 
 <div class="ca-row b">
     <!-- Who is due -->
-    <section class="ca-panel" style="--t-rgb:200,150,62">
+    <section class="ca-panel" style="--t-rgb:217,119,6">
         <div class="ca-panel-h">
             <h2><span class="ic"><i class="fa fa-hourglass-half"></i></span>Due now</h2>
             <span class="aside"><?= (int)$stats['due'] ?> waiting<?= $stats['due'] > count($due) ? ', the first ' . count($due) . ' shown' : '' ?></span>
@@ -398,7 +398,7 @@ if ($ch['wa'] && !$green) {
                 <?php foreach ($due as $l): ?>
                     <tr>
                         <td><a href="view_lead.php?id=<?= (int)$l['id'] ?>"><?= e($l['name']) ?></a>
-                            <small><span class="am-stages d-inline-flex"><span style="--c:<?= $stageRgb[$l['stage']] ?? '138,125,131' ?>"><?= e(ucwords(str_replace('_', ' ', (string)$l['stage']))) ?></span></span>
+                            <small><span class="am-stages d-inline-flex"><span style="--c:<?= $stageRgb[$l['stage']] ?? '100,116,139' ?>"><?= e(ucwords(str_replace('_', ' ', (string)$l['stage']))) ?></span></span>
                                 <?= $l['agent_name'] ? ' ' . e($l['agent_name']) : '' ?></small></td>
                         <td><?= $l['kind'] === 'welcome' ? 'Welcome' : 'Check-in ' . (int)$l['seq'] ?></td>
                         <td><?= e($dt($l['due_at'])) ?></td>
@@ -414,7 +414,7 @@ if ($ch['wa'] && !$green) {
     </section>
 
     <!-- Who asked us to stop -->
-    <section class="ca-panel" style="--t-rgb:138,125,131">
+    <section class="ca-panel" style="--t-rgb:100,116,139">
         <div class="ca-panel-h">
             <h2><span class="ic"><i class="fa fa-hand"></i></span>Asked not to be messaged</h2>
             <span class="aside"><?= (int)$stats['optedOut'] ?></span>

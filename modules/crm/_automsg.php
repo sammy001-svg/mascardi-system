@@ -277,7 +277,7 @@ function amEmailHtml(string $subject, string $text, string $unsubUrl): string
         $p = nl2br($h(trim($p)));
         $p = preg_replace_callback('~\b((?:https?://|www\.)[^\s<]+[^\s<.,;:!?)])~i', static function (array $m): string {
             $href = stripos($m[1], 'http') === 0 ? $m[1] : 'https://' . $m[1];
-            return '<a href="' . $href . '" style="color:#7b1d30;font-weight:bold;text-decoration:none">' . $m[1] . '</a>';
+            return '<a href="' . $href . '" style="color:#1d4ed8;font-weight:bold;text-decoration:none">' . $m[1] . '</a>';
         }, $p);
         $paras .= '<p style="margin:0 0 16px">' . $p . '</p>';
     }
@@ -286,7 +286,7 @@ function amEmailHtml(string $subject, string $text, string $unsubUrl): string
     $mail = trim((string)($cc['email'] ?? ''));
     $contact = array_filter([
         $tel !== ''  ? 'Tel: ' . $h($tel) : '',
-        $mail !== '' ? '<a href="mailto:' . $h($mail) . '" style="color:#7b1d30;text-decoration:none">' . $h($mail) . '</a>' : '',
+        $mail !== '' ? '<a href="mailto:' . $h($mail) . '" style="color:#1d4ed8;text-decoration:none">' . $h($mail) . '</a>' : '',
         $web !== ''  ? $h($web) : '',
     ]);
     $brand = $logo !== ''
@@ -294,19 +294,19 @@ function amEmailHtml(string $subject, string $text, string $unsubUrl): string
         : '<span style="font-size:22px;font-weight:bold;letter-spacing:3px;color:#ffffff;text-transform:uppercase">' . $h($co) . '</span>';
     $why = 'You are receiving this because you enquired with ' . $h($co) . '.';
     $out = $unsubUrl !== ''
-        ? ' <a href="' . $h($unsubUrl) . '" style="color:#7b1d30">Stop these e-mails</a>.'
+        ? ' <a href="' . $h($unsubUrl) . '" style="color:#1d4ed8">Stop these e-mails</a>.'
         : ' Reply with STOP and we will not write again.';
 
     return '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . $h($subject) . '</title></head>'
-         . '<body style="margin:0;padding:0;background:#f4eff1;font-family:Arial,Helvetica,sans-serif;color:#1f1418">'
-         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4eff1"><tr><td align="center" style="padding:28px 12px">'
+         . '<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a">'
+         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9"><tr><td align="center" style="padding:28px 12px">'
          . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden">'
-         . '<tr><td style="background:#7b1d30;padding:24px 30px">' . $brand . '</td></tr>'
-         . '<tr><td style="height:4px;line-height:4px;font-size:0;background:#c8963e">&nbsp;</td></tr>'
-         . '<tr><td style="padding:32px 30px 8px;font-size:15px;line-height:1.65;color:#1f1418">' . $paras
-         . '<p style="margin:22px 0 0">Kind regards,<br><b>Karl</b><br><span style="color:#8a7d83;font-size:13px">Customer Care · ' . $h($co) . '</span></p></td></tr>'
-         . ($contact ? '<tr><td style="padding:18px 30px 26px;font-size:13px;color:#5e4a52;border-top:1px solid #f1e8eb">' . implode(' &nbsp;·&nbsp; ', $contact) . '</td></tr>' : '')
-         . '<tr><td style="background:#faf6f7;padding:16px 30px;font-size:11.5px;line-height:1.6;color:#8a7d83">' . $why . $out
+         . '<tr><td style="background:#1d4ed8;padding:24px 30px">' . $brand . '</td></tr>'
+         . '<tr><td style="height:4px;line-height:4px;font-size:0;background:#60a5fa">&nbsp;</td></tr>'
+         . '<tr><td style="padding:32px 30px 8px;font-size:15px;line-height:1.65;color:#0f172a">' . $paras
+         . '<p style="margin:22px 0 0">Kind regards,<br><b>Karl</b><br><span style="color:#64748b;font-size:13px">Customer Care · ' . $h($co) . '</span></p></td></tr>'
+         . ($contact ? '<tr><td style="padding:18px 30px 26px;font-size:13px;color:#475569;border-top:1px solid #e2e8f0">' . implode(' &nbsp;·&nbsp; ', $contact) . '</td></tr>' : '')
+         . '<tr><td style="background:#f8fafc;padding:16px 30px;font-size:11.5px;line-height:1.6;color:#64748b">' . $why . $out
          . ($addr !== '' ? '<br>' . $h($addr) : '') . '</td></tr>'
          . '</table></td></tr></table></body></html>';
 }

@@ -50,19 +50,20 @@ if ($state === 'invalid') http_response_code(404);
 <style>
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
-       font-family: Inter, 'Helvetica Neue', Arial, sans-serif; color: #1f1418; background: #f4eff1; }
-.card { width: 100%; max-width: 460px; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 18px 50px rgba(40, 10, 20, .14); }
-.top { background: linear-gradient(135deg, #7b1d30, #a3324b); padding: 24px 28px; color: #fff; }
+       font-family: Inter, 'Helvetica Neue', Arial, sans-serif; color: #0f172a; background: #f1f5f9; }
+.card { width: 100%; max-width: 460px; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 18px 50px rgba(15, 23, 42, .14); }
+.top { background: linear-gradient(135deg, #1d4ed8, #2563eb); padding: 24px 28px; color: #fff; }
 .top img { height: 42px; max-width: 220px; display: block; }
 .top b { font-size: 20px; letter-spacing: .12em; text-transform: uppercase; }
-.rule { height: 4px; background: #c8963e; }
+.rule { height: 4px; background: #60a5fa; }
 .body { padding: 28px; }
 h1 { margin: 0 0 10px; font-size: 20px; }
-p { margin: 0 0 14px; font-size: 15px; line-height: 1.6; color: #5e4a52; }
-button { width: 100%; height: 48px; border: 0; border-radius: 12px; font: 700 15px Inter, Arial, sans-serif; cursor: pointer; color: #3b0c17;
-         background: linear-gradient(135deg, #f3d9a0, #d9ab55); }
-.foot { padding: 14px 28px 22px; font-size: 13px; color: #9c8891; border-top: 1px solid #f1e8eb; }
-.foot a { color: #7b1d30; }
+p { margin: 0 0 14px; font-size: 15px; line-height: 1.6; color: #475569; }
+button { width: 100%; height: 48px; border: 0; border-radius: 12px; font: 700 15px Inter, Arial, sans-serif; cursor: pointer; color: #fff;
+         background: #2563eb; }
+button:hover { background: #1d4ed8; }
+.foot { padding: 14px 28px 22px; font-size: 13px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+.foot a { color: #1d4ed8; }
 </style>
 </head>
 <body>

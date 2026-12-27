@@ -18,7 +18,7 @@
 .ar-card.is-red { border-color: rgba(220, 38, 38, .35); box-shadow: 0 0 0 1px rgba(220, 38, 38, .12), var(--sh-sm); }
 .ar-who { display: flex; align-items: center; gap: 12px; }
 .ar-av { position: relative; width: 46px; height: 46px; flex: 0 0 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 15px; color: #fff; background: linear-gradient(135deg, var(--brand), #d9ab55); }
+    font-weight: 800; font-size: 15px; color: #fff; background: linear-gradient(135deg, var(--brand), #60a5fa); }
 .ar-av .dot { position: absolute; right: -1px; bottom: -1px; width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid var(--surface); background: #9ca3af; }
 .ar-av .dot.on { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .25); }
 .ar-who b { display: block; font-size: 15px; color: var(--text); }
@@ -71,7 +71,7 @@
 .ar-date span { font-size: 11.5px; color: var(--text-3); }
 .ar-time { min-width: 230px; }
 .ar-track { position: relative; height: 14px; border-radius: 7px; background: var(--surface-alt); border: 1px solid var(--border); overflow: hidden; }
-.ar-track i { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, var(--brand), #d9ab55); border-radius: 4px; min-width: 3px; }
+.ar-track i { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, var(--brand), #60a5fa); border-radius: 4px; min-width: 3px; }
 .ar-track .noon { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--text-3); opacity: .35; }
 .ar-ticks { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--text-3); margin-top: 2px; }
 .ar-mins { font-weight: 800; white-space: nowrap; }

@@ -5,9 +5,9 @@
    loaded after style.css and scoped under body.adm, so no other role and no
    other screen is touched. The workshop keeps its own interface.
 
-   Colours: the pages wear the system's own colours, the same as every other
-   screen; only the navbar is the house maroon, and that maroon is shared with
-   every sidebar in the system (the --nav-* tokens at the end of style.css).
+   Colours: the system's own, the same as every other screen: blue on slate,
+   and the navbar in the original navy with blue for the item you are on (the
+   --nav-* tokens at the end of style.css).
 
    The --adm-* names below are aliases. The page ones point at the system's
    tokens (--brand, --surface, --text…), so the admin dashboard and the module
@@ -40,7 +40,7 @@ body.adm {
     --adm-mute:        #64748b;  --adm-mute-soft: #f1f5f9;  --adm-mute-ink: #475569;
     --adm-hot:         #dc2626;  --adm-hot-soft:  #fee2e2;  --adm-hot-ink:  #991b1b;
 
-    /* The navbar: the house maroon, as in every portal */
+    /* The navbar: the system's navy, as in every portal */
     --adm-side-1:      var(--nav-1);
     --adm-side-2:      var(--nav-2);
     --adm-side-ink:    var(--nav-ink);
@@ -80,23 +80,23 @@ body.adm .app-sidebar {
     background: linear-gradient(180deg, var(--adm-side-1) 0%, var(--adm-side-2) 100%);
     border-right: 0;
     border-radius: 0 22px 22px 0;
-    box-shadow: 6px 0 28px rgba(60, 10, 20, .18);
+    box-shadow: 6px 0 28px rgba(2, 6, 23, .22);
 }
-body.adm .app-sidebar::-webkit-scrollbar-thumb { background: rgba(255, 241, 236, .18); }
+body.adm .app-sidebar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); }
 body.adm .sidebar-brand {
     position: relative; gap: 11px; padding: 20px 16px 22px; border-bottom: 0;
 }
 body.adm .sidebar-brand::after {
     content: ''; position: absolute; left: 50%; bottom: 8px; width: 46%; height: 1px;
     transform: translateX(-50%);
-    background: linear-gradient(90deg, transparent, rgba(221, 184, 113, .55), transparent);
+    background: linear-gradient(90deg, transparent, rgba(96, 165, 250, .45), transparent);
 }
 body.adm .brand-logo {
     width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px;
-    background: rgba(255, 241, 236, .08);
-    border: 1.5px solid rgba(221, 184, 113, .65);
-    box-shadow: inset 0 0 0 3px rgba(91, 18, 33, .6);
-    color: #f1d9a8; font-size: 18px; animation: none;
+    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    border: 0;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, .4);
+    color: #fff; font-size: 18px; animation: none;
 }
 body.adm .brand-logo img { border-radius: 8px; }
 /* A long company name wraps to a second line rather than being cut off: the
@@ -104,36 +104,36 @@ body.adm .brand-logo img { border-radius: 8px; }
 body.adm .brand-text { min-width: 0; }
 body.adm .brand-name {
     font-family: var(--adm-serif); font-size: 17px; font-weight: 700; letter-spacing: 0; line-height: 1.15;
-    color: #fbefe6; white-space: normal; overflow-wrap: anywhere;
+    color: #f0f6ff; white-space: normal; overflow-wrap: anywhere;
 }
 body.adm .brand-sub {
     margin-top: 3px; font-size: 9.5px !important; font-weight: 700 !important;
     letter-spacing: .24em !important; text-transform: uppercase;
-    color: rgba(241, 217, 168, .78) !important;
+    color: rgba(147, 197, 253, .75) !important;
 }
 body.adm .sidebar-nav { padding: 4px 10px 10px; }
 body.adm .nav-section,
 body.adm .nav-section.nav-group-head {
-    color: rgba(255, 241, 236, .46); font-size: 9.5px; letter-spacing: .18em;
+    color: rgba(226, 236, 255, .42); font-size: 9.5px; letter-spacing: .18em;
 }
-body.adm .nav-section.nav-group-head:hover { background: var(--adm-side-hover); color: rgba(255, 241, 236, .75); }
-body.adm .nav-section.nav-group-head .nav-group-dot { background: #f1d9a8; }
+body.adm .nav-section.nav-group-head:hover { background: var(--adm-side-hover); color: rgba(226, 236, 255, .75); }
+body.adm .nav-section.nav-group-head .nav-group-dot { background: #3b82f6; }
 body.adm .nav-item {
     color: var(--adm-side-ink); font-size: 13px; font-weight: 500; gap: 11px;
     padding: 10px 12px; margin-bottom: 3px; border-radius: 10px; border-left: 0;
 }
-body.adm .nav-item i { font-size: 14.5px; width: 20px; color: rgba(255, 241, 236, .78); }
+body.adm .nav-item i { font-size: 14.5px; width: 20px; color: rgba(226, 236, 255, .7); }
 body.adm .nav-item:hover { background: var(--adm-side-hover); color: #fff; transform: translateX(3px); }
 body.adm .nav-item.active {
-    background: var(--adm-cream); color: #6a1828; font-weight: 600;
-    box-shadow: 0 4px 14px rgba(30, 4, 10, .22); animation: none;
+    background: var(--adm-cream); color: var(--nav-active-ink); font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .38); animation: none;
 }
-body.adm .nav-item.active i { color: #7b1d30; }
+body.adm .nav-item.active i { color: var(--nav-active-ico); }
 body.adm .nav-badge,
 body.adm .nav-item [style*="border-radius:10px"][style*="position:absolute"] {
-    background: var(--adm-cream) !important; color: #6a1828 !important; font-weight: 700;
+    background: var(--adm-cream) !important; color: var(--nav-active-ink) !important; font-weight: 700;
 }
-body.adm .nav-item.active .nav-badge { background: #7b1d30 !important; color: #fff !important; }
+body.adm .nav-item.active .nav-badge { background: #2563eb !important; color: #fff !important; }
 body.adm .app-sidebar.collapsed .nav-item.active { background: var(--adm-cream); }
 
 /* The foot: support and the person signed in */
@@ -143,16 +143,16 @@ body.adm .sidebar-footer.adm-side-foot {
 }
 .adm-help {
     border: 1px solid var(--adm-side-line); border-radius: 14px; padding: 12px;
-    background: rgba(255, 241, 236, .05);
+    background: rgba(255, 255, 255, .04);
 }
 .adm-help-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.adm-help-top i { font-size: 18px; color: #f1d9a8; }
+.adm-help-top i { font-size: 18px; color: #93c5fd; }
 .adm-help-top div { min-width: 0; }
-.adm-help-top b { display: block; color: #fbefe6; font-size: 13px; font-weight: 600; line-height: 1.2; }
+.adm-help-top b { display: block; color: #f0f6ff; font-size: 13px; font-weight: 600; line-height: 1.2; }
 .adm-help-top span { display: block; color: var(--adm-side-ink-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm-help-btn {
     display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
-    background: var(--adm-cream); color: #6a1828 !important; border: 0; border-radius: 10px;
+    background: #2563eb; color: #fff !important; border: 0; border-radius: 10px;
     padding: 8px 12px; font-size: 12.5px; font-weight: 600; text-decoration: none !important;
     transition: filter .15s, transform .15s;
 }
@@ -161,7 +161,7 @@ body.adm .sidebar-footer.adm-side-foot {
 .adm-me-av {
     position: relative; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center; overflow: visible;
-    background: #f3e2d6; color: #7b1d30; font-family: var(--adm-serif); font-weight: 700; font-size: 17px;
+    background: #dbeafe; color: #1d4ed8; font-family: var(--adm-serif); font-weight: 700; font-size: 17px;
 }
 .adm-me-av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .adm-me-av::after {
@@ -169,7 +169,7 @@ body.adm .sidebar-footer.adm-side-foot {
     background: #4cc27b; border: 2px solid var(--adm-side-2);
 }
 .adm-me-text { min-width: 0; flex: 1; line-height: 1.25; }
-.adm-me-text b { display: block; color: #fbefe6; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-me-text b { display: block; color: #f0f6ff; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm-me-text span { display: block; color: var(--adm-side-ink-2); font-size: 11.5px; }
 .adm-me-menu {
     border: 0; background: transparent; color: var(--adm-side-ink); width: 30px; height: 30px; border-radius: 8px;
@@ -186,25 +186,25 @@ body.adm .nav-fly-head {
     font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.2;
     transition: background .15s, color .15s, box-shadow .2s;
 }
-body.adm .nav-fly-head .gi { width: 20px; flex: 0 0 20px; text-align: center; font-size: 14.5px; color: rgba(255, 241, 236, .78); transition: transform .18s ease, color .15s; }
+body.adm .nav-fly-head .gi { width: 20px; flex: 0 0 20px; text-align: center; font-size: 14.5px; color: rgba(226, 236, 255, .7); transition: transform .18s ease, color .15s; }
 body.adm .nav-fly-head .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.adm .nav-fly-head .chev { font-size: 9px; opacity: .45; transition: transform .2s ease, opacity .2s; }
 body.adm .nav-fly-head:hover,
 body.adm .nav-fly-head[aria-expanded="true"] { background: var(--adm-side-hover); color: #fff; }
-body.adm .nav-fly-head:hover .gi { transform: scale(1.14); color: #f1d9a8; }
-body.adm .nav-fly-head[aria-expanded="true"] .chev { opacity: 1; transform: translateX(3px); color: #f1d9a8; }
-body.adm .nav-fly-head[aria-expanded="true"] { box-shadow: inset 0 0 0 1px rgba(241, 217, 168, .28); }
-body.adm .nav-fly-head:focus-visible { outline: 2px solid rgba(241, 217, 168, .75); outline-offset: 1px; }
+body.adm .nav-fly-head:hover .gi { transform: scale(1.14); color: #93c5fd; }
+body.adm .nav-fly-head[aria-expanded="true"] .chev { opacity: 1; transform: translateX(3px); color: #93c5fd; }
+body.adm .nav-fly-head[aria-expanded="true"] { box-shadow: inset 0 0 0 1px rgba(147, 197, 253, .28); }
+body.adm .nav-fly-head:focus-visible { outline: 2px solid rgba(147, 197, 253, .75); outline-offset: 1px; }
 /* The section holding the page you are on, marked as the page itself is. */
-body.adm .nav-fly-head.has-active { background: var(--adm-cream); color: #6a1828; font-weight: 600; box-shadow: 0 4px 14px rgba(30, 4, 10, .22); }
+body.adm .nav-fly-head.has-active { background: var(--adm-cream); color: var(--nav-active-ink); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .38); }
 body.adm .nav-fly-head.has-active .gi,
-body.adm .nav-fly-head.has-active .chev { color: #7b1d30; opacity: .9; }
+body.adm .nav-fly-head.has-active .chev { color: var(--nav-active-ico); opacity: .9; }
 .nav-fly-count {
     min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
-    background: #f1d9a8; color: #5d1423; font-size: 10px; font-weight: 800; line-height: 1;
+    background: #3b82f6; color: #fff; font-size: 10px; font-weight: 800; line-height: 1;
 }
 .nav-fly-count[hidden] { display: none; }
-body.adm .nav-fly-head.has-active .nav-fly-count { background: #7b1d30; color: #fff; }
+body.adm .nav-fly-head.has-active .nav-fly-count { background: #2563eb; color: #fff; }
 
 /* The rail: the sidebar folded down to its icons. */
 body.adm .app-sidebar.collapsed { width: 78px; }
@@ -220,7 +220,7 @@ body.adm .app-sidebar.collapsed .nav-fly-count { position: absolute; top: 3px; r
     position: fixed; top: 0; left: 0; z-index: 1035; width: 272px;
     padding: 8px; border-radius: 16px;
     background: var(--adm-surface); border: 1px solid var(--adm-line); color: var(--adm-ink);
-    box-shadow: 0 18px 44px rgba(60, 12, 22, .22), 0 2px 8px rgba(60, 12, 22, .08);
+    box-shadow: 0 18px 44px rgba(15, 23, 42, .22), 0 2px 8px rgba(15, 23, 42, .08);
     opacity: 0; visibility: hidden; pointer-events: none;
     transform: translateX(-8px) scale(.985); transform-origin: 0 var(--fly-y, 24px);
     transition: opacity .16s ease, transform .2s cubic-bezier(.22, .61, .36, 1), visibility 0s linear .2s;
@@ -233,7 +233,7 @@ body.adm .app-sidebar.collapsed .nav-fly-count { position: absolute; top: 3px; r
     background: var(--adm-surface); border-left: 1px solid var(--adm-line); border-bottom: 1px solid var(--adm-line);
     border-bottom-left-radius: 3px; transform: translateY(-50%) rotate(45deg);
 }
-/* A gold hairline over the top, the house signature */
+/* A blue hairline over the top, the navbar's accent */
 .nav-fly::after {
     content: ''; position: absolute; left: 18px; right: 18px; top: -1px; height: 2px; border-radius: 2px;
     background: linear-gradient(90deg, transparent, var(--nav-gold-line), transparent); opacity: .9;
@@ -258,7 +258,7 @@ body.adm .nav-fly .nav-item {
     margin: 0; padding: 9px 10px; border-radius: 10px; color: var(--adm-ink); font-size: 13px; gap: 11px;
     animation: none; box-shadow: none;
 }
-/* The panel is the navbar opened out, so it keeps the navbar's maroon for
+/* The panel is the navbar opened out, so it keeps the navbar's blue for
    what is hovered and what is current, on the page's own surface. */
 body.adm .nav-fly .nav-item i { width: 18px; color: var(--adm-ink-3); font-size: 13.5px; }
 body.adm .nav-fly .nav-item:hover,
@@ -269,13 +269,13 @@ body.adm .nav-fly .nav-item:focus-visible { box-shadow: inset 0 0 0 2px var(--na
 body.adm .nav-fly .nav-item.active { background: var(--nav-accent-soft); color: var(--nav-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--nav-accent); }
 body.adm .nav-fly .nav-item.active i { color: var(--nav-accent); }
 body.adm .nav-fly .nav-badge,
-body.adm .nav-fly .nav-item [style*="border-radius:10px"][style*="position:absolute"] { background: var(--nav-1) !important; color: #fff !important; }
-body.adm .nav-fly .nav-item.active .nav-badge { background: var(--nav-1) !important; }
+body.adm .nav-fly .nav-item [style*="border-radius:10px"][style*="position:absolute"] { background: var(--nav-accent) !important; color: #fff !important; }
+body.adm .nav-fly .nav-item.active .nav-badge { background: var(--nav-accent) !important; }
 [data-theme="dark"] .nav-fly {
-    border-color: rgba(221, 184, 113, .16);
-    box-shadow: 0 22px 54px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .3), 0 0 36px rgba(155, 43, 66, .18);
+    border-color: rgba(96, 165, 250, .16);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .3), 0 0 36px rgba(59, 130, 246, .18);
 }
-[data-theme="dark"] .nav-fly::before { border-color: rgba(221, 184, 113, .16); }
+[data-theme="dark"] .nav-fly::before { border-color: rgba(96, 165, 250, .16); }
 
 /* On a phone the panel slides over the menu drawer, with a way back. */
 .nav-fly.sheet {

@@ -41,7 +41,7 @@ function crmaStages(): array
     return [
         'new' => ['New', '#7c4ddb'], 'hot' => ['Hot', '#e0483e'], 'lukewarm' => ['Lukewarm', '#e39a19'],
         'cold' => ['Cold', '#2b8fd6'], 'reserved' => ['Reserved', '#b0306a'], 'import_order' => ['Import order', '#3563d9'],
-        'delivered' => ['Delivered', '#12a37f'], 'lost' => ['Lost', '#8a7d83'],
+        'delivered' => ['Delivered', '#12a37f'], 'lost' => ['Lost', '#64748b'],
     ];
 }
 
@@ -58,7 +58,7 @@ function crmaActivityTypes(): array
         'call' => ['Calls', 'fa-phone', '#12a37f'], 'whatsapp' => ['WhatsApp', 'fa-comment-dots', '#25a35a'],
         'email' => ['E-mails', 'fa-envelope', '#3563d9'], 'visit' => ['Visits', 'fa-location-dot', '#e39a19'],
         'test_drive' => ['Test drives', 'fa-car-side', '#7c4ddb'], 'meeting' => ['Meetings', 'fa-users', '#2b8fd6'],
-        'note' => ['Notes', 'fa-note-sticky', '#8a7d83'],
+        'note' => ['Notes', 'fa-note-sticky', '#64748b'],
     ];
 }
 
