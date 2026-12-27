@@ -1,8 +1,7 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
 requireLogin();
-canAccess('quick_assessments') || die('Access denied.');
-canWrite('quick_assessments') || die('Permission denied.');
 
 // ── One form, two modes ──────────────────────────────────────────────────────
 // ?id= turns this page into an edit of that assessment. Editing shares the form
@@ -11,6 +10,7 @@ canWrite('quick_assessments') || die('Permission denied.');
 // added. Anyone who may create an assessment may correct one — that is the same
 // judgement, and a wrong tyre note is worth fixing rather than re-keying.
 $db = getDB();
+qaEnsureSchema($db);
 $errors = [];
 
 $editId   = (int)($_GET['id'] ?? $_POST['edit_id'] ?? 0);
@@ -24,8 +24,19 @@ if ($editId) {
         redirect(BASE_URL . '/modules/quick_assessments/index.php');
     }
 }
-$isEdit    = (bool)$existing;
-$pageTitle = $isEdit ? 'Edit Quick Assessment' : 'New Quick Assessment';
+$isEdit = (bool)$existing;
+
+// ── And two names ────────────────────────────────────────────────────────────
+// The Client Service Assessment (CS) is this form, field for field, with this
+// document and its Terms of Business: modules/assessments/cs.php sets
+// $assessDesk = 'cs' and includes this file. It is numbered CS-0001 and marked
+// desk = 'cs'; see _schema.php. A CS is one of the workshop's five checks, so
+// whoever may record those may record it.
+$csMode  = ($assessDesk ?? '') === 'cs' || ($_GET['desk'] ?? '') === 'cs' || qaIsCs($existing);
+if (!qaCanSee($csMode)) die('Access denied.');
+if (!qaCanWrite($csMode)) die('Permission denied.');
+$docName   = $csMode ? 'Client Service Assessment' : 'Quick Assessment';
+$pageTitle = ($isEdit ? 'Edit ' : 'New ') . $docName . ($csMode ? ' (CS)' : '');
 
 // ── Inline migration: run once, safe to repeat ────────────────────────────
 // Adds new columns to quick_assessments if they don't exist yet.
@@ -59,6 +70,44 @@ if ($preBookingId) {
     } catch (\Throwable $e) {}
 }
 
+/* Arriving from the assessment picker on a booking or a vehicle, the vehicle
+   and its client come along as ?car_id= and ?client_id=, so the details are
+   filled in from the records on file wherever the booking does not have them. */
+$preCarId    = (int)($_POST['car_id'] ?? $_GET['car_id'] ?? ($existing['car_id'] ?? 0));
+$preClientId = (int)($_GET['client_id'] ?? 0);
+$preCar = null; $preClient = null;
+if ($preCarId) {
+    try {
+        $s = $db->prepare("SELECT id, make, model, year, registration_number, owner_name, owner_phone, owner_email, client_id, service_client_id
+                             FROM cars WHERE id = ?");
+        $s->execute([$preCarId]);
+        $preCar = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!$preCar) $preCarId = 0;
+        elseif (!$preClientId) $preClientId = (int)($preCar['client_id'] ?: $preCar['service_client_id']);
+    } catch (\Throwable $e) { $preCarId = 0; }
+}
+if (!$preClientId && $preBooking && !empty($preBooking['client_id'])) $preClientId = (int)$preBooking['client_id'];
+if ($preClientId) {
+    try {
+        $s = $db->prepare("SELECT name, phone, email FROM clients WHERE id = ?");
+        $s->execute([$preClientId]);
+        $preClient = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (\Throwable $e) {}
+}
+$first = static function (...$v): string {
+    foreach ($v as $x) { $x = trim((string)($x ?? '')); if ($x !== '') return $x; }
+    return '';
+};
+$prefill = [
+    'car_make'         => $first($preBooking['car_make'] ?? '', $preCar['make'] ?? ''),
+    'car_model'        => $first($preBooking['car_model'] ?? '', $preCar['model'] ?? ''),
+    'car_registration' => $first($preBooking['car_registration'] ?? '', $preCar['registration_number'] ?? ''),
+    'car_year'         => $first($preCar['year'] ?? ''),
+    'client_name'      => $first($preBooking['client_name'] ?? '', $preClient['name'] ?? '', $preCar['owner_name'] ?? ''),
+    'client_phone'     => $first($preBooking['client_phone'] ?? '', $preClient['phone'] ?? '', $preCar['owner_phone'] ?? ''),
+    'client_email'     => $first($preBooking['client_email'] ?? '', $preClient['email'] ?? '', $preCar['owner_email'] ?? ''),
+];
+
 // Service bookings for the dropdown — fetch client + vehicle fields
 $bookings = [];
 try {
@@ -84,6 +133,21 @@ try {
             ORDER BY id DESC LIMIT 100
         ")->fetchAll(PDO::FETCH_ASSOC);
     } catch (\Throwable $e2) { $bookings = []; }
+}
+// The booking this assessment came from, or is already linked to, is always
+// in the list even when it is older than the hundred shown; otherwise the
+// selection, and the link, would be lost on save.
+$__haveB = array_map('intval', array_column($bookings, 'id'));
+foreach (array_unique(array_filter([$preBookingId, (int)($existing['service_booking_id'] ?? 0)])) as $__bid) {
+    if (in_array($__bid, $__haveB, true)) continue;
+    try {
+        $s = $db->prepare("SELECT sb.id, sb.booking_number,
+                                  COALESCE(cl.name, sb.client_name) AS client_name, COALESCE(cl.phone, sb.client_phone) AS client_phone,
+                                  COALESCE(cl.email, '') AS client_email, sb.car_make, sb.car_model, sb.car_registration
+                             FROM service_bookings sb LEFT JOIN clients cl ON cl.id = sb.client_id WHERE sb.id = ?");
+        $s->execute([$__bid]);
+        if ($__b = $s->fetch(PDO::FETCH_ASSOC)) array_unshift($bookings, $__b);
+    } catch (\Throwable $e) {}
 }
 
 // Check items definition
@@ -142,12 +206,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!array_key_exists($overall, $overallOptions))      $errors[] = 'Please select an overall condition.';
     if ($clientEmail && !filter_var($clientEmail, FILTER_VALIDATE_EMAIL)) $errors[] = 'Invalid email address.';
 
+    // The vehicle and the customer on file, so the assessment shows in the
+    // vehicle's history and in the customer's portal. Free text stays as typed.
+    [$linkCarId, $linkClientId] = qaResolveCar($db, $bookingId, $carReg, (int)($_POST['car_id'] ?? 0) ?: null);
+
     if (empty($errors) && $isEdit) {
         try {
             // assessment_number and created_by are deliberately left alone — the
             // reference on a printed copy must keep pointing at the same record.
             $db->prepare("
                 UPDATE quick_assessments SET
+                    car_id = COALESCE(?, car_id), client_id = COALESCE(?, client_id),
                     assessment_date=?, car_make=?, car_model=?, car_registration=?, car_year=?,
                     client_name=?, client_phone=?, client_email=?, service_booking_id=?,
                     check_tyres=?, check_lights=?, check_exterior=?, check_engine=?,
@@ -158,6 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     updated_at=NOW()
                 WHERE id=?
             ")->execute([
+                $linkCarId, $linkClientId,
                 $aDate, $carMake, $carModel, $carReg, $carYear,
                 $clientName, $clientPhone, $clientEmail, $bookingId,
                 $checkVals['tyres'],    $checkVals['lights'],  $checkVals['exterior'], $checkVals['engine'],
@@ -168,8 +238,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $editId,
             ]);
             logActivity('update', 'quick_assessments', $editId,
-                "Edited quick assessment {$existing['assessment_number']}");
-            setFlash('success', "Quick assessment {$existing['assessment_number']} updated.");
+                "Edited " . strtolower($docName) . " {$existing['assessment_number']}");
+            setFlash('success', "{$docName} {$existing['assessment_number']} updated.");
             redirect(BASE_URL . '/modules/quick_assessments/view.php?id=' . $editId);
         } catch (\Throwable $e) {
             $errors[] = $e->getMessage();
@@ -178,19 +248,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (empty($errors) && !$isEdit) {
         try {
-            $num = nextNumber('quick_assessments', 'assessment_number', 'QA');
+            $num = nextNumber('quick_assessments', 'assessment_number', $csMode ? 'CS' : 'QA');
             $db->prepare("
                 INSERT INTO quick_assessments
-                    (assessment_number, assessment_date,
+                    (assessment_number, desk, car_id, client_id, assessment_date,
                      car_make, car_model, car_registration, car_year,
                      client_name, client_phone, client_email, service_booking_id,
                      check_tyres, check_lights, check_exterior, check_engine,
                      check_interior, check_brakes, check_fluids, check_electrical,
                      check_jack, check_dents, check_items_left, check_mileage, check_fuel_level, check_radio,
                      overall_condition, observations, recommended_services, assessed_by, created_by)
-                VALUES (?,?,  ?,?,?,?,  ?,?,?,?,  ?,?,?,?,  ?,?,?,?,  ?,?,?,?,?,?,  ?,?,?,?,?)
+                VALUES (?,?,?,?,?,  ?,?,?,?,  ?,?,?,?,  ?,?,?,?,  ?,?,?,?,  ?,?,?,?,?,?,  ?,?,?,?,?)
             ")->execute([
-                $num, $aDate,
+                $num, $csMode ? 'cs' : null, $linkCarId, $linkClientId, $aDate,
                 $carMake, $carModel, $carReg, $carYear,
                 $clientName, $clientPhone, $clientEmail, $bookingId,
                 $checkVals['tyres'],     $checkVals['lights'],  $checkVals['exterior'], $checkVals['engine'],
@@ -200,7 +270,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $overall, $observations, $recommended, $assessedBy, authUser()['id'] ?? null,
             ]);
             $newId = (int)$db->lastInsertId();
-            setFlash('success', "Quick assessment {$num} saved.");
+            logActivity('create', 'quick_assessments', $newId, "New " . strtolower($docName) . " {$num}");
+            setFlash('success', "{$docName} {$num} saved. Print it for the customer to sign, with the Terms of Business.");
             redirect(BASE_URL . '/modules/quick_assessments/view.php?id=' . $newId);
         } catch (\Throwable $e) {
             $errors[] = $e->getMessage();
@@ -217,13 +288,18 @@ include __DIR__ . '/../../includes/header.php';
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0">
+        <?php if ($csMode): ?>
+        <span class="badge me-2" style="background:#7c3aed;font-size:12px"><i class="fa fa-user-check me-1"></i>CS</span>
+        <?php else: ?>
         <i class="fa fa-magnifying-glass-chart me-2 text-primary"></i>
-        <?= $isEdit ? 'Edit Quick Assessment' : 'New Quick Assessment' ?>
+        <?php endif; ?>
+        <?= e(($isEdit ? 'Edit ' : 'New ') . $docName) ?>
         <?php if ($isEdit): ?>
         <span class="text-muted fw-normal" style="font-size:14px">· <?= e($existing['assessment_number']) ?></span>
         <?php endif; ?>
     </h5>
-    <a href="<?= $isEdit ? 'view.php?id=' . $editId : 'index.php' ?>" class="btn btn-sm btn-outline-secondary">
+    <?php /* Absolute: the CS page includes this form from modules/assessments/. */ ?>
+    <a href="<?= e($isEdit ? BASE_URL . '/modules/quick_assessments/view.php?id=' . $editId : qaListUrl($csMode ? ['desk' => 'cs'] : null)) ?>" class="btn btn-sm btn-outline-secondary">
         <i class="fa fa-arrow-left me-1"></i>Back
     </a>
 </div>
@@ -234,6 +310,7 @@ include __DIR__ . '/../../includes/header.php';
 
 <form method="POST">
 <?php if ($isEdit): ?><input type="hidden" name="edit_id" value="<?= $editId ?>"><?php endif; ?>
+<?php if ($preCarId): ?><input type="hidden" name="car_id" value="<?= (int)$preCarId ?>"><?php endif; ?>
 
     <!-- ── Service Booking (top, full-width) ───────────────────────────────── -->
     <div class="card mb-4 border-primary border-opacity-50">
@@ -275,26 +352,26 @@ include __DIR__ . '/../../includes/header.php';
                             <label class="form-label small fw-semibold">Make <span class="text-danger">*</span></label>
                             <input type="text" name="car_make" id="carMake" class="form-control"
                                    placeholder="e.g. Toyota"
-                                   value="<?= e($p['car_make'] ?? $preBooking['car_make'] ?? '') ?>">
+                                   value="<?= e($p['car_make'] ?? $prefill['car_make']) ?>">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Model</label>
                             <input type="text" name="car_model" id="carModel" class="form-control"
                                    placeholder="e.g. Hilux, X5"
-                                   value="<?= e($p['car_model'] ?? $preBooking['car_model'] ?? '') ?>">
+                                   value="<?= e($p['car_model'] ?? $prefill['car_model']) ?>">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Reg. No.</label>
                             <input type="text" name="car_registration" id="carReg" class="form-control text-uppercase"
                                    placeholder="KDA 000Q"
-                                   value="<?= e($p['car_registration'] ?? $preBooking['car_registration'] ?? '') ?>"
+                                   value="<?= e($p['car_registration'] ?? $prefill['car_registration']) ?>"
                                    oninput="this.value=this.value.toUpperCase()">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Year</label>
                             <input type="number" name="car_year" id="carYear" class="form-control"
                                    placeholder="2022" min="1970" max="2099"
-                                   value="<?= e($p['car_year'] ?? '') ?>">
+                                   value="<?= e($p['car_year'] ?? $prefill['car_year']) ?>">
                         </div>
                     </div>
                 </div>
@@ -410,7 +487,7 @@ include __DIR__ . '/../../includes/header.php';
                         <label class="form-label small fw-semibold">Client Name</label>
                         <input type="text" name="client_name" id="clientName" class="form-control"
                                placeholder="Full name"
-                               value="<?= e($p['client_name'] ?? $preBooking['client_name'] ?? '') ?>">
+                               value="<?= e($p['client_name'] ?? $prefill['client_name']) ?>">
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Phone Number</label>
@@ -418,14 +495,14 @@ include __DIR__ . '/../../includes/header.php';
                             <span class="input-group-text"><i class="fa-brands fa-whatsapp text-success"></i></span>
                             <input type="text" name="client_phone" id="clientPhone" class="form-control"
                                    placeholder="e.g. 0712 345 678"
-                                   value="<?= e($p['client_phone'] ?? $preBooking['client_phone'] ?? '') ?>">
+                                   value="<?= e($p['client_phone'] ?? $prefill['client_phone']) ?>">
                         </div>
                     </div>
                     <div>
                         <label class="form-label small fw-semibold">Email Address</label>
                         <input type="email" name="client_email" id="clientEmail" class="form-control"
                                placeholder="client@email.com"
-                               value="<?= e($p['client_email'] ?? $preBooking['client_email'] ?? '') ?>">
+                               value="<?= e($p['client_email'] ?? $prefill['client_email']) ?>">
                     </div>
                 </div>
             </div>
@@ -494,16 +571,23 @@ include __DIR__ . '/../../includes/header.php';
 $(function() {
 
     // ── Service Booking → auto-fill vehicle + client fields ─────────────────
-    function applyBookingFill() {
+    // On opening the page it only fills in: what the booking does not carry
+    // (an e-mail held on the client's record, say) is left as it was found.
+    function applyBookingFill(onOpen) {
         // Use $(this).find(':selected') — reliable with Select2
         const opt = $('#bookingSelect').find(':selected')[0];
         if (!opt || !opt.value) {
+            if (onOpen === true) return;
             // Clear fields when "none" is selected
             ['carMake','carModel','carReg','clientName','clientPhone','clientEmail']
                 .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
             return;
         }
-        const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+        const set = (id, val) => {
+            const el = document.getElementById(id);
+            if (!el || (onOpen === true && !val)) return;
+            el.value = val || '';
+        };
         set('carMake',     opt.dataset.make);
         set('carModel',    opt.dataset.model);
         set('carReg',      (opt.dataset.reg || '').toUpperCase());
@@ -530,8 +614,8 @@ $(function() {
     updateCondBadge();
 
     // ── Pre-fill from URL booking_id param ───────────────────────────────────
-    <?php if ($preBookingId): ?>
-    applyBookingFill();
+    <?php if ($preBookingId && !$isEdit && empty($_POST)): ?>
+    applyBookingFill(true);
     <?php endif; ?>
 });
 </script>

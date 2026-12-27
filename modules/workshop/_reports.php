@@ -306,6 +306,47 @@ function wkrAssessmentReport(PDO $db, string $key, array $p): array
     $st->execute(array_merge($args, $args));
     $list = $st->fetchAll(PDO::FETCH_ASSOC);
 
+    /* CS checks are recorded on the Quick Assessment form now (assessments/
+       cs.php), with its own condition scale and no parts checklist, so they
+       join the register as checks with no defects itemised. */
+    if ($type === 'client_service') {
+        require_once BASE_PATH . '/modules/quick_assessments/_schema.php';
+        qaEnsureSchema($db);
+        try {
+            $qs = $db->prepare("
+                SELECT qa.id, qa.assessment_number, qa.car_id, qa.assessment_date, qa.overall_condition,
+                       qa.check_mileage, qa.check_fuel_level, qa.client_name, qa.assessed_by,
+                       COALESCE(NULLIF(c.make, ''), qa.car_make)                  AS make,
+                       COALESCE(NULLIF(c.model, ''), qa.car_model)                AS model,
+                       COALESCE(c.year, qa.car_year)                              AS year,
+                       COALESCE(NULLIF(c.registration_number, ''), qa.car_registration) AS registration_number,
+                       c.chassis_number
+                  FROM quick_assessments qa
+             LEFT JOIN cars c ON c.id = qa.car_id
+                 WHERE qa.desk = 'cs' AND qa.assessment_date BETWEEN ? AND ?");
+            $qs->execute([$p['from'], $p['to']]);
+            foreach ($qs->fetchAll(PDO::FETCH_ASSOC) as $q) {
+                $plate = strtoupper(preg_replace('/\s+/', '', (string)$q['registration_number']) ?? '');
+                $list[] = [
+                    'id' => (int)$q['id'], 'ref' => (string)$q['assessment_number'],
+                    'href' => BASE_URL . '/modules/quick_assessments/view.php?id=' . (int)$q['id'],
+                    'car_id' => (int)$q['car_id'],
+                    'car_key' => $q['car_id'] ? 'c' . (int)$q['car_id'] : ($plate !== '' ? 'r' . $plate : 'q' . (int)$q['id']),
+                    'assessment_date' => $q['assessment_date'],
+                    'overall_status' => qaConditionAsStatus($q['overall_condition']),
+                    'mileage' => is_numeric($q['check_mileage']) ? (int)$q['check_mileage'] : null,
+                    'fuel_level' => null, 'fuel_text' => (string)$q['check_fuel_level'],
+                    'make' => (string)$q['make'], 'model' => (string)$q['model'], 'year' => $q['year'],
+                    'registration_number' => (string)$q['registration_number'], 'chassis_number' => (string)($q['chassis_number'] ?? ''),
+                    'client_name' => trim((string)$q['client_name']) !== '' ? $q['client_name'] : 'Client not recorded',
+                    'assessed_by' => (string)$q['assessed_by'],
+                    'defects' => 0, 'open_defects' => 0,
+                ];
+            }
+            usort($list, static fn($a, $b) => [$a['assessment_date'], (int)$a['id']] <=> [$b['assessment_date'], (int)$b['id']]);
+        } catch (\Throwable $e) { error_log('wkrAssessmentReport CS: ' . $e->getMessage()); }
+    }
+
     $st = $db->prepare("
         SELECT COALESCE(NULLIF(TRIM(ai.part_category), ''), 'Other') AS area,
                SUM(ai.`condition` = 'minor_damage')  AS minor,
@@ -339,7 +380,7 @@ function wkrAssessmentReport(PDO $db, string $key, array $p): array
         $byWho[$who] ??= ['n' => 0, 'good' => 0];
         $byWho[$who]['n']++;
         if ($c === 'excellent' || $c === 'good') $byWho[$who]['good']++;
-        $cars[(int)$r['car_id']] = true;
+        $cars[$r['car_key'] ?? ('c' . (int)$r['car_id'])] = true;
         $defects += (int)$r['defects'];
         $open    += (int)$r['open_defects'];
     }
@@ -417,19 +458,19 @@ function wkrAssessmentReport(PDO $db, string $key, array $p): array
         [$cLabel, $cTone] = $conds[(string)$r['overall_status']] ?? [ucfirst((string)$r['overall_status']), 'mute'];
         $rows[] = [
             $r['assessment_date'],
-            '#' . $r['id'],
+            $r['ref'] ?? ('#' . $r['id']),
             trim(($r['year'] ? $r['year'] . ' ' : '') . $r['make'] . ' ' . $r['model']),
             (string)($r['registration_number'] ?? ''),
             (string)($r['chassis_number'] ?? ''),
             $r['client_name'] ?? 'Yard stock',
             trim((string)$r['assessed_by']) !== '' ? $r['assessed_by'] : '—',
             $r['mileage'] !== null && (int)$r['mileage'] > 0 ? (int)$r['mileage'] : null,
-            wkrFuel($r['fuel_level']),
+            $r['fuel_text'] ?? wkrFuel($r['fuel_level']),
             ['t' => $cLabel, 'tone' => $cTone],
             (int)$r['defects'],
             (int)$r['open_defects'],
         ];
-        $hrefs[$i] = BASE_URL . '/modules/assessments/view.php?id=' . (int)$r['id'];
+        $hrefs[$i] = $r['href'] ?? (BASE_URL . '/modules/assessments/view.php?id=' . (int)$r['id']);
     }
 
     $register = [
@@ -2255,6 +2296,9 @@ function wkrHeadlines(PDO $db, array $p): array
                             WHERE assessment_date BETWEEN ? AND ? GROUP BY assessment_type");
         $st->execute([$p['from'], $p['to']]);
         $byType = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+        // CS checks are recorded on the Quick Assessment form now.
+        require_once BASE_PATH . '/modules/quick_assessments/_schema.php';
+        $byType['client_service'] = (int)($byType['client_service'] ?? 0) + qaCsCount($db, $p['from'], $p['to']);
     } catch (\Throwable $e) { $byType = null; }
     foreach (wkrCatalog() as $k => $c) {
         if ($c['type'] === null) continue;

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/terms_of_business.php';
 require_once __DIR__ . '/_schema.php';
 requireLogin();
 canAccess('assessments') || redirect(BASE_URL . '/index.php');
@@ -805,6 +806,14 @@ include __DIR__ . '/../../includes/header.php';
         <?php if ($companyPin): ?><br>KRA PIN: <?= e($companyPin) ?><?php endif; ?>
         <br><span style="font-size:9.5px">Report <?= e($reportNo) ?> &bull; Generated <?= date('d M Y H:i') ?> &bull; Confidential — For Internal Use Only</span>
     </div>
+
+    <?php /* A Client Service Assessment is signed by the customer under the full
+             Terms of Business, on the sheet after the report. New CS checks are
+             recorded on the Quick Assessment form (cs.php); this is for the ones
+             recorded here before that. */ ?>
+    <?php if (($assessment['assessment_type'] ?? '') === 'client_service'): ?>
+    <?= termsOfBusinessHtml(['sign' => true, 'client' => $party['kind'] === 'client' ? (string)($party['name'] ?? '') : '', 'ref' => $reportNo]) ?>
+    <?php endif; ?>
 
 </div>
 

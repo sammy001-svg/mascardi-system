@@ -356,7 +356,7 @@ function assessmentDesks(): array
                         'blurb' => 'Mechanical check of the work carried out in the workshop.'],
         'cs'        => ['type' => 'client_service', 'short' => 'CS',        'title' => 'Client Service Assessment',
                         'icon' => 'fa-user-check',          'color' => '#7c3aed', 'page' => 'cs.php',
-                        'blurb' => 'Assessment of the client\'s reported service needs.'],
+                        'blurb' => 'The quick check of the client\'s car, printed with the full Terms of Business for the client to sign.'],
         'insurance' => ['type' => 'insurance',      'short' => 'Insurance', 'title' => 'Insurance Assessment',
                         'icon' => 'fa-shield-halved',       'color' => '#e11d48', 'page' => 'insurance.php',
                         'blurb' => 'Condition, accident, or policy assessment for insurance cover or claims.'],

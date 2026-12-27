@@ -1,10 +1,11 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
 requireLogin();
-canAccess('quick_assessments') || die('Access denied.');
 
 $id = (int)($_GET['id'] ?? 0);
 $db = getDB();
+qaEnsureSchema($db);
 
 $stmt = $db->prepare("
     SELECT qa.*,
@@ -25,6 +26,9 @@ if (!$a) {
     setFlash('danger', 'Assessment not found.');
     redirect('index.php');
 }
+// A Client Service Assessment is open to whoever may see the workshop's checks.
+$isCs = qaIsCs($a);
+qaCanSee($isCs) || die('Access denied.');
 
 // Resolve which car record to check in — direct link or match by registration
 $workshopCarId     = $a['car_id'] ?: null;
@@ -52,7 +56,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'check_in') {
     redirect(BASE_URL . '/modules/quick_assessments/view.php?id=' . $id);
 }
 
-$pageTitle = "QA — {$a['assessment_number']}";
+$pageTitle = ($isCs ? 'CS' : 'QA') . " — {$a['assessment_number']}";
 include __DIR__ . '/../../includes/header.php';
 
 $conditionMeta = [
@@ -80,8 +84,11 @@ $checkItems = [
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-        <h5 class="mb-0">Quick Assessment: <?= e($a['assessment_number']) ?></h5>
-        <div class="text-muted small">Recorded on <?= fmtDate($a['assessment_date']) ?></div>
+        <h5 class="mb-0">
+            <?php if ($isCs): ?><span class="badge me-1" style="background:#7c3aed;font-size:12px"><i class="fa fa-user-check me-1"></i>CS</span><?php endif; ?>
+            <?= e(qaTitle($a)) ?>: <?= e($a['assessment_number']) ?>
+        </h5>
+        <div class="text-muted small">Recorded on <?= fmtDate($a['assessment_date']) ?> · print it for the customer to sign, with the Terms of Business</div>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($workshopCarStatus === 'in_workshop'): ?>
@@ -95,10 +102,10 @@ $checkItems = [
             <i class="fa fa-screwdriver-wrench me-1"></i>Check In to Workshop
         </a>
         <?php endif; ?>
-        <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
-        <a href="print.php?id=<?= $id ?>" target="_blank" class="btn btn-sm btn-primary"><i class="fa fa-print me-1"></i>Print</a>
-        <?php if (canWrite('quick_assessments')): ?>
-        <a href="add.php?id=<?= $a['id'] ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
+        <a href="<?= e(qaListUrl($a)) ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
+        <a href="print.php?id=<?= $id ?>" target="_blank" class="btn btn-sm btn-primary"><i class="fa fa-print me-1"></i>Print for signature</a>
+        <?php if (qaCanWrite($isCs)): ?>
+        <a href="<?= e(qaEditUrl($a)) ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
         <?php endif; ?>
         <?php if (canEditDelete()): ?>
         <a href="delete.php?id=<?= $a['id'] ?>" class="btn btn-sm btn-outline-danger confirm-delete"><i class="fa fa-trash"></i></a>

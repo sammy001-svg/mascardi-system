@@ -24,4 +24,6 @@ try {
     setFlash('error', "Delete failed: " . $e->getMessage());
 }
 
-redirect('index.php');
+// A Client Service Assessment goes back to the CS list it was opened from.
+require_once __DIR__ . '/_schema.php';
+redirect(qaListUrl($assessment));

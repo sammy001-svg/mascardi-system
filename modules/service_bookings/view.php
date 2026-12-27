@@ -58,6 +58,19 @@ try {
     $bookingAssessments = $baq->fetchAll(PDO::FETCH_ASSOC);
 } catch (\Throwable $e) { $bookingAssessments = []; }
 
+/* Client Service Assessments are recorded on the Quick Assessment form
+   (assessments/cs.php) and kept with the quick assessments. */
+$bookingQuickCs = [];
+try {
+    require_once __DIR__ . '/../quick_assessments/_schema.php';
+    qaEnsureSchema($db);
+    $bqc = $db->prepare("SELECT id, assessment_number, assessment_date, overall_condition FROM quick_assessments
+                          WHERE desk = 'cs' AND service_booking_id = ? ORDER BY assessment_date DESC, id DESC LIMIT 10");
+    $bqc->execute([$id]);
+    $bookingQuickCs = $bqc->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) { $bookingQuickCs = []; }
+$bookingChecksDone = count($bookingAssessments) + count($bookingQuickCs);
+
 // Handle status update + notes
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && canWrite('service_bookings')) {
     $newStatus   = $_POST['status']      ?? $booking['status'];
@@ -306,13 +319,24 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         <div class="card mb-4" style="border-top:3px solid #2563eb">
             <div class="card-header d-flex align-items-center justify-content-between">
                 <span><i class="fa fa-clipboard-check me-2 text-primary"></i>Assessment</span>
-                <?php if ($bookingAssessments): ?>
-                <span class="badge bg-success"><?= count($bookingAssessments) ?> done</span>
+                <?php if ($bookingChecksDone): ?>
+                <span class="badge bg-success"><?= $bookingChecksDone ?> done</span>
                 <?php endif; ?>
             </div>
             <div class="card-body">
-                <?php if ($bookingAssessments): ?>
+                <?php if ($bookingChecksDone): ?>
                 <ul class="list-unstyled mb-3 small">
+                    <?php foreach ($bookingQuickCs as $bq): ?>
+                    <li class="mb-1 d-flex align-items-center gap-2 flex-wrap">
+                        <i class="fa fa-circle-check text-success"></i>
+                        <a href="<?= BASE_URL ?>/modules/quick_assessments/view.php?id=<?= (int)$bq['id'] ?>" class="fw-semibold">
+                            CS — Client Service Assessment
+                        </a>
+                        <span class="text-muted">· <?= e($bq['assessment_number']) ?> · <?= fmtDate($bq['assessment_date']) ?></span>
+                        <a href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$bq['id'] ?>" target="_blank" class="text-decoration-none" title="Print for the customer to sign">
+                            <i class="fa fa-print"></i></a>
+                    </li>
+                    <?php endforeach; ?>
                     <?php foreach ($bookingAssessments as $ba):
                         $baDesk = assessmentDeskByType($ba['assessment_type']);
                         $baLbl  = $baDesk ? ($baDesk['short'] . ' — ' . $baDesk['title']) : ucwords(str_replace('_', ' ', $ba['assessment_type']));
@@ -333,7 +357,7 @@ wfRail(wfStepOf('service_bookings'), wfContext([
                 <p class="text-muted small mb-2">Proceed to vehicle inspection (VIP, PDI, MQC, CS, or Insurance) with client and vehicle details pre-filled.</p>
                 <?php endif; ?>
                 <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#assessTypeModal">
-                    <i class="fa fa-clipboard-check me-1"></i><?= $bookingAssessments ? 'New / Another Assessment' : 'Proceed to Assessment' ?>
+                    <i class="fa fa-clipboard-check me-1"></i><?= $bookingChecksDone ? 'New / Another Assessment' : 'Proceed to Assessment' ?>
                 </button>
             </div>
         </div>
@@ -407,6 +431,7 @@ if ($canAssess) {
         $t = (string)($ba['assessment_type'] ?? '');
         if ($t !== '') $doneCounts[$t] = ($doneCounts[$t] ?? 0) + 1;
     }
+    if ($bookingQuickCs) $doneCounts['client_service'] = ($doneCounts['client_service'] ?? 0) + count($bookingQuickCs);
     $modalVehMake  = $booking['car_make'] ?: ($booking['make'] ?? '');
     $modalVehModel = $booking['car_model'] ?: ($booking['model'] ?? '');
     $modalVehReg   = $booking['car_registration'] ?: ($booking['registration_number'] ?? '');

@@ -53,7 +53,8 @@ include __DIR__ . '/../../includes/header.php';
                     $vehicle = implode(' ', array_filter([$a['car_make'], $a['car_model'], $a['car_year'] ? "({$a['car_year']})" : '']));
                 ?>
                 <tr>
-                    <td class="ps-3 py-2 fw-semibold"><?= e($a['assessment_number']) ?></td>
+                    <td class="ps-3 py-2 fw-semibold"><?= e($a['assessment_number']) ?>
+                        <?php if (($a['desk'] ?? '') === 'cs'): ?><span class="badge ms-1" style="background:#7c3aed;font-size:10px" title="Client Service Assessment">CS</span><?php endif; ?></td>
                     <td class="py-2"><?= fmtDate($a['assessment_date']) ?></td>
                     <td class="py-2">
                         <div class="fw-medium"><?= $vehicle ? e($vehicle) : '<span class="text-muted">—</span>' ?></div>
@@ -80,7 +81,7 @@ include __DIR__ . '/../../includes/header.php';
                         </a>
                         <?php // Editing follows create rights; deleting stays with admins. ?>
                         <?php if (canWrite('quick_assessments')): ?>
-                        <a href="add.php?id=<?= $a['id'] ?>" class="btn btn-xs btn-outline-secondary ms-1" title="Edit">
+                        <a href="<?= ($a['desk'] ?? '') === 'cs' ? BASE_URL . '/modules/assessments/cs.php?id=' . (int)$a['id'] : 'add.php?id=' . (int)$a['id'] ?>" class="btn btn-xs btn-outline-secondary ms-1" title="Edit">
                             <i class="fa fa-pen"></i>
                         </a>
                         <?php endif; ?>

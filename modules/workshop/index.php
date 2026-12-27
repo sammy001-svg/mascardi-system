@@ -202,6 +202,12 @@ $assessCounts = array_column(
                  WHERE assessment_date >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
                  GROUP BY assessment_type"),
     'n', 't');
+// CS checks are recorded on the Quick Assessment form now (assessments/cs.php).
+require_once __DIR__ . '/../quick_assessments/_schema.php';
+[$__csFrom, $__csTo] = array_values(wkRows($db, "SELECT DATE_SUB(CURDATE(), INTERVAL 6 MONTH) f, CURDATE() t")[0] ?? ['', '']);
+if ($__csFrom !== '') {
+    $assessCounts['client_service'] = (int)($assessCounts['client_service'] ?? 0) + qaCsCount($db, (string)$__csFrom, (string)$__csTo);
+}
 $donut = [];
 $i = 0;
 foreach ($kinds as $short => [$long, $type]) {
