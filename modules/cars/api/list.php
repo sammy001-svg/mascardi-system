@@ -37,6 +37,8 @@ $oCol           = (int)(($_GET['order'][0]['column'] ?? 99));
 $oDir           = (($_GET['order'][0]['dir'] ?? 'desc') === 'asc') ? 'ASC' : 'DESC';
 $filterMake     = trim($_GET['filter_make']     ?? '');
 $filterLocation = (int)($_GET['filter_location'] ?? 0);
+$filterYear     = (int)($_GET['filter_year'] ?? 0);
+if ($filterYear < 1900 || $filterYear > 2100) $filterYear = 0;
 
 // Supervisor location scope — overrides any filter_location param
 $supLocId = supervisorLocationId();
@@ -99,6 +101,10 @@ if ($filterMake !== '') {
 if ($filterLocation > 0) {
     $filterWhere   .= ' AND c.location_id = ?';
     $filterParams[] = $filterLocation;
+}
+if ($filterYear > 0) {
+    $filterWhere   .= ' AND c.year = ?';
+    $filterParams[] = $filterYear;
 }
 
 $fullWhere = $baseWhere . $searchWhere . $filterWhere;

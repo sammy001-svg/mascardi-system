@@ -162,13 +162,7 @@ function crmNav(): array
             ['label' => 'Reservations', 'icon' => 'fa-bookmark', 'key' => 'crm',
              'url' => $b . '/modules/reservations/index.php', 'match' => '/modules/reservations/',
              'badge' => $resNow, 'tone' => 'info'],
-            ['label' => 'Import Leads', 'icon' => 'fa-file-import', 'allow' => canWrite('crm'),
-             'url' => $b . '/modules/crm/import_leads.php', 'match' => '/modules/crm/import_leads'],
-        ]],
-
-        ['group' => 'Customers', 'icon' => 'fa-user-group', 'items' => [
-            ['label' => 'Clients', 'icon' => 'fa-user-group', 'key' => 'clients',
-             'url' => $b . '/modules/clients/index.php', 'match' => ['/modules/clients/', '/modules/crm/client_history']],
+            // Where new enquiries come in: the website, its messages, the visitor book.
             ['label' => 'Website Inquiries', 'icon' => 'fa-inbox',
              'allow' => canAccess('showroom') || hasRole(['general_manager', 'sales_manager', 'customer_relations']),
              'url' => $b . '/modules/showroom/index.php', 'match' => '/modules/showroom/index',
@@ -179,22 +173,29 @@ function crmNav(): array
              'badge' => $messages, 'tone' => 'bad'],
             ['label' => 'Visitors', 'icon' => 'fa-book-open-reader', 'key' => 'visitors',
              'url' => $b . '/modules/visitors/index.php', 'match' => '/modules/visitors/'],
+            ['label' => 'Import Leads', 'icon' => 'fa-file-import', 'allow' => canWrite('crm'),
+             'url' => $b . '/modules/crm/import_leads.php', 'match' => '/modules/crm/import_leads'],
+        ]],
+
+        ['group' => 'Customers', 'icon' => 'fa-user-group', 'items' => [
+            ['label' => 'Clients', 'icon' => 'fa-user-group', 'key' => 'clients',
+             'url' => $b . '/modules/clients/index.php', 'match' => ['/modules/clients/', '/modules/crm/client_history']],
             ['label' => 'Delivered Cars', 'icon' => 'fa-truck-ramp-box', 'key' => 'crm',
              'url' => $b . '/modules/delivered_cars/index.php', 'match' => '/modules/delivered_cars/index',
              'children' => [
                 ['label' => 'Monthly Report', 'url' => $b . '/modules/delivered_cars/report.php', 'match' => '/modules/delivered_cars/report'],
              ]],
+        ]],
+
+        ['group' => 'Stock', 'icon' => 'fa-car', 'items' => [
+            ['label' => 'Vehicle Stock', 'icon' => 'fa-car', 'key' => 'cars',
+             'url' => $b . '/modules/cars/index.php', 'match' => '/modules/cars/'],
             ['label' => 'Trade-In / On Behalf', 'icon' => 'fa-handshake', 'key' => 'trade_in',
              'url' => $b . '/modules/trade_in/index.php', 'match' => '/modules/trade_in/'],
             // The public website, as customers see it. Opens in its own tab.
             ['label' => 'Public Showroom', 'icon' => 'fa-store', 'external' => true,
              'allow' => hasRole(['general_manager', 'sales_manager', 'sales_officer', 'sales_person', 'customer_relations', 'receptionist']),
              'url' => $b . '/showroom/', 'match' => ''],
-        ]],
-
-        ['group' => 'Stock', 'icon' => 'fa-car', 'items' => [
-            ['label' => 'Vehicle Stock', 'icon' => 'fa-car', 'key' => 'cars',
-             'url' => $b . '/modules/cars/index.php', 'match' => '/modules/cars/'],
             ['label' => 'Showroom Transfers', 'icon' => 'fa-right-left', 'key' => 'showroom_transfers',
              'url' => $b . '/modules/showroom_transfers/index.php', 'match' => '/modules/showroom_transfers/',
              'badge' => $transfers, 'tone' => 'info'],

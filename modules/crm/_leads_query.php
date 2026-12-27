@@ -87,8 +87,10 @@ function leadsReadFilters(array $src, array $scope): array
         // An agent is pinned to their own leads, so the box is neither shown
         // to them nor read from them.
         'assigned'  => $scope['is_agent'] ? $scope['uid'] : (int)($src['assigned'] ?? 0),
-        'sort'      => in_array((string)($src['sort'] ?? ''), ['score_desc', 'score_asc', 'updated', 'overdue'], true)
-                        ? (string)$src['sort'] : 'overdue',
+        // Newest first unless somebody chooses otherwise: the lead just typed in
+        // is the one being looked for, whoever's leads are being looked at.
+        'sort'      => in_array((string)($src['sort'] ?? ''), ['newest', 'oldest', 'score_desc', 'score_asc', 'updated', 'overdue'], true)
+                        ? (string)$src['sort'] : 'newest',
         'date_from' => $date('date_from'),
         'date_to'   => $date('date_to'),
     ];
@@ -114,7 +116,9 @@ function leadsFilterActive(array $f, array $scope): bool
  */
 function leadsStickyFilters(array $get, array $scope): array
 {
-    $slot = 'crm_lead_filters';
+    // _v2: the sets saved before newest-first became the order all carry the
+    // old default, and would keep it until the person logged out.
+    $slot = 'crm_lead_filters_v2';
 
     if (!empty($get['clear'])) {
         unset($_SESSION[$slot]);
@@ -149,7 +153,7 @@ function leadsFilterQuery(array $f, array $scope): string
             $out[$k] = (int)$v;
             continue;
         }
-        if ($k === 'sort' && $v === 'overdue') continue;     // the default needs no saying
+        if ($k === 'sort' && $v === 'newest') continue;      // the default needs no saying
         if ((string)$v !== '') $out[$k] = (string)$v;
     }
     return $out ? '?' . http_build_query($out) : '';
@@ -202,14 +206,17 @@ function leadsWhere(array $f, array $scope): array
 function leadsOrder(string $sort): string
 {
     return match ($sort) {
+        'oldest'     => 'l.created_at ASC, l.id ASC',
         'score_desc' => 'l.lead_score DESC, l.updated_at DESC',
         'score_asc'  => 'l.lead_score ASC,  l.updated_at DESC',
         'updated'    => 'l.updated_at DESC',
-        // Overdue follow-ups first, which is what the list is for. A lead that
-        // is lost or delivered is not overdue, however old its date.
-        default      => "CASE WHEN l.follow_up_date < CURDATE()
+        // Overdue follow-ups first. A lead that is lost or delivered is not
+        // overdue, however old its date.
+        'overdue'    => "CASE WHEN l.follow_up_date < CURDATE()
                                    AND l.stage NOT IN ('lost','delivered') THEN 0 ELSE 1 END,
                          l.updated_at DESC",
+        // The default: the date entered, newest first.
+        default      => 'l.created_at DESC, l.id DESC',
     };
 }
 

@@ -630,6 +630,8 @@ include __DIR__ . '/../../includes/header.php';
     </select>
     <?php endif; ?>
     <select name="sort" class="form-select" aria-label="Order" data-autosubmit>
+        <option value="newest"     <?= $sortBy === 'newest'     ? 'selected' : '' ?>>Newest first</option>
+        <option value="oldest"     <?= $sortBy === 'oldest'     ? 'selected' : '' ?>>Oldest first</option>
         <option value="overdue"    <?= $sortBy === 'overdue'    ? 'selected' : '' ?>>Overdue first</option>
         <option value="updated"    <?= $sortBy === 'updated'    ? 'selected' : '' ?>>Recently updated</option>
         <option value="score_desc" <?= $sortBy === 'score_desc' ? 'selected' : '' ?>>Score: high to low</option>

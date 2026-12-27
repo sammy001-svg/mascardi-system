@@ -19,6 +19,8 @@ carSlugMigrate($db);
 // ── Filters (same as list.php) ───────────────────────────────────────────────
 $filterMake     = trim($_GET['filter_make']     ?? '');
 $filterLocation = (int)($_GET['filter_location'] ?? 0);
+$filterYear     = (int)($_GET['filter_year'] ?? 0);
+if ($filterYear < 1900 || $filterYear > 2100) $filterYear = 0;
 
 // Supervisor location scope
 $supLocId = supervisorLocationId();
@@ -36,6 +38,10 @@ if ($filterMake !== '') {
 if ($filterLocation > 0) {
     $filterWhere   .= ' AND c.location_id = ?';
     $filterParams[] = $filterLocation;
+}
+if ($filterYear > 0) {
+    $filterWhere   .= ' AND c.year = ?';
+    $filterParams[] = $filterYear;
 }
 
 $fullWhere = $baseWhere . $filterWhere;

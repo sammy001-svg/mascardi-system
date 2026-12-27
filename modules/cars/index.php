@@ -163,15 +163,20 @@ $baseWhere = match ($section) {
 $q       = trim((string)($_GET['q'] ?? ''));
 $fMake   = trim((string)($_GET['make'] ?? ''));
 $fLoc    = $supLocId ? 0 : max(0, (int)($_GET['loc'] ?? 0));
+$fYear   = (int)($_GET['year'] ?? 0);
+if ($fYear < 1900 || $fYear > 2100) $fYear = 0;
 $favOnly = !empty($_GET['fav']);
 $sort    = in_array($_GET['sort'] ?? '', ['newest', 'price_asc', 'price_desc', 'year_desc', 'km_asc'], true) ? $_GET['sort'] : 'newest';
 $perPage = 24;
 $uid     = (int)authUser()['id'];
 
-$makes = []; $locations = [];
+$makes = []; $locations = []; $years = [];
 try {
     $makes = $db->query("SELECT DISTINCT c.make FROM cars c WHERE $baseWhere AND c.make <> ''"
                       . ($supLocId ? " AND c.location_id = " . (int)$supLocId : '') . " ORDER BY c.make")->fetchAll(PDO::FETCH_COLUMN);
+    // The years the cars in this section were made, newest first.
+    $years = array_map('intval', $db->query("SELECT DISTINCT c.year FROM cars c WHERE $baseWhere AND c.year BETWEEN 1900 AND 2100"
+                      . ($supLocId ? " AND c.location_id = " . (int)$supLocId : '') . " ORDER BY c.year DESC")->fetchAll(PDO::FETCH_COLUMN));
     if (!$supLocId) {
         $locations = $db->query("SELECT l.id, l.name FROM locations l
                                   JOIN cars c ON c.location_id = l.id AND $baseWhere
@@ -183,6 +188,7 @@ $where = [$baseWhere]; $args = [];
 if ($supLocId)       { $where[] = 'c.location_id = ?'; $args[] = (int)$supLocId; }
 elseif ($fLoc > 0)   { $where[] = 'c.location_id = ?'; $args[] = $fLoc; }
 if ($fMake !== '')   { $where[] = 'c.make = ?'; $args[] = $fMake; }
+if ($fYear > 0)      { $where[] = 'c.year = ?'; $args[] = $fYear; }
 if ($q !== '') {
     $pidNorm = carProductIdNormalize($q);
     $where[] = "(c.product_id LIKE ? OR c.make LIKE ? OR c.model LIKE ? OR CONCAT(c.make, ' ', c.model) LIKE ?
@@ -249,8 +255,8 @@ $canWriteCars = canWrite('cars');
 $canDelCars   = canEditDelete();
 
 /** A link to this page with part of the view changed. */
-$carLink = static function (array $over = []) use ($section, $q, $fMake, $fLoc, $sort, $favOnly): string {
-    $p = array_merge(['section' => $section, 'q' => $q, 'make' => $fMake, 'loc' => $fLoc ?: '',
+$carLink = static function (array $over = []) use ($section, $q, $fMake, $fLoc, $fYear, $sort, $favOnly): string {
+    $p = array_merge(['section' => $section, 'q' => $q, 'make' => $fMake, 'loc' => $fLoc ?: '', 'year' => $fYear ?: '',
                       'sort' => $sort === 'newest' ? '' : $sort, 'fav' => $favOnly ? 1 : ''], $over);
     if ((int)($p['p'] ?? 0) <= 1) unset($p['p']);
     $p = array_filter($p, static fn($v) => $v !== '' && $v !== null && $v !== false);
@@ -282,10 +288,15 @@ $stateOf = static function (?string $s, string $section): ?array {
 // ── The table (List): DataTables, fed by api/list.php ────────────────────────
 $invMakes     = [];
 $invLocations = [];
+$invYears     = [];
 if ($view === 'list' && $section === 'inventory') {
     $invMakes = $db->query(
         "SELECT DISTINCT make FROM cars WHERE car_type='inventory' AND make != ''$locFilter ORDER BY make ASC"
     )->fetchAll(PDO::FETCH_COLUMN);
+    $invYears = array_map('intval', $db->query(
+        "SELECT DISTINCT year FROM cars WHERE car_type='inventory' AND (status IS NULL OR status NOT IN ('delivered','sold'))
+            AND year BETWEEN 1900 AND 2100$locFilter ORDER BY year DESC"
+    )->fetchAll(PDO::FETCH_COLUMN));
     if (!$supLocId) {
         $invLocations = $db->query(
             "SELECT l.id, l.name FROM locations l
@@ -315,6 +326,7 @@ $extraJs = '<script>
             data : function (d) {
                 d.section         = section;
                 d.filter_make     = $("#filterMake").val()     || "";
+                d.filter_year     = $("#filterYear").val()     || "";
                 d.filter_location = $("#filterLocation").val() || "";
             },
             error: function () {
@@ -344,7 +356,7 @@ $extraJs = '<script>
 
     $(document).on("click",  "#filterApply", function () { table.ajax.reload(); });
     $(document).on("click",  "#filterReset", function () {
-        $("#filterMake, #filterLocation").val("").trigger("change");
+        $("#filterMake, #filterYear, #filterLocation").val("").trigger("change");
     });
 }());
 </script>';
@@ -463,6 +475,14 @@ include __DIR__ . '/../../includes/header.php';
         <?php endforeach; ?>
     </select>
     <?php endif; ?>
+    <?php if ($years): ?>
+    <select name="year" class="form-select" aria-label="Year" data-autosubmit>
+        <option value="">All years</option>
+        <?php foreach ($years as $yr): ?>
+        <option value="<?= (int)$yr ?>" <?= $fYear === (int)$yr ? 'selected' : '' ?>><?= (int)$yr ?></option>
+        <?php endforeach; ?>
+    </select>
+    <?php endif; ?>
     <?php if ($locations): ?>
     <select name="loc" class="form-select" aria-label="Location" data-autosubmit>
         <option value="">Every showroom</option>
@@ -483,7 +503,7 @@ include __DIR__ . '/../../includes/header.php';
         <i class="fa-<?= $favOnly ? 'solid' : 'regular' ?> fa-heart"></i>Favourites
     </a>
     <button class="vc-btn primary"><i class="fa fa-magnifying-glass"></i>Search</button>
-    <?php if ($q !== '' || $fMake !== '' || $fLoc || $favOnly || $sort !== 'newest'): ?>
+    <?php if ($q !== '' || $fMake !== '' || $fLoc || $fYear || $favOnly || $sort !== 'newest'): ?>
     <a href="?section=<?= e($section) ?>" class="vc-btn"><i class="fa fa-rotate-left"></i>Clear</a>
     <?php endif; ?>
     <span class="vc-view" role="group" aria-label="View">
@@ -507,7 +527,7 @@ include __DIR__ . '/../../includes/header.php';
     <?php if ($favOnly): ?>
     <h3>No favourites here yet</h3>
     <p>Tap the heart on a car to keep it in sight. Your favourites are yours alone.</p>
-    <?php elseif ($q !== '' || $fMake !== '' || $fLoc): ?>
+    <?php elseif ($q !== '' || $fMake !== '' || $fLoc || $fYear): ?>
     <h3>No car matches</h3>
     <p>Try another search, or clear the filters to see every car in this section.</p>
     <?php else: ?>
@@ -515,7 +535,7 @@ include __DIR__ . '/../../includes/header.php';
     <p><?= $section === 'workshop' ? 'No car is in the workshop right now.' : 'Cars added to this section will appear here.' ?></p>
     <?php endif; ?>
     <div class="vc-actions justify-content-center">
-        <?php if ($q !== '' || $fMake !== '' || $fLoc || $favOnly): ?>
+        <?php if ($q !== '' || $fMake !== '' || $fLoc || $fYear || $favOnly): ?>
         <a href="?section=<?= e($section) ?>" class="vc-btn"><i class="fa fa-rotate-left"></i>Clear the filters</a>
         <?php endif; ?>
         <?php if ($canWriteCars && $section !== 'workshop'): ?>
@@ -670,11 +690,11 @@ include __DIR__ . '/../../includes/header.php';
         <a href="<?= e($carLink(['view' => 'list'])) ?>" class="on" title="List" aria-current="true"><i class="fa fa-list"></i></a>
     </span>
 </div>
-<?php if ($section === 'inventory' && ($invMakes || $invLocations)): ?>
+<?php if ($section === 'inventory' && ($invMakes || $invLocations || $invYears)): ?>
 <div class="card mb-3">
     <div class="card-body py-2">
         <div class="row g-2 align-items-end">
-            <div class="col-md-4 col-sm-6">
+            <div class="col-md-3 col-sm-6">
                 <label class="form-label small text-muted mb-1">Make</label>
                 <select id="filterMake" class="form-select form-select-sm">
                     <option value="">All Makes</option>
@@ -683,7 +703,16 @@ include __DIR__ . '/../../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-4 col-sm-6">
+            <div class="col-md-2 col-sm-6">
+                <label class="form-label small text-muted mb-1">Year</label>
+                <select id="filterYear" class="form-select form-select-sm">
+                    <option value="">All Years</option>
+                    <?php foreach ($invYears as $yr): ?>
+                    <option value="<?= (int)$yr ?>"><?= (int)$yr ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-3 col-sm-6">
                 <label class="form-label small text-muted mb-1">Location</label>
                 <select id="filterLocation" class="form-select form-select-sm">
                     <option value="">All Locations</option>
@@ -1033,8 +1062,10 @@ ob_start(); ?>
         var base = <?= json_encode(BASE_URL . '/modules/cars/api/export_excel.php') ?>;
         var make = $('#filterMake').val() || <?= json_encode($view === 'grid' ? $fMake : '') ?>;
         var loc  = $('#filterLocation').val() || <?= json_encode($view === 'grid' && $fLoc ? (string)$fLoc : '') ?>;
+        var year = $('#filterYear').val() || <?= json_encode($view === 'grid' && $fYear ? (string)$fYear : '') ?>;
         var url = base, sep = '?';
         if (make) { url += sep + 'filter_make=' + encodeURIComponent(make); sep = '&'; }
+        if (year) { url += sep + 'filter_year=' + encodeURIComponent(year); sep = '&'; }
         if (loc)  { url += sep + 'filter_location=' + encodeURIComponent(loc); }
         window.location.href = url;
     });
