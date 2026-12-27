@@ -33,6 +33,12 @@ $__adm         = !$__portalShell && function_exists('authRole') && in_array(auth
    frames show e-mail bodies and a video). */
 $__modal       = (($_GET['modal'] ?? '') === '1')
               || strtolower((string)($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '')) === 'iframe';
+/* The glass interface and the picture behind it (Settings › Appearance; see
+   includes/appearance.php and assets/css/glass.css). Not inside a pop-up: a
+   form there sits on the pop-up's own frosted pane and reads best solid. */
+require_once __DIR__ . '/appearance.php';
+$__ui    = uiAppearance();
+$__glass = $__ui['glass'] && !$__modal;
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -154,6 +160,12 @@ foreach ((array)($pageStyles ?? []) as $__ps):
          page and in every portal: the navbar's wine, gold, and a colourful
          supporting set. See the notes at the top of theme.css. */ ?>
 <link href="<?= BASE_URL ?>/assets/css/theme.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/theme.css') ?>" rel="stylesheet">
+<?php /* Always loaded, inert without body.glass, so Settings › Appearance can
+         preview glass being switched on without a reload. */ ?>
+<link href="<?= BASE_URL ?>/assets/css/glass.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/glass.css') ?>" rel="stylesheet">
+<?php if ($__glass && $__ui['scene'] === 'photo' && $__ui['photo'] !== ''): ?>
+<link rel="preload" as="image" href="<?= e($__ui['photo']) ?>">
+<?php endif; ?>
 <meta name="csrf-token" content="<?= csrfToken() ?>">
 
 <!-- PWA — capture install prompt BEFORE any other scripts load -->
@@ -173,8 +185,10 @@ $__bodyClass = $__portalShell
     ? 'wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . ($__ivp ? ' ivp-portal ivp-tone' : '')
     : ($__adm ? 'adm' : '');
 if ($__modal) $__bodyClass = trim($__bodyClass . ' in-modal');
+if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
 ?>
-<body<?= $__bodyClass !== '' ? ' class="' . $__bodyClass . '"' : '' ?>>
+<body<?= $__bodyClass !== '' ? ' class="' . $__bodyClass . '"' : '' ?> data-bg="<?= e($__ui['scene']) ?>" style="<?= e(uiAppearanceStyle($__ui)) ?>">
+<div class="glass-bg" aria-hidden="true"></div>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->

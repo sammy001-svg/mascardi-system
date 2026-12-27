@@ -1,10 +1,29 @@
 <?php
+/**
+ * Vehicles: Mascardi Inventory, Client Cars, Workshop and Trade-In / On Behalf.
+ *
+ * Shown as glass cards (assets/css/cars.css), four abreast: the car's photo
+ * with what it is (new or used, a discount, where it stands), Compare and a
+ * heart for one's favourites, then its name and price, year, mileage, gearbox
+ * and engine. Up to four cars can be picked and compared side by side. The
+ * table this page used to be is still there under List, for sorting by
+ * chassis or owner (api/list.php feeds it).
+ */
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/images.php';
+require_once __DIR__ . '/_slug.php';
+requireLogin();
+canAccess('cars') || redirect(BASE_URL . '/index.php');
 $pageTitle = 'Cars';
 $db = getDB();
 
 $section = $_GET['section'] ?? 'inventory';
 if (!in_array($section, ['inventory', 'client', 'workshop', 'consignment'])) $section = 'inventory';
+if ($section === 'consignment' && !canAccess('trade_in')) $section = 'inventory';
+
+// Cards or the table, remembered for the session.
+if (in_array($_GET['view'] ?? '', ['grid', 'list'], true)) $_SESSION['cars_view'] = $_GET['view'];
+$view = ($_SESSION['cars_view'] ?? 'grid') === 'list' ? 'list' : 'grid';
 
 // Header cells and the DataTables column config must agree — a mismatch is what
 // triggers "Incorrect column count" warnings.
@@ -92,9 +111,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     redirect(BASE_URL . '/modules/cars/index.php?section=inventory');
 }
 
+// The columns the cards read, and the favourites table. Silent once in place.
+foreach ([
+    "ALTER TABLE cars ADD COLUMN asking_price DECIMAL(15,2) NULL DEFAULT NULL",
+    "ALTER TABLE cars ADD COLUMN mileage INT UNSIGNED NULL DEFAULT NULL",
+    "ALTER TABLE cars ADD COLUMN engine_cc INT UNSIGNED NULL DEFAULT NULL",
+    "ALTER TABLE cars ADD COLUMN offer_price DECIMAL(15,2) NULL DEFAULT NULL",
+    "CREATE TABLE IF NOT EXISTS car_favourites (
+        user_id    INT       NOT NULL,
+        car_id     INT       NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, car_id),
+        INDEX idx_car (car_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+] as $__mig) {
+    try { $db->exec($__mig); } catch (\Throwable $_) {}
+}
+
 // Location scope for supervisors
 $supLocId  = supervisorLocationId();
-$locFilter = $supLocId ? " AND location_id = $supLocId" : '';
+$locFilter = $supLocId ? " AND location_id = " . (int)$supLocId : '';
 
 // Tab badge counts — scoped for supervisors
 $cntInv  = (int)$db->query("SELECT COUNT(*) FROM cars WHERE car_type='inventory' AND (status IS NULL OR status NOT IN ('delivered','sold'))$locFilter")->fetchColumn();
@@ -107,10 +143,146 @@ try {
     $cntCons = (int)$db->query("SELECT COUNT(*) FROM cars WHERE car_type IN ('trade_in','sale_on_behalf')$locFilter")->fetchColumn();
 } catch (\Throwable $_) {}
 
-// Filter dropdowns — only needed on inventory tab, scoped for supervisors
+$sections = [
+    'inventory'   => ['Mascardi Inventory',   'fa-warehouse',          't-inv', $cntInv,  'Stock for sale, across every showroom.'],
+    'client'      => ['Client Cars',          'fa-user-tie',           't-cli', $cntCli,  "Customers' own cars on our books."],
+    'workshop'    => ['Workshop',             'fa-screwdriver-wrench', 't-ws',  $cntWork, 'Every car in the workshop right now.'],
+    'consignment' => ['Trade-In / On Behalf', 'fa-handshake',          't-con', $cntCons, 'Customer cars we are selling for them.'],
+];
+if (!canAccess('trade_in')) unset($sections['consignment']);
+
+// Where each section's cars come from (the same rules as api/list.php).
+$baseWhere = match ($section) {
+    'workshop'    => "c.status = 'in_workshop'",
+    'consignment' => "c.car_type IN ('trade_in','sale_on_behalf')",
+    'client'      => "c.car_type = 'client'",
+    default       => "c.car_type = 'inventory' AND (c.status IS NULL OR c.status NOT IN ('delivered','sold'))",
+};
+
+// ── The cards: filters, one page of cars ─────────────────────────────────────
+$q       = trim((string)($_GET['q'] ?? ''));
+$fMake   = trim((string)($_GET['make'] ?? ''));
+$fLoc    = $supLocId ? 0 : max(0, (int)($_GET['loc'] ?? 0));
+$favOnly = !empty($_GET['fav']);
+$sort    = in_array($_GET['sort'] ?? '', ['newest', 'price_asc', 'price_desc', 'year_desc', 'km_asc'], true) ? $_GET['sort'] : 'newest';
+$perPage = 24;
+$uid     = (int)authUser()['id'];
+
+$makes = []; $locations = [];
+try {
+    $makes = $db->query("SELECT DISTINCT c.make FROM cars c WHERE $baseWhere AND c.make <> ''"
+                      . ($supLocId ? " AND c.location_id = " . (int)$supLocId : '') . " ORDER BY c.make")->fetchAll(PDO::FETCH_COLUMN);
+    if (!$supLocId) {
+        $locations = $db->query("SELECT l.id, l.name FROM locations l
+                                  JOIN cars c ON c.location_id = l.id AND $baseWhere
+                              GROUP BY l.id, l.name ORDER BY l.name")->fetchAll();
+    }
+} catch (\Throwable $_) {}
+
+$where = [$baseWhere]; $args = [];
+if ($supLocId)       { $where[] = 'c.location_id = ?'; $args[] = (int)$supLocId; }
+elseif ($fLoc > 0)   { $where[] = 'c.location_id = ?'; $args[] = $fLoc; }
+if ($fMake !== '')   { $where[] = 'c.make = ?'; $args[] = $fMake; }
+if ($q !== '') {
+    $pidNorm = carProductIdNormalize($q);
+    $where[] = "(c.product_id LIKE ? OR c.make LIKE ? OR c.model LIKE ? OR CONCAT(c.make, ' ', c.model) LIKE ?
+                 OR c.chassis_number LIKE ? OR c.registration_number LIKE ? OR c.owner_name LIKE ? OR c.color LIKE ?"
+             . ($pidNorm !== null ? ' OR c.product_id = ?' : '') . ')';
+    $like = '%' . $q . '%';
+    array_push($args, $like, $like, $like, $like, $like, $like, $like, $like);
+    if ($pidNorm !== null) $args[] = $pidNorm;
+}
+if ($favOnly) { $where[] = 'EXISTS (SELECT 1 FROM car_favourites f WHERE f.car_id = c.id AND f.user_id = ?)'; $args[] = $uid; }
+$whereSql = implode(' AND ', $where);
+$priceSql = "COALESCE(NULLIF(c.offer_price, 0), c.asking_price)";
+$orderSql = match ($sort) {
+    'price_asc'  => "$priceSql IS NULL, $priceSql ASC, c.id DESC",
+    'price_desc' => "$priceSql IS NULL, $priceSql DESC, c.id DESC",
+    'year_desc'  => 'c.year DESC, c.created_at DESC',
+    'km_asc'     => 'c.mileage IS NULL, c.mileage ASC, c.id DESC',
+    default      => 'c.created_at DESC, c.id DESC',
+};
+
+$total = 0; $cars = [];
+if ($view === 'grid') {
+    try {
+        $st = $db->prepare("SELECT COUNT(*) FROM cars c WHERE $whereSql");
+        $st->execute($args);
+        $total = (int)$st->fetchColumn();
+    } catch (\Throwable $e) { error_log('cars grid count: ' . $e->getMessage()); }
+}
+$pages  = max(1, (int)ceil($total / $perPage));
+$page   = min($pages, max(1, (int)($_GET['p'] ?? 1)));
+$offset = ($page - 1) * $perPage;
+
+if ($view === 'grid' && $total > 0) {
+    try {
+        $st = $db->prepare("
+            SELECT c.id, c.product_id, c.make, c.model, c.year, c.color, c.registration_number, c.chassis_number,
+                   c.car_type, c.status, c.owner_name, c.transmission, c.fuel_type, c.body_type,
+                   c.mileage, c.engine_cc, c.asking_price, c.offer_price,
+                   l.name AS location_name,
+                   (SELECT ci.file_path FROM car_images ci WHERE ci.car_id = c.id
+                     ORDER BY ci.is_primary DESC, ci.id ASC LIMIT 1) AS photo
+              FROM cars c
+              LEFT JOIN locations l ON l.id = c.location_id
+             WHERE $whereSql
+             ORDER BY $orderSql
+             LIMIT $perPage OFFSET $offset");
+        $st->execute($args);
+        $cars = $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e) {
+        error_log('cars grid: ' . $e->getMessage());
+    }
+}
+$favs = [];
+if ($cars) {
+    try {
+        $in = implode(',', array_map(static fn($c) => (int)$c['id'], $cars));
+        $st = $db->prepare("SELECT car_id FROM car_favourites WHERE user_id = ? AND car_id IN ($in)");
+        $st->execute([$uid]);
+        $favs = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
+    } catch (\Throwable $_) {}
+}
+
+$canWriteCars = canWrite('cars');
+$canDelCars   = canEditDelete();
+
+/** A link to this page with part of the view changed. */
+$carLink = static function (array $over = []) use ($section, $q, $fMake, $fLoc, $sort, $favOnly): string {
+    $p = array_merge(['section' => $section, 'q' => $q, 'make' => $fMake, 'loc' => $fLoc ?: '',
+                      'sort' => $sort === 'newest' ? '' : $sort, 'fav' => $favOnly ? 1 : ''], $over);
+    if ((int)($p['p'] ?? 0) <= 1) unset($p['p']);
+    $p = array_filter($p, static fn($v) => $v !== '' && $v !== null && $v !== false);
+    return 'index.php?' . http_build_query($p);
+};
+$kes = static function (float $v): string {
+    $trim = static fn(string $s): string => rtrim(rtrim($s, '0'), '.');
+    if ($v >= 1e6) return $trim(number_format($v / 1e6, 2)) . 'M';
+    if ($v >= 1e4) return number_format($v / 1e3) . 'K';
+    return number_format($v);
+};
+$stateOf = static function (?string $s, string $section): ?array {
+    $map = [
+        'in_transit'    => ['In transit', 's-transit'],
+        'arrived'       => ['Arrived', 's-arrived'],
+        'in_assessment' => ['In assessment', 's-assess'],
+        'in_workshop'   => ['In workshop', 's-workshop'],
+        'completed'     => [$section === 'inventory' ? 'Ready' : 'Completed', 's-done'],
+        'reserved'      => ['Reserved', 's-reserved'],
+        'sold'          => ['Sold', 's-sold'],
+        'delivered'     => ['Delivered', 's-sold'],
+    ];
+    if (!$s || !isset($map[$s])) return null;
+    // Stock that is simply in and ready needs no label; the rest does.
+    if ($section === 'inventory' && in_array($s, ['arrived', 'completed'], true)) return null;
+    return $map[$s];
+};
+
+// ── The table (List): DataTables, fed by api/list.php ────────────────────────
 $invMakes     = [];
 $invLocations = [];
-if ($section === 'inventory') {
+if ($view === 'list' && $section === 'inventory') {
     $invMakes = $db->query(
         "SELECT DISTINCT make FROM cars WHERE car_type='inventory' AND make != ''$locFilter ORDER BY make ASC"
     )->fetchAll(PDO::FETCH_COLUMN);
@@ -125,9 +297,11 @@ if ($section === 'inventory') {
 
 // All locations for stock take modal (supervisors only see their own location)
 $allLocations = $supLocId
-    ? $db->query("SELECT id, name FROM locations WHERE id = $supLocId")->fetchAll()
+    ? $db->query("SELECT id, name FROM locations WHERE id = " . (int)$supLocId)->fetchAll()
     : $db->query("SELECT id, name FROM locations ORDER BY name ASC")->fetchAll();
 
+$extraJs = '';
+if ($view === 'list') {
 $extraJs = '<script>
 (function () {
     var section = ' . json_encode($section) . ';
@@ -172,77 +346,49 @@ $extraJs = '<script>
     $(document).on("click",  "#filterReset", function () {
         $("#filterMake, #filterLocation").val("").trigger("change");
     });
-
-    // ── Export to Excel ──────────────────────────────────────────────────────
-    $(document).on("click", "#exportExcelBtn", function () {
-        var base = ' . json_encode(BASE_URL . '/modules/cars/api/export_excel.php') . ';
-        var make = $("#filterMake").val()     || "";
-        var loc  = $("#filterLocation").val() || "";
-        var url  = base;
-        var sep  = "?";
-        if (make) { url += sep + "filter_make="     + encodeURIComponent(make); sep = "&"; }
-        if (loc)  { url += sep + "filter_location=" + encodeURIComponent(loc); }
-        window.location.href = url;
-    });
 }());
 </script>';
+}
 
+$pageStyles = ['cars.css'];
 include __DIR__ . '/../../includes/header.php';
+[$secLabel, $secIcon, , , $secLead] = $sections[$section];
 ?>
+<div class="vc" id="vc">
 
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <h5 class="mb-0">
-        <i class="fa fa-car-side me-2 text-primary"></i>
-        <?= $section === 'inventory' ? 'Mascardi Inventory'
-          : ($section === 'client'   ? 'Client Cars'
-          : 'Workshop') ?>
-    </h5>
-    <div class="d-flex gap-2 flex-wrap">
-        <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#stockTakeModal">
-            <i class="fa fa-clipboard-check me-1"></i>Stock Taking
+<header class="vc-head">
+    <div class="vc-title">
+        <span class="vc-title-ico"><i class="fa <?= e($secIcon) ?>" aria-hidden="true"></i></span>
+        <div>
+            <h1><?= e($secLabel) ?> <span class="n"><?= number_format((int)$sections[$section][3]) ?></span></h1>
+            <p><?= e($secLead) ?></p>
+        </div>
+    </div>
+    <div class="vc-actions">
+        <button class="vc-btn" data-bs-toggle="modal" data-bs-target="#stockTakeModal">
+            <i class="fa fa-clipboard-check"></i>Stock taking
         </button>
         <?php if ($section === 'inventory'): ?>
-        <button class="btn btn-outline-success btn-sm" id="exportExcelBtn" title="Download inventory as Excel spreadsheet">
-            <i class="fa fa-file-excel me-1"></i>Export to Excel
+        <button class="vc-btn" id="exportExcelBtn" title="Download inventory as an Excel spreadsheet">
+            <i class="fa fa-file-excel"></i>Export
         </button>
         <?php endif; ?>
-        <?php if (canWrite('cars')): ?>
-        <a href="<?= BASE_URL ?>/modules/cars/add.php" class="btn btn-primary btn-sm">
-            <i class="fa fa-plus me-1"></i>Add Car
-        </a>
+        <?php if ($canWriteCars): ?>
+        <a href="<?= BASE_URL ?>/modules/cars/add.php" class="vc-btn primary"><i class="fa fa-plus"></i>Add car</a>
         <?php endif; ?>
     </div>
-</div>
+</header>
 
-<!-- ── Section tabs ──────────────────────────────────────────────────────── -->
-<div class="d-flex gap-2 mb-4 flex-wrap">
-    <a href="?section=inventory"
-       class="btn btn-lg <?= $section === 'inventory' ? 'btn-primary' : 'btn-outline-primary' ?> flex-fill text-center" style="min-width:160px">
-        <i class="fa fa-warehouse me-2"></i>Mascardi Inventory
-        <span class="badge <?= $section === 'inventory' ? 'bg-white text-primary' : 'bg-primary' ?> ms-1"><?= $cntInv ?></span>
+<!-- ── The four sections ────────────────────────────────────────────────── -->
+<nav class="vc-tabs" aria-label="Sections">
+    <?php foreach ($sections as $k => [$lbl, $icon, $tone, $n]): ?>
+    <a href="?section=<?= e($k) ?>" class="vc-tab <?= e($tone) ?><?= $section === $k ? ' on' : '' ?>" <?= $section === $k ? 'aria-current="page"' : '' ?>>
+        <span class="ic"><i class="fa <?= e($icon) ?>"></i></span>
+        <span><?= e($lbl) ?></span>
+        <b><?= number_format((int)$n) ?></b>
     </a>
-    <a href="?section=client"
-       class="btn btn-lg <?= $section === 'client' ? 'btn-info text-dark' : 'btn-outline-info' ?> flex-fill text-center" style="min-width:160px">
-        <i class="fa fa-user-tie me-2"></i>Client Cars
-        <span class="badge <?= $section === 'client' ? 'bg-white text-dark' : 'bg-info' ?> ms-1"><?= $cntCli ?></span>
-    </a>
-    <a href="?section=workshop"
-       class="btn btn-lg <?= $section === 'workshop' ? 'btn-warning text-dark' : 'btn-outline-warning' ?> flex-fill text-center" style="min-width:160px">
-        <i class="fa fa-screwdriver-wrench me-2"></i>Workshop
-        <?php if ($cntWork): ?>
-        <span class="badge <?= $section === 'workshop' ? 'bg-dark' : 'bg-warning text-dark border' ?> ms-1"><?= $cntWork ?></span>
-        <?php endif; ?>
-    </a>
-    <?php if (canAccess('trade_in')): ?>
-    <a href="?section=consignment"
-       class="btn btn-lg <?= $section === 'consignment' ? 'btn-info text-dark' : 'btn-outline-info' ?> flex-fill text-center" style="min-width:160px">
-        <i class="fa fa-handshake me-2"></i>Trade-In / On Behalf
-        <?php if ($cntCons): ?>
-        <span class="badge <?= $section === 'consignment' ? 'bg-white text-dark' : 'bg-info' ?> ms-1"><?= $cntCons ?></span>
-        <?php endif; ?>
-    </a>
-    <?php endif; ?>
-</div>
+    <?php endforeach; ?>
+</nav>
 
 <?php if ($section === 'consignment'): ?>
 <div class="alert alert-info py-2 small d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -299,8 +445,232 @@ include __DIR__ . '/../../includes/header.php';
 </div>
 <?php endif; ?>
 
+<?php if ($view === 'grid'): ?>
+<!-- ── Search and filters ───────────────────────────────────────────────── -->
+<form method="GET" class="vc-bar" role="search" id="vcFilters">
+    <input type="hidden" name="section" value="<?= e($section) ?>">
+    <?php if ($favOnly): ?><input type="hidden" name="fav" value="1"><?php endif; ?>
+    <div class="vc-search">
+        <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" name="q" class="form-control" value="<?= e($q) ?>" aria-label="Search vehicles"
+               placeholder="Search make, model, plate, chassis, owner, MSC number…">
+    </div>
+    <?php if ($makes): ?>
+    <select name="make" class="form-select" aria-label="Make" data-autosubmit>
+        <option value="">All makes</option>
+        <?php foreach ($makes as $mk): ?>
+        <option value="<?= e($mk) ?>" <?= $fMake === $mk ? 'selected' : '' ?>><?= e($mk) ?></option>
+        <?php endforeach; ?>
+    </select>
+    <?php endif; ?>
+    <?php if ($locations): ?>
+    <select name="loc" class="form-select" aria-label="Location" data-autosubmit>
+        <option value="">Every showroom</option>
+        <?php foreach ($locations as $loc): ?>
+        <option value="<?= (int)$loc['id'] ?>" <?= $fLoc === (int)$loc['id'] ? 'selected' : '' ?>><?= e($loc['name']) ?></option>
+        <?php endforeach; ?>
+    </select>
+    <?php endif; ?>
+    <select name="sort" class="form-select" aria-label="Order" data-autosubmit>
+        <option value="newest"     <?= $sort === 'newest'     ? 'selected' : '' ?>>Newest first</option>
+        <option value="price_asc"  <?= $sort === 'price_asc'  ? 'selected' : '' ?>>Price: low to high</option>
+        <option value="price_desc" <?= $sort === 'price_desc' ? 'selected' : '' ?>>Price: high to low</option>
+        <option value="year_desc"  <?= $sort === 'year_desc'  ? 'selected' : '' ?>>Year: newest</option>
+        <option value="km_asc"     <?= $sort === 'km_asc'     ? 'selected' : '' ?>>Mileage: lowest</option>
+    </select>
+    <a href="<?= e($carLink(['fav' => $favOnly ? '' : 1, 'p' => 1])) ?>" class="vc-btn<?= $favOnly ? ' on' : '' ?>"
+       title="<?= $favOnly ? 'Show every car again' : 'Only the cars you have hearted' ?>">
+        <i class="fa-<?= $favOnly ? 'solid' : 'regular' ?> fa-heart"></i>Favourites
+    </a>
+    <button class="vc-btn primary"><i class="fa fa-magnifying-glass"></i>Search</button>
+    <?php if ($q !== '' || $fMake !== '' || $fLoc || $favOnly || $sort !== 'newest'): ?>
+    <a href="?section=<?= e($section) ?>" class="vc-btn"><i class="fa fa-rotate-left"></i>Clear</a>
+    <?php endif; ?>
+    <span class="vc-view" role="group" aria-label="View">
+        <a href="<?= e($carLink(['view' => 'grid'])) ?>" class="on" title="Cards" aria-current="true"><i class="fa fa-grip"></i></a>
+        <a href="<?= e($carLink(['view' => 'list'])) ?>" title="List"><i class="fa fa-list"></i></a>
+    </span>
+</form>
+
+<div class="vc-meta">
+    <span>
+        <?php if ($total): ?>Showing <b><?= number_format($offset + 1) ?>–<?= number_format($offset + count($cars)) ?></b> of <b><?= number_format($total) ?></b>
+        <?php else: ?>No vehicles to show<?php endif; ?>
+        <?= $favOnly ? ' · your favourites' : '' ?>
+    </span>
+    <span class="text-muted small"><i class="fa fa-table-columns me-1"></i>Pick up to four cars with Compare to set them side by side.</span>
+</div>
+
+<?php if (!$cars): ?>
+<div class="vc-empty">
+    <span class="ic"><i class="fa <?= $favOnly ? 'fa-heart' : 'fa-car-side' ?>"></i></span>
+    <?php if ($favOnly): ?>
+    <h3>No favourites here yet</h3>
+    <p>Tap the heart on a car to keep it in sight. Your favourites are yours alone.</p>
+    <?php elseif ($q !== '' || $fMake !== '' || $fLoc): ?>
+    <h3>No car matches</h3>
+    <p>Try another search, or clear the filters to see every car in this section.</p>
+    <?php else: ?>
+    <h3>Nothing in <?= e($secLabel) ?></h3>
+    <p><?= $section === 'workshop' ? 'No car is in the workshop right now.' : 'Cars added to this section will appear here.' ?></p>
+    <?php endif; ?>
+    <div class="vc-actions justify-content-center">
+        <?php if ($q !== '' || $fMake !== '' || $fLoc || $favOnly): ?>
+        <a href="?section=<?= e($section) ?>" class="vc-btn"><i class="fa fa-rotate-left"></i>Clear the filters</a>
+        <?php endif; ?>
+        <?php if ($canWriteCars && $section !== 'workshop'): ?>
+        <a href="<?= BASE_URL ?>/modules/cars/add.php" class="vc-btn primary"><i class="fa fa-plus"></i>Add car</a>
+        <?php endif; ?>
+    </div>
+</div>
+<?php else: ?>
+<div class="vc-gridwrap">
+<div class="vc-grid">
+<?php foreach ($cars as $i => $c):
+    $id     = (int)$c['id'];
+    $name   = trim($c['make'] . ' ' . $c['model']);
+    $url    = BASE_URL . '/modules/cars/' . ($section === 'workshop' ? 'workshop.php' : 'view.php') . '?id=' . $id;
+    $photo  = (string)($c['photo'] ?? '');
+    $set    = $photo !== '' ? imgSrcset('cars', $photo) : '';
+    $src    = $photo !== '' ? imgFallbackUrl('cars', $photo, 640) : '';
+    $km     = $c['mileage'] !== null && $c['mileage'] !== '' ? (int)$c['mileage'] : null;
+    $isNew  = $km !== null && $km < 1000;
+    $ask    = (float)($c['asking_price'] ?? 0);
+    $offer  = (float)($c['offer_price'] ?? 0);
+    $price  = ($offer > 0 && ($ask <= 0 || $offer < $ask)) ? $offer : $ask;
+    $cut    = ($offer > 0 && $ask > 0 && $offer < $ask) ? $ask - $offer : 0;
+    $trans  = $c['transmission'] ? ($c['transmission'] === 'cvt' ? 'CVT' : ucfirst((string)$c['transmission'])) : '';
+    $fuel   = $c['fuel_type'] ? ucfirst((string)$c['fuel_type']) : '';
+    $cc     = (int)($c['engine_cc'] ?? 0);
+    $engine = $c['fuel_type'] === 'electric' ? 'Electric'
+            : trim(($cc > 0 ? number_format($cc / 1000, 1) . 'L ' : '') . $fuel);
+    if ($engine === '' && $c['body_type']) $engine = (string)$c['body_type'];
+    $plate  = trim((string)$c['registration_number']) !== '' ? strtoupper((string)$c['registration_number']) : '';
+    $state  = $stateOf($c['status'] ?? null, $section);
+    $isFav  = isset($favs[$id]);
+    $owned  = in_array($section, ['client', 'workshop'], true);
+    $kind   = $c['car_type'] === 'trade_in' ? 'Trade-in' : ($c['car_type'] === 'sale_on_behalf' ? 'On behalf' : '');
+    $sub    = implode(' · ', array_filter([(string)$c['year'], $km !== null ? number_format($km) . ' km' : '', $trans]));
+    $cmp    = [
+        'id' => $id, 'name' => $name, 'url' => $url, 'img' => $src,
+        'price' => $price > 0 ? $price : null, 'priceText' => $price > 0 ? 'KES ' . number_format($price) : '—',
+        'year' => (int)$c['year'] ?: null, 'km' => $km, 'kmText' => $km !== null ? number_format($km) . ' km' : '—',
+        'trans' => $trans ?: '—', 'engine' => $engine ?: '—', 'fuel' => $fuel ?: '—',
+        'body' => $c['body_type'] ?: '—', 'color' => $c['color'] ? ucfirst((string)$c['color']) : '—',
+        'plate' => $plate ?: 'Unregistered', 'where' => $c['location_name'] ?: '—',
+        'state' => $state[0] ?? ($c['status'] ? ucwords(str_replace('_', ' ', (string)$c['status'])) : '—'),
+    ];
+?>
+    <article class="vc-card" style="--i:<?= $i ?>" data-id="<?= $id ?>"
+             data-car="<?= e(json_encode($cmp, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>">
+        <a class="vc-media" href="<?= e($url) ?>" tabindex="-1" aria-label="Open <?= e($name) ?>">
+            <?php if ($photo !== ''): ?>
+            <img src="<?= e($src) ?>" alt="<?= e(trim($c['year'] . ' ' . $name)) ?>" loading="lazy" decoding="async"
+                 <?php if ($set): ?>srcset="<?= e($set) ?>" sizes="(max-width: 600px) 92vw, 360px"<?php endif; ?>>
+            <?php else: ?>
+            <span class="vc-none"><i class="fa fa-car-side" aria-hidden="true"></i><em>No photo yet</em></span>
+            <?php endif; ?>
+            <?php if (!$owned && $c['location_name']): ?>
+            <span class="vc-where"><i class="fa fa-location-dot"></i><?= e($c['location_name']) ?></span>
+            <?php endif; ?>
+        </a>
+
+        <div class="vc-top">
+            <div class="vc-chips">
+                <?php if (!$owned): ?>
+                <span class="vc-chip<?= $isNew ? ' new' : '' ?>"><?php if ($isNew): ?><i class="dot"></i><?php endif; ?><?= $isNew ? 'New' : 'Used' ?></span>
+                <?php endif; ?>
+                <?php if ($kind !== ''): ?><span class="vc-chip"><?= e($kind) ?></span><?php endif; ?>
+                <?php if ($cut > 0): ?>
+                <span class="vc-chip deal" title="Was KES <?= e(number_format($ask)) ?>"><i class="dot"></i>−KES <?= e($kes($cut)) ?></span>
+                <?php endif; ?>
+                <?php if ($state): ?><span class="vc-chip state <?= e($state[1]) ?>"><?= e($state[0]) ?></span><?php endif; ?>
+            </div>
+            <div class="vc-tools">
+                <button type="button" class="vc-cmp" data-cmp="<?= $id ?>" aria-pressed="false" title="Compare">
+                    <i class="fa fa-table-columns"></i><span>Compare</span>
+                </button>
+                <button type="button" class="vc-ico vc-fav<?= $isFav ? ' on' : '' ?>" data-fav="<?= $id ?>"
+                        aria-pressed="<?= $isFav ? 'true' : 'false' ?>" aria-label="Favourite <?= e($name) ?>"
+                        title="<?= $isFav ? 'In your favourites: click to remove' : 'Add to your favourites' ?>">
+                    <i class="fa-<?= $isFav ? 'solid' : 'regular' ?> fa-heart"></i>
+                </button>
+                <div class="dropdown">
+                    <button type="button" class="vc-ico" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More for <?= e($name) ?>">
+                        <i class="fa fa-ellipsis"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/view.php?id=<?= $id ?>"><i class="fa fa-eye"></i>Open the car</a></li>
+                        <?php if ($c['status'] === 'in_workshop'): ?>
+                        <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/workshop.php?id=<?= $id ?>"><i class="fa fa-screwdriver-wrench"></i>Workshop progress</a></li>
+                        <?php endif; ?>
+                        <?php if ($canWriteCars): ?>
+                        <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/edit.php?id=<?= $id ?>"><i class="fa fa-pen"></i>Edit details</a></li>
+                        <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/media.php?id=<?= $id ?>"><i class="fa fa-images"></i>Photos</a></li>
+                        <?php endif; ?>
+                        <?php if ($canDelCars): ?>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item text-danger confirm-delete" href="<?= BASE_URL ?>/modules/cars/delete.php?id=<?= $id ?>"><i class="fa fa-trash"></i>Delete</a></li>
+                        <?php endif; ?>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="vc-body">
+            <div class="vc-line">
+                <a class="vc-name" href="<?= e($url) ?>" title="<?= e($name . ($c['product_id'] ? ' · ' . $c['product_id'] : '')) ?>"><?= e($name) ?></a>
+                <?php if ($owned): ?>
+                    <?php if ($plate !== ''): ?><span class="vc-plate"><?= e($plate) ?></span><?php else: ?><span class="vc-price muted">No plate</span><?php endif; ?>
+                <?php elseif ($price > 0): ?>
+                    <span class="vc-price" title="KES <?= e(number_format($price)) ?>"><small>KES</small><?= e($kes($price)) ?></span>
+                <?php else: ?>
+                    <span class="vc-price muted">Price on request</span>
+                <?php endif; ?>
+            </div>
+            <div class="vc-line">
+                <span class="vc-sub"><?= e($sub !== '' ? $sub : 'Year not recorded') ?></span>
+                <?php if ($owned): ?>
+                <span class="vc-sub r" title="Owner"><i class="fa fa-user me-1"></i><?= e($c['owner_name'] ?: ($c['car_type'] === 'inventory' ? 'Our stock' : 'Owner not recorded')) ?></span>
+                <?php elseif ($engine !== ''): ?>
+                <span class="vc-sub r"><?= e($engine) ?></span>
+                <?php endif; ?>
+            </div>
+        </div>
+    </article>
+<?php endforeach; ?>
+</div>
+</div>
+
+<?php if ($pages > 1):
+    $win = array_unique(array_merge([1, $pages], range(max(1, $page - 2), min($pages, $page + 2))));
+    sort($win);
+?>
+<nav class="vc-pager" aria-label="Pages">
+    <span>Page <?= $page ?> of <?= $pages ?></span>
+    <div class="vc-pages">
+        <?php if ($page > 1): ?><a href="<?= e($carLink(['p' => $page - 1])) ?>" aria-label="Previous page"><i class="fa fa-chevron-left"></i></a>
+        <?php else: ?><span class="off" aria-hidden="true"><i class="fa fa-chevron-left"></i></span><?php endif; ?>
+        <?php $prev = 0; foreach ($win as $n): ?>
+            <?php if ($prev && $n > $prev + 1): ?><span class="gap">…</span><?php endif; ?>
+            <?php if ($n === $page): ?><span class="on" aria-current="page"><?= $n ?></span>
+            <?php else: ?><a href="<?= e($carLink(['p' => $n])) ?>"><?= $n ?></a><?php endif; ?>
+        <?php $prev = $n; endforeach; ?>
+        <?php if ($page < $pages): ?><a href="<?= e($carLink(['p' => $page + 1])) ?>" aria-label="Next page"><i class="fa fa-chevron-right"></i></a>
+        <?php else: ?><span class="off" aria-hidden="true"><i class="fa fa-chevron-right"></i></span><?php endif; ?>
+    </div>
+</nav>
+<?php endif; ?>
+<?php endif; ?>
+
+<?php else: /* ── List ── */ ?>
+<div class="d-flex justify-content-end mb-2">
+    <span class="vc-view" role="group" aria-label="View">
+        <a href="<?= e($carLink(['view' => 'grid'])) ?>" title="Cards"><i class="fa fa-grip"></i></a>
+        <a href="<?= e($carLink(['view' => 'list'])) ?>" class="on" title="List" aria-current="true"><i class="fa fa-list"></i></a>
+    </span>
+</div>
 <?php if ($section === 'inventory' && ($invMakes || $invLocations)): ?>
-<!-- ── Inventory filters ─────────────────────────────────────────────────── -->
 <div class="card mb-3">
     <div class="card-body py-2">
         <div class="row g-2 align-items-end">
@@ -318,24 +688,19 @@ include __DIR__ . '/../../includes/header.php';
                 <select id="filterLocation" class="form-select form-select-sm">
                     <option value="">All Locations</option>
                     <?php foreach ($invLocations as $loc): ?>
-                    <option value="<?= $loc['id'] ?>"><?= e($loc['name']) ?></option>
+                    <option value="<?= (int)$loc['id'] ?>"><?= e($loc['name']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div class="col-auto d-flex gap-2">
-                <button id="filterApply" class="btn btn-sm btn-primary">
-                    <i class="fa fa-filter me-1"></i>Filter
-                </button>
-                <button id="filterReset" class="btn btn-sm btn-outline-secondary">
-                    <i class="fa fa-xmark me-1"></i>Reset
-                </button>
+                <button id="filterApply" class="btn btn-sm btn-primary"><i class="fa fa-filter me-1"></i>Filter</button>
+                <button id="filterReset" class="btn btn-sm btn-outline-secondary"><i class="fa fa-xmark me-1"></i>Reset</button>
             </div>
         </div>
     </div>
 </div>
 <?php endif; ?>
 
-<!-- ── Cars Table — empty shell, DataTables fills via AJAX ──────────────── -->
 <div class="card">
     <div class="card-body p-0">
         <table id="carsTable" class="table table-hover mb-0" style="width:100%">
@@ -360,11 +725,34 @@ include __DIR__ . '/../../includes/header.php';
         </table>
     </div>
 </div>
+<?php endif; ?>
+
+</div><!-- /.vc -->
 
 <?php
-// STOCK TAKE MODAL — captured here, echoed by footer.php line 120 as a direct child of <body>.
-// Must be OUTSIDE .page-body stacking context to prevent Bootstrap backdrop z-index bug.
+// Captured here and echoed by footer.php as direct children of <body>, outside
+// .page-body, so the pop-ups and the compare tray sit above everything.
 ob_start(); ?>
+<?php if ($view === 'grid'): ?>
+<div class="vc vc-tray" id="vcTray" role="region" aria-label="Cars to compare">
+    <div class="vc-tray-t"><span id="vcTrayN">0</span> of 4 picked<small>Pick at least two to compare</small></div>
+    <div class="vc-slots" id="vcSlots"></div>
+    <button type="button" class="go" id="vcCompareGo" disabled><i class="fa fa-table-columns"></i>Compare</button>
+    <button type="button" class="x" id="vcCompareClear" title="Clear the comparison" aria-label="Clear the comparison"><i class="fa fa-xmark"></i></button>
+</div>
+<div class="modal fade vc vc-cmp-modal" id="vcCmpModal" tabindex="-1" aria-labelledby="vcCmpTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-lg-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="vcCmpTitle"><i class="fa fa-table-columns me-2 text-primary"></i>Side by side</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0"><div class="vc-cmp-grid" id="vcCmpBody"></div></div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <div class="modal fade" id="stockTakeModal" tabindex="-1" aria-labelledby="stockTakeModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
@@ -408,7 +796,7 @@ ob_start(); ?>
                             <select id="stLocation" class="form-select form-select-sm shadow-none">
                                 <option value="">— Select location —</option>
                                 <?php foreach ($allLocations as $loc): ?>
-                                <option value="<?= $loc['id'] ?>"><?= e($loc['name']) ?></option>
+                                <option value="<?= (int)$loc['id'] ?>"><?= e($loc['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -509,7 +897,7 @@ ob_start(); ?>
                 '<td><code style="font-size:11px">' + esc(car.chassis_number||'—') + '</code></td>' +
                 '<td>' + esc(car.registration_number||'—') + '</td>' +
                 '<td>' + esc(car.color||'—') + '</td>' +
-                '<td><span class="badge bg-' + sc + '">' + sl + '</span></td>' +
+                '<td><span class="badge bg-' + sc + '">' + esc(sl) + '</span></td>' +
                 '</tr>';
         });
 
@@ -531,20 +919,22 @@ ob_start(); ?>
         });
     }
 
+    var EMPTY = '<div class="text-center py-5 text-muted"><i class="fa fa-location-dot fa-2x mb-3 d-block" style="color:#2563eb;opacity:.35"></i><div class="fw-semibold">Select a location to begin</div><div class="small mt-1">The vehicle list will load automatically</div></div>';
+
     // Location change — reload car list
     $(document).on('change', '#stLocation', function () {
         var locId = $(this).val();
         _savedId = null;
         resetSaveBtn();
         if (!locId) {
-            $('#stCarList').html('<div class="text-center py-5 text-muted"><i class="fa fa-location-dot fa-2x mb-3 d-block" style="color:#2563eb;opacity:.35"></i><div class="fw-semibold">Select a location to begin</div><div class="small mt-1">The vehicle list will load automatically</div></div>');
+            $('#stCarList').html(EMPTY);
             $('#stSummary').addClass('d-none');
             return;
         }
         $('#stCarList').html('<div class="text-center py-5 text-muted"><i class="fa fa-spinner fa-spin fa-2x mb-3 d-block text-primary"></i>Loading vehicles…</div>');
         $('#stSummary').addClass('d-none');
 
-        fetch(stApiUrl + '?location_id=' + locId)
+        fetch(stApiUrl + '?location_id=' + encodeURIComponent(locId))
             .then(function(r){ return r.json(); })
             .then(function(d){ renderCarList(d.cars||[], d.total||0, d.location); })
             .catch(function(){ $('#stCarList').html('<div class="alert alert-danger m-3">Failed to load vehicles. Please try again.</div>'); });
@@ -557,7 +947,7 @@ ob_start(); ?>
         $('#stLocation').val('');
         $('#stNotes').val('');
         $('#stSummary').addClass('d-none');
-        $('#stCarList').html('<div class="text-center py-5 text-muted"><i class="fa fa-location-dot fa-2x mb-3 d-block" style="color:#2563eb;opacity:.35"></i><div class="fw-semibold">Select a location to begin</div><div class="small mt-1">The vehicle list will load automatically</div></div>');
+        $('#stCarList').html(EMPTY);
     });
 
     function resetSaveBtn() {
@@ -576,7 +966,7 @@ ob_start(); ?>
         if (!time)  { alert('Please enter the time.'); return; }
 
         var ids = [];
-        $('.st-car-check:checked').each(function(){ ids.push(parseInt(this.value)); });
+        $('.st-car-check:checked').each(function(){ ids.push(parseInt(this.value, 10)); });
 
         var btn = $('#stSaveBtn');
         btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin me-1"></i>Saving…');
@@ -592,7 +982,7 @@ ob_start(); ?>
             credentials: 'same-origin',
             headers: {'Content-Type':'application/json', 'Accept':'application/json',
                       'X-CSRF-Token': csrf},
-            body: JSON.stringify({ location_id: parseInt(locId), date: date, time: time,
+            body: JSON.stringify({ location_id: parseInt(locId, 10), date: date, time: time,
                                    confirmed_ids: ids, notes: $('#stNotes').val().trim(),
                                    csrf_token: csrf })
         })
@@ -622,9 +1012,7 @@ ob_start(); ?>
                          : res.status === 0   ? 'The server could not be reached.'
                          : 'The server answered ' + res.status + ' and not in the expected format.';
                 stop('Could not save the stock take. ' + hint
-                     + '
-
-Reload the page and sign in again if it keeps happening.');
+                     + '\n\nReload the page and sign in again if it keeps happening.');
                 return;
             }
             _savedId = res.data.id;
@@ -632,17 +1020,169 @@ Reload the page and sign in again if it keeps happening.');
             btn.prop('disabled', false).html('<i class="fa fa-print me-1"></i>Print Again');
         })
         .catch(function(err) {
-            alert('Could not reach the server to save the stock take.
-
-'
+            alert('Could not reach the server to save the stock take.\n\n'
                   + (err && err.message ? err.message : 'Check the connection and try again.'));
             btn.prop('disabled', false).html('<i class="fa fa-save me-1"></i>Save &amp; Print');
         });
     }
 
     resetSaveBtn();
+
+    // ── Export to Excel ──────────────────────────────────────────────────────
+    $(document).on('click', '#exportExcelBtn', function () {
+        var base = <?= json_encode(BASE_URL . '/modules/cars/api/export_excel.php') ?>;
+        var make = $('#filterMake').val() || <?= json_encode($view === 'grid' ? $fMake : '') ?>;
+        var loc  = $('#filterLocation').val() || <?= json_encode($view === 'grid' && $fLoc ? (string)$fLoc : '') ?>;
+        var url = base, sep = '?';
+        if (make) { url += sep + 'filter_make=' + encodeURIComponent(make); sep = '&'; }
+        if (loc)  { url += sep + 'filter_location=' + encodeURIComponent(loc); }
+        window.location.href = url;
+    });
 }());
 </script>
+
+<?php if ($view === 'grid'): ?>
+<script>
+/* The cards: favourites, and comparing up to four cars side by side. */
+(function () {
+    var root = document.getElementById('vc');
+    if (!root) return;
+    var FAV_URL = <?= json_encode(BASE_URL . '/modules/cars/api/favourite.php') ?>;
+    var FAV_ONLY = <?= $favOnly ? 'true' : 'false' ?>;
+    var KEY = 'msc_compare_cars', MAX = 4;
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function toast(m, t) { if (window.showToast) window.showToast(esc(m), t || 'info'); else alert(m); }
+
+    /* A box changed is a search */
+    var filters = document.getElementById('vcFilters');
+    if (filters) filters.querySelectorAll('[data-autosubmit]').forEach(function (s) {
+        s.addEventListener('change', function () { filters.submit(); });
+    });
+
+    /* ── Favourites ─────────────────────────────────────────────────── */
+    root.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-fav]');
+        if (!b) return;
+        e.preventDefault();
+        if (b.classList.contains('busy')) return;
+        b.classList.add('busy');
+        var fd = new FormData();
+        fd.append('car_id', b.getAttribute('data-fav'));
+        fetch(FAV_URL, { method: 'POST', body: fd, credentials: 'same-origin' })
+            .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'The server sent an answer this page could not read.' }; }); })
+            .then(function (d) {
+                if (!d || !d.ok) { toast((d && d.error) || 'The favourite could not be saved.', 'danger'); return; }
+                var on = !!d.favourite;
+                b.classList.toggle('on', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                b.title = on ? 'In your favourites: click to remove' : 'Add to your favourites';
+                b.querySelector('i').className = (on ? 'fa-solid' : 'fa-regular') + ' fa-heart';
+                if (!on && FAV_ONLY) {
+                    var card = b.closest('.vc-card');
+                    if (card) { card.style.transition = 'opacity .3s, transform .3s'; card.style.opacity = '0'; card.style.transform = 'scale(.96)';
+                                setTimeout(function () { card.remove(); }, 320); }
+                }
+            })
+            .catch(function () { toast('No connection: the favourite was not saved.', 'danger'); })
+            .then(function () { b.classList.remove('busy'); });
+    });
+
+    /* ── Compare ────────────────────────────────────────────────────── */
+    function load() { try { return JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (e) { return []; } }
+    function save(list) { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {} }
+    var picked = load();
+
+    function paint() {
+        var ids = picked.map(function (c) { return String(c.id); });
+        root.querySelectorAll('[data-cmp]').forEach(function (b) {
+            var on = ids.indexOf(b.getAttribute('data-cmp')) !== -1;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.querySelector('span').textContent = on ? 'Comparing' : 'Compare';
+            b.querySelector('i').className = 'fa ' + (on ? 'fa-check' : 'fa-table-columns');
+            var card = b.closest('.vc-card');
+            if (card) card.classList.toggle('is-cmp', on);
+        });
+        var tray = document.getElementById('vcTray');
+        if (!tray) return;
+        document.getElementById('vcTrayN').textContent = picked.length;
+        var slots = '';
+        for (var i = 0; i < MAX; i++) {
+            var c = picked[i];
+            slots += c
+                ? '<div class="vc-slot filled" title="' + esc(c.name) + '" style="background-image:' + (c.img ? "url('" + esc(c.img) + "')" : 'none') + '">'
+                  + '<button type="button" data-unpick="' + esc(c.id) + '" aria-label="Remove ' + esc(c.name) + '"><i class="fa fa-xmark"></i></button></div>'
+                : '<div class="vc-slot"></div>';
+        }
+        document.getElementById('vcSlots').innerHTML = slots;
+        document.getElementById('vcCompareGo').disabled = picked.length < 2;
+        tray.classList.toggle('show', picked.length > 0);
+        document.body.classList.toggle('vc-tray-on', picked.length > 0);
+    }
+
+    root.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-cmp]');
+        if (!b) return;
+        e.preventDefault();
+        var card = b.closest('.vc-card');
+        var data; try { data = JSON.parse(card.getAttribute('data-car')); } catch (err) { return; }
+        var at = picked.findIndex(function (c) { return String(c.id) === String(data.id); });
+        if (at !== -1) picked.splice(at, 1);
+        else if (picked.length >= MAX) { toast('Compare takes up to four cars. Remove one first.', 'warning'); return; }
+        else picked.push(data);
+        save(picked); paint();
+    });
+    document.addEventListener('click', function (e) {
+        var u = e.target.closest('[data-unpick]');
+        if (u) {
+            picked = picked.filter(function (c) { return String(c.id) !== u.getAttribute('data-unpick'); });
+            save(picked); paint();
+        }
+    });
+    var clearBtn = document.getElementById('vcCompareClear');
+    if (clearBtn) clearBtn.addEventListener('click', function () { picked = []; save(picked); paint(); });
+
+    var go = document.getElementById('vcCompareGo');
+    if (go) go.addEventListener('click', function () {
+        if (picked.length < 2 || !window.bootstrap) return;
+        var rows = [
+            ['Price', 'priceText', 'price', 'min'], ['Year', 'year', 'year', 'max'], ['Mileage', 'kmText', 'km', 'min'],
+            ['Gearbox', 'trans'], ['Engine', 'engine'], ['Fuel', 'fuel'], ['Body', 'body'], ['Colour', 'color'],
+            ['Plate', 'plate'], ['Showroom', 'where'], ['Status', 'state']
+        ];
+        var html = '<div class="k hd"></div>';
+        picked.forEach(function (c) {
+            html += '<div class="hd"><div class="ph" style="background-image:' + (c.img ? "url('" + esc(c.img) + "')" : 'none') + '">'
+                  + (c.img ? '' : '<i class="fa fa-car-side"></i>') + '</div>'
+                  + '<b>' + esc(c.name) + '</b><a href="' + esc(c.url) + '">Open the car <i class="fa fa-arrow-right"></i></a></div>';
+        });
+        rows.forEach(function (r) {
+            var best = null;
+            if (r[2]) {
+                var vals = picked.map(function (c) { return c[r[2]]; }).filter(function (v) { return v !== null && v !== undefined && v !== ''; });
+                if (vals.length > 1) best = r[3] === 'min' ? Math.min.apply(null, vals) : Math.max.apply(null, vals);
+            }
+            html += '<div class="k">' + esc(r[0]) + '</div>';
+            picked.forEach(function (c) {
+                var isBest = best !== null && c[r[2]] === best;
+                html += '<div' + (isBest ? ' class="best"' : '') + '>' + esc(c[r[1]] == null ? '—' : c[r[1]]) + '</div>';
+            });
+        });
+        var grid = document.getElementById('vcCmpBody');
+        grid.style.setProperty('--n', picked.length);
+        grid.innerHTML = html;
+        window.bootstrap.Modal.getOrCreateInstance(document.getElementById('vcCmpModal')).show();
+    });
+
+    paint();
+}());
+</script>
+<?php endif; ?>
 <?php $extraModal = ob_get_clean(); ?>
 
 <?php include __DIR__ . '/../../includes/footer.php'; ?>

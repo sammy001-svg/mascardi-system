@@ -108,6 +108,82 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'remov
     $activeTab = 'branding';
 }
 
+// ── Background picture (Appearance) ───────────────────────────────────────
+// Kept beside the logo in assets/images, as ui_background.<ext>. A picture
+// wider than 2560 px is brought down to that: plenty behind frosted glass on
+// a 4K screen, and a fraction of the download on every page.
+require_once BASE_PATH . '/includes/appearance.php';
+$__saveSetting = static function (string $k, string $v) use ($db, &$settings): void {
+    $db->prepare("INSERT INTO settings (setting_key,setting_value) VALUES (?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)")
+       ->execute([$k, $v]);
+    $settings[$k] = $v;
+};
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'upload_bg') {
+    $activeTab = 'appearance';
+    $file = $_FILES['ui_bg_image'] ?? null;
+    $info = null;
+    if (!$file || $file['error'] === UPLOAD_ERR_NO_FILE) {
+        $errors[] = 'Choose a picture to upload.';
+    } elseif ($file['error'] !== UPLOAD_ERR_OK) {
+        $errors[] = in_array($file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+            ? 'That picture is larger than the server accepts. Try one under 8 MB.'
+            : 'The upload failed (error ' . (int)$file['error'] . '). Try again.';
+    } else {
+        $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        $mime    = (string)@mime_content_type($file['tmp_name']);
+        $info    = @getimagesize($file['tmp_name']);
+        if (!isset($allowed[$mime]) || !$info) {
+            $errors[] = 'The background must be a JPG, PNG or WebP picture.';
+        } elseif ($file['size'] > 12 * 1024 * 1024) {
+            $errors[] = 'The picture must be under 12 MB.';
+        } elseif ((int)$info[0] < 1280) {
+            $errors[] = 'That picture is ' . (int)$info[0] . ' pixels wide. A background needs at least 1280 to stay sharp on a wide screen.';
+        }
+    }
+    if (!$errors) {
+        $ext  = $allowed[$mime];
+        $dir  = BASE_PATH . '/assets/images';
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        $src  = $dir . '/ui_background_upload.' . $ext;
+        $dest = $dir . '/ui_background.' . $ext;
+        if (!move_uploaded_file($file['tmp_name'], $src)) {
+            $errors[] = 'The picture could not be saved. Check that assets/images can be written to.';
+        } else {
+            foreach (['jpg', 'jpeg', 'png', 'webp'] as $x) {
+                $old = $dir . '/ui_background.' . $x;
+                if (is_file($old)) @unlink($old);
+            }
+            $done = false;
+            if ((int)$info[0] > 2560) {
+                require_once BASE_PATH . '/includes/images.php';
+                $done = imgWrite($src, $dest, 2560, 84, false);
+                if ($done) @unlink($src);
+            }
+            if (!$done) $done = @rename($src, $dest);
+            if ($done) {
+                $__saveSetting('ui_bg_image', basename($dest));
+                $__saveSetting('ui_bg_preset', 'photo');
+                logActivity('update', 'settings', 0, 'Uploaded a new background picture');
+                setFlash('success', 'Background picture uploaded and in use. Adjust the dim and the glass below if text is hard to read on it.');
+                redirect(BASE_URL . '/modules/settings/index.php?tab=appearance');
+            }
+            @unlink($src);
+            $errors[] = 'The picture could not be put in place. Try again.';
+        }
+    }
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'remove_bg') {
+    foreach (['jpg', 'jpeg', 'png', 'webp'] as $x) {
+        $f = BASE_PATH . '/assets/images/ui_background.' . $x;
+        if (is_file($f)) @unlink($f);
+    }
+    $__saveSetting('ui_bg_image', '');
+    if (($settings['ui_bg_preset'] ?? '') === 'photo') $__saveSetting('ui_bg_preset', 'aurora');
+    logActivity('update', 'settings', 0, 'Removed the background picture');
+    setFlash('success', 'Background picture removed. The Aurora scene is behind the glass now.');
+    redirect(BASE_URL . '/modules/settings/index.php?tab=appearance');
+}
+
 // ── Main settings save ────────────────────────────────────────────────────
 // Each tab only submits its own fields, so $updates is scoped per-tab —
 // otherwise saving e.g. Email would blank out Branding/M-Pesa/SEO fields
@@ -133,6 +209,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
         ];
         if (!$updates['company_name']) $errors[] = 'Company name is required.';
 
+    } elseif ($activeTab === 'appearance') {
+        // The glass interface and the picture behind it. The dials are
+        // clamped to the ranges uiAppearance() reads, so a hand-edited form
+        // cannot make the system unreadable.
+        $scene = (string)($_POST['ui_bg_preset'] ?? 'aurora');
+        if (!in_array($scene, array_merge(array_keys(uiScenes()), ['photo']), true)) $scene = 'aurora';
+        if ($scene === 'photo' && uiBackgroundPhoto()['url'] === '') {
+            $errors[] = 'Upload a picture first, or choose one of the scenes.';
+        }
+        $updates = [
+            'ui_glass'       => isset($_POST['ui_glass']) ? '1' : '0',
+            'ui_bg_preset'   => $scene,
+            'ui_bg_dim'      => (string)max(0, min(85, (int)($_POST['ui_bg_dim'] ?? 30))),
+            'ui_glass_alpha' => (string)max(35, min(96, (int)($_POST['ui_glass_alpha'] ?? 70))),
+            'ui_glass_blur'  => (string)max(0, min(40, (int)($_POST['ui_glass_blur'] ?? 20))),
+        ];
     } elseif ($activeTab === 'documents') {
         $updates = [
             'vat_rate'          => trim($_POST['vat_rate'] ?? '16'),
@@ -329,6 +421,7 @@ include __DIR__ . '/../../includes/header.php';
     <?php
     $tabs = [
         'branding'     => ['fa-palette',           'Branding'],
+        'appearance'   => ['fa-swatchbook',         'Appearance'],
         'documents'    => ['fa-file-lines',         'Documents'],
         'email'        => ['fa-envelope',           'Email'],
         'mailserver'   => ['fa-inbox',              'Staff mail'],
@@ -515,6 +608,171 @@ document.querySelector('[form="logoUploadForm"]') && document.querySelector('[fo
 });
 </script>
 </div><!-- /branding pane -->
+
+<!-- ══ APPEARANCE ════════════════════════════════════════════════════════════ -->
+<?php
+$__ap      = uiAppearance();
+$__apPhoto = uiBackgroundPhoto();
+$__apOn    = getSetting('ui_glass', '1') === '1';
+?>
+<div class="tab-pane fade <?= $activeTab === 'appearance' ? 'show active' : '' ?>" id="pane-appearance" role="tabpanel">
+<div class="row g-4">
+    <div class="col-xl-8">
+        <form method="POST" id="apForm">
+            <input type="hidden" name="action" value="save">
+            <input type="hidden" name="_tab" value="appearance">
+            <div class="card">
+                <div class="card-header d-flex align-items-center justify-content-between gap-3">
+                    <span><i class="fa fa-layer-group me-2"></i>Glass interface</span>
+                    <div class="form-check form-switch m-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="apGlass" name="ui_glass" value="1" <?= $__apOn ? 'checked' : '' ?>>
+                        <label class="form-check-label small fw-semibold" for="apGlass"><?= $__apOn ? 'On' : 'Off' ?></label>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <p class="ap-lead">
+                        Cards, menus, pop-ups and both bars become frosted glass over the background chosen here,
+                        on every page and in every portal, for everybody. Each change shows on this page as you make it;
+                        <b>Save</b> puts it in place for everyone.
+                    </p>
+
+                    <label class="form-label fw-semibold">Background</label>
+                    <div class="ap-scenes" role="radiogroup" aria-label="Background">
+                        <label class="ap-scene<?= $__apPhoto['url'] === '' ? ' is-empty' : '' ?>" id="apPhotoTile">
+                            <input type="radio" name="ui_bg_preset" value="photo" <?= $__ap['scene'] === 'photo' ? 'checked' : '' ?> <?= $__apPhoto['url'] === '' ? 'disabled' : '' ?>>
+                            <span class="ap-swatch ap-photo" <?= $__apPhoto['url'] !== '' ? 'style="background-image:url(\'' . e($__apPhoto['url']) . '\')"' : '' ?>>
+                                <?php if ($__apPhoto['url'] === ''): ?><i class="fa fa-image"></i><?php endif; ?>
+                            </span>
+                            <b>Your picture</b>
+                            <small><?= $__apPhoto['url'] === '' ? 'Upload one on the right' : 'Uploaded' ?></small>
+                        </label>
+                        <?php foreach (uiScenes() as $k => $lbl): ?>
+                        <label class="ap-scene">
+                            <input type="radio" name="ui_bg_preset" value="<?= e($k) ?>" <?= $__ap['scene'] === $k ? 'checked' : '' ?>>
+                            <span class="ap-swatch" data-bg="<?= e($k) ?>"></span>
+                            <b><?= e($lbl) ?></b>
+                            <small><?= e(['aurora' => 'Wine, gold and sapphire', 'showroom' => 'A lit gallery floor', 'midnight' => 'Deep blue and wine',
+                                           'champagne' => 'Warm gold', 'plain' => 'No picture'][$k] ?? '') ?></small>
+                        </label>
+                        <?php endforeach; ?>
+                    </div>
+
+                    <div class="ap-dials">
+                        <div class="ap-dial">
+                            <label for="apDim">Dim the background <output id="apDimOut"><?= (int)$__ap['dim'] ?>%</output></label>
+                            <input type="range" class="form-range" id="apDim" name="ui_bg_dim" min="0" max="85" step="1" value="<?= (int)$__ap['dim'] ?>">
+                            <small>Raise it if text is hard to read on a busy picture.</small>
+                        </div>
+                        <div class="ap-dial">
+                            <label for="apAlpha">Glass opacity <output id="apAlphaOut"><?= (int)$__ap['alpha'] ?>%</output></label>
+                            <input type="range" class="form-range" id="apAlpha" name="ui_glass_alpha" min="35" max="96" step="1" value="<?= (int)$__ap['alpha'] ?>">
+                            <small>Lower shows more of the picture through the panes.</small>
+                        </div>
+                        <div class="ap-dial">
+                            <label for="apBlur">Frost <output id="apBlurOut"><?= (int)$__ap['blur'] ?>px</output></label>
+                            <input type="range" class="form-range" id="apBlur" name="ui_glass_blur" min="0" max="40" step="1" value="<?= (int)$__ap['blur'] ?>">
+                            <small>How much the picture behind a pane is softened.</small>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-4">
+                        <button type="button" class="btn btn-light btn-sm" id="apReset"><i class="fa fa-rotate-left me-1"></i>Back to the defaults</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa fa-check me-1"></i>Save appearance</button>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="col-xl-4">
+        <div class="card">
+            <div class="card-header"><i class="fa fa-image me-2"></i>Your own picture</div>
+            <div class="card-body">
+                <div class="ap-upload-preview" id="apPreview"
+                     <?= $__apPhoto['url'] !== '' ? 'style="background-image:url(\'' . e($__apPhoto['url']) . '\')"' : '' ?>>
+                    <?php if ($__apPhoto['url'] === ''): ?>
+                    <span><i class="fa fa-mountain-sun"></i>No picture yet</span>
+                    <?php endif; ?>
+                </div>
+                <form method="POST" enctype="multipart/form-data" class="mt-3">
+                    <input type="hidden" name="action" value="upload_bg">
+                    <input type="file" name="ui_bg_image" id="apFile" class="form-control" accept="image/jpeg,image/png,image/webp" required>
+                    <button type="submit" class="btn btn-primary w-100 mt-2"><i class="fa fa-upload me-1"></i>Upload and use it</button>
+                </form>
+                <?php if ($__apPhoto['url'] !== ''): ?>
+                <form method="POST" class="mt-2" onsubmit="return confirm('Remove the background picture? The Aurora scene takes its place.')">
+                    <input type="hidden" name="action" value="remove_bg">
+                    <button type="submit" class="btn btn-outline-danger w-100"><i class="fa fa-trash me-1"></i>Remove the picture</button>
+                </form>
+                <?php endif; ?>
+                <ul class="ap-tips">
+                    <li>A wide landscape picture works best: 1920 pixels across or more, JPG, PNG or WebP, up to 12 MB.</li>
+                    <li>Keep the subject away from the left edge, where the menu sits.</li>
+                    <li>Pictures wider than 2560 pixels are brought down to that, so pages stay quick.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var body  = document.body;
+    var form  = document.getElementById('apForm');
+    if (!form) return;
+    var PHOTO = <?= json_encode($__apPhoto['url']) ?>;
+    var glass = document.getElementById('apGlass');
+    var dials = { apDim: ['--glass-dim', '%', 100], apAlpha: ['--glass-alpha', '%', 100], apBlur: ['--glass-blur', 'px', 0] };
+
+    function setPhoto(url) {
+        if (url) body.style.setProperty('--glass-photo', "url('" + url.replace(/'/g, '%27') + "')");
+        else body.style.removeProperty('--glass-photo');
+    }
+    function scene(v) {
+        body.setAttribute('data-bg', v === 'photo' ? (body.getAttribute('data-bg') || 'aurora') : v);
+        setPhoto(v === 'photo' ? PHOTO : '');
+    }
+    glass.addEventListener('change', function () {
+        body.classList.toggle('glass', glass.checked);
+        glass.nextElementSibling.textContent = glass.checked ? 'On' : 'Off';
+    });
+    form.querySelectorAll('input[name="ui_bg_preset"]').forEach(function (r) {
+        r.addEventListener('change', function () { if (r.checked) scene(r.value); });
+    });
+    Object.keys(dials).forEach(function (id) {
+        var input = document.getElementById(id), d = dials[id];
+        var out = document.getElementById(id + 'Out');
+        input.addEventListener('input', function () {
+            out.textContent = input.value + d[1];
+            body.style.setProperty(d[0], d[2] ? (input.value / d[2]).toFixed(2) : input.value + 'px');
+        });
+    });
+    document.getElementById('apReset').addEventListener('click', function () {
+        [['apDim', 30], ['apAlpha', 70], ['apBlur', 20]].forEach(function (p) {
+            var i = document.getElementById(p[0]);
+            i.value = p[1];
+            i.dispatchEvent(new Event('input'));
+        });
+        var a = form.querySelector('input[name="ui_bg_preset"][value="aurora"]');
+        if (a) { a.checked = true; scene('aurora'); }
+        if (!glass.checked) { glass.checked = true; glass.dispatchEvent(new Event('change')); }
+    });
+
+    // A picture chosen for upload is shown behind the page straight away, so
+    // the dials can be set against it before it is even sent.
+    var file = document.getElementById('apFile');
+    if (file) file.addEventListener('change', function () {
+        var f = file.files && file.files[0];
+        if (!f || !/^image\//.test(f.type)) return;
+        var url = URL.createObjectURL(f);
+        var pv = document.getElementById('apPreview');
+        pv.style.backgroundImage = "url('" + url + "')";
+        pv.innerHTML = '';
+        setPhoto(url);
+        if (!body.classList.contains('glass')) { glass.checked = true; glass.dispatchEvent(new Event('change')); }
+    });
+}());
+</script>
+</div><!-- /appearance pane -->
 
 <!-- ══ DOCUMENTS ═════════════════════════════════════════════════════════════ -->
 <div class="tab-pane fade <?= $activeTab === 'documents' ? 'show active' : '' ?>" id="pane-documents" role="tabpanel">

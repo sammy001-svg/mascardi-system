@@ -1,0 +1,280 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Glass: the system as frosted panes over a picture (Settings › Appearance).
+
+   Does nothing unless <body> carries the class "glass", which header.php adds
+   when the setting is on, along with three dials as CSS variables:
+
+     --glass-alpha  how opaque a pane is        (.35 – .96)
+     --glass-blur   how much it frosts           (0 – 40px)
+     --glass-dim    how far the picture is veiled (0 – .85)
+
+   and either --glass-photo (an uploaded picture) or data-bg (a built-in
+   scene). The picture sits in a fixed layer, .glass-bg, behind the page.
+
+   How the panes are made: the system's surface tokens (--surface,
+   --surface-alt, --wk-surface, --border...) are redefined on <body> as
+   translucent colours, so every card, table, form and menu that paints with
+   them turns to glass at once, in every portal; the main containers then add
+   the frost (backdrop-filter). The neon rims and the lift on hover are left
+   exactly as they are, in theme.css and style.css.
+
+   Loaded after theme.css.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* ══ 1. The picture ══════════════════════════════════════════════════════ */
+.glass-bg { display: none; }
+body.glass { background: transparent !important; }
+body.glass .glass-bg {
+    display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background-color: #f3eaec;
+    background-image: var(--glass-photo, none), var(--glass-scene, none);
+    background-size: cover, cover;
+    background-position: center, center;
+    background-repeat: no-repeat;
+}
+[data-theme="dark"] body.glass .glass-bg { background-color: #0d0809; }
+/* The veil: a wash of the theme's own colour over the picture, so text on a
+   busy photograph still reads. */
+body.glass .glass-bg::after {
+    content: ''; position: absolute; inset: 0;
+    background:
+        linear-gradient(180deg, rgba(var(--glass-veil), calc(var(--glass-dim, .3) * .8)) 0%, rgba(var(--glass-veil), var(--glass-dim, .3)) 100%);
+}
+
+/* The scenes, by day. On any [data-bg] element, not only <body>, so the
+   swatches in Settings › Appearance show the scene itself. */
+[data-bg="aurora"] {
+    --glass-scene:
+        radial-gradient(60% 55% at 8% 12%, rgba(201, 58, 99, .34), transparent 62%),
+        radial-gradient(50% 50% at 92% 8%, rgba(224, 178, 92, .38), transparent 60%),
+        radial-gradient(55% 60% at 78% 94%, rgba(53, 99, 217, .20), transparent 62%),
+        radial-gradient(45% 45% at 20% 90%, rgba(18, 163, 127, .16), transparent 60%),
+        linear-gradient(135deg, #fbf1f3 0%, #f6eee7 100%);
+}
+[data-bg="showroom"] {
+    --glass-scene:
+        radial-gradient(70% 55% at 50% -8%, rgba(255, 255, 255, .95), transparent 62%),
+        radial-gradient(40% 35% at 88% 88%, rgba(142, 27, 58, .16), transparent 62%),
+        radial-gradient(40% 35% at 10% 92%, rgba(200, 150, 62, .16), transparent 62%),
+        linear-gradient(180deg, #ede7e4 0%, #d8cfcb 100%);
+}
+[data-bg="midnight"] {
+    --glass-scene:
+        radial-gradient(60% 60% at 10% 8%, rgba(53, 99, 217, .26), transparent 60%),
+        radial-gradient(60% 60% at 92% 92%, rgba(142, 27, 58, .28), transparent 60%),
+        linear-gradient(135deg, #edeff8 0%, #f6edf1 100%);
+}
+[data-bg="champagne"] {
+    --glass-scene:
+        radial-gradient(60% 60% at 14% 14%, rgba(224, 178, 92, .42), transparent 60%),
+        radial-gradient(50% 50% at 86% 82%, rgba(201, 110, 90, .24), transparent 60%),
+        linear-gradient(135deg, #fbf5ea 0%, #f3e9db 100%);
+}
+[data-bg="plain"] { --glass-scene: linear-gradient(#f6f1f2, #f6f1f2); }
+
+/* The scenes, by night */
+[data-theme="dark"] [data-bg="aurora"] {
+    --glass-scene:
+        radial-gradient(60% 55% at 8% 10%, rgba(201, 58, 99, .42), transparent 62%),
+        radial-gradient(50% 50% at 92% 6%, rgba(224, 178, 92, .20), transparent 60%),
+        radial-gradient(55% 60% at 80% 96%, rgba(53, 99, 217, .26), transparent 62%),
+        radial-gradient(45% 45% at 18% 92%, rgba(18, 163, 127, .16), transparent 60%),
+        linear-gradient(135deg, #14080d 0%, #1d0b13 52%, #0c0a14 100%);
+}
+[data-theme="dark"] [data-bg="showroom"] {
+    --glass-scene:
+        radial-gradient(60% 45% at 50% -10%, rgba(255, 236, 214, .20), transparent 62%),
+        radial-gradient(40% 30% at 50% 104%, rgba(224, 87, 127, .18), transparent 70%),
+        linear-gradient(180deg, #1c1719 0%, #0c0a0b 100%);
+}
+[data-theme="dark"] [data-bg="midnight"] {
+    --glass-scene:
+        radial-gradient(60% 60% at 10% 8%, rgba(53, 99, 217, .34), transparent 60%),
+        radial-gradient(60% 60% at 92% 94%, rgba(142, 27, 58, .42), transparent 60%),
+        linear-gradient(135deg, #070a17 0%, #120713 100%);
+}
+[data-theme="dark"] [data-bg="champagne"] {
+    --glass-scene:
+        radial-gradient(60% 60% at 14% 14%, rgba(224, 178, 92, .26), transparent 60%),
+        radial-gradient(50% 50% at 86% 86%, rgba(201, 58, 99, .20), transparent 60%),
+        linear-gradient(135deg, #17110a 0%, #1c0f12 100%);
+}
+[data-theme="dark"] [data-bg="plain"] { --glass-scene: linear-gradient(#0f0a0d, #0f0a0d); }
+
+/* ══ 2. The panes: the surface tokens, translucent ═══════════════════════ */
+body.glass {
+    --g-rgb:    255, 255, 255;
+    --g-a:      var(--glass-alpha, .7);
+    --g-blur:   var(--glass-blur, 20px);
+    --g-filter: blur(var(--g-blur)) saturate(165%);
+    --g-edge:   rgba(255, 255, 255, .62);
+    --g-hi:     inset 0 1px 0 rgba(255, 255, 255, .75);
+    --g-shade:  0 10px 34px rgba(60, 16, 30, .11), 0 2px 8px rgba(60, 16, 30, .06);
+    --g-halo:   0 1px 14px rgba(255, 255, 255, .85);
+    --g-nav:    linear-gradient(180deg, rgba(123, 29, 48, .80) 0%, rgba(93, 20, 35, .88) 100%);
+    --glass-veil: 250, 245, 246;
+
+    --surface:       rgba(var(--g-rgb), var(--g-a));
+    --surface-alt:   rgba(var(--g-rgb), calc(var(--g-a) * .55));
+    --border:        rgba(110, 40, 60, .13);
+    --wk-surface:    var(--surface);
+    --wk-surface-2:  var(--surface-alt);
+    --wk-line:       var(--border);
+    --wk-line-soft:  rgba(110, 40, 60, .08);
+    --adm-line-soft: rgba(110, 40, 60, .08);
+}
+[data-theme="dark"] body.glass {
+    --g-rgb:    24, 13, 18;
+    --g-edge:   rgba(255, 255, 255, .10);
+    --g-hi:     inset 0 1px 0 rgba(255, 255, 255, .07);
+    --g-shade:  0 14px 40px rgba(0, 0, 0, .45);
+    --g-halo:   0 1px 12px rgba(0, 0, 0, .6);
+    --g-nav:    linear-gradient(180deg, rgba(76, 18, 32, .78) 0%, rgba(43, 9, 17, .86) 100%);
+    --glass-veil: 10, 6, 8;
+
+    --border:        rgba(255, 255, 255, .09);
+    --wk-line-soft:  rgba(255, 255, 255, .06);
+    --adm-line-soft: rgba(255, 255, 255, .06);
+}
+
+/* The page itself lets the picture through. */
+body.glass #appShell,
+body.glass .main-wrap,
+body.glass .page-body,
+body.glass.wk-embed #appShell { background: transparent !important; }
+/* The entrance fade made the page a pane of its own for a moment, and the
+   frost flickered in after it. The cards keep their own entrances. */
+body.glass .page-body { animation: none; }
+
+/* ══ 3. The frost, on the main containers ════════════════════════════════ */
+body.glass :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .ld-tab,
+               .vc-card, .vc-bar, .vc-tabs, .vc-empty, .app-topbar, .toast-item) {
+    -webkit-backdrop-filter: var(--g-filter);
+    backdrop-filter: var(--g-filter);
+}
+/* While a pop-up is open the panes behind it drop their frost. A frosted
+   element holds anything fixed inside it, so a pop-up written inside a card
+   (several older pages do this) would open pinned to that card instead of
+   the screen. Bootstrap marks <body> before the pop-up appears, so this lands
+   first. The panes are behind the dimmed backdrop by then anyway. */
+body.glass.modal-open :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .ld-tab,
+                          .vc-card, .vc-bar, .vc-tabs, .vc-empty, .app-topbar, .app-sidebar, .wk-side) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+/* By day: a bright rim and a soft shadow make the edge of a pane. By night
+   the neon does that, so nothing is changed. */
+:root:not([data-theme="dark"]) body.glass :is(.card, .wk-card, .adm-card, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .vc-card, .vc-bar) {
+    border-color: var(--g-edge);
+    box-shadow: var(--g-shade), var(--g-hi);
+}
+:root:not([data-theme="dark"]) body.glass :is(.card, .wk-card, .adm-card, .lb-card, .ld-card, .vc-card):hover {
+    box-shadow: 0 18px 46px rgba(60, 16, 30, .17), var(--g-hi);
+}
+:root:not([data-theme="dark"]) body.glass .ld-card.is-picked { box-shadow: 0 0 0 2px var(--brand), var(--g-shade); }
+/* A header or footer is part of its card's pane, not a second one on top. */
+body.glass .card-header,
+body.glass .card-footer { background: transparent !important; }
+body.glass .card-header { border-bottom-color: var(--border) !important; }
+
+/* The top bar (the admin portal's floats on the picture as it is) */
+body.glass:not(.adm) .app-topbar {
+    background: rgba(var(--g-rgb), calc(var(--g-a) * .8)) !important;
+    border-bottom: 1px solid var(--g-edge);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .25), 0 6px 22px rgba(30, 6, 12, .06);
+}
+
+/* The navbar keeps its wine, frosted. */
+body.glass .app-sidebar,
+body.glass .wk-side {
+    background: var(--g-nav) !important;
+    -webkit-backdrop-filter: blur(calc(var(--g-blur) + 6px)) saturate(170%);
+    backdrop-filter: blur(calc(var(--g-blur) + 6px)) saturate(170%);
+    box-shadow: inset -1px 0 0 rgba(255, 241, 236, .12), 10px 0 34px rgba(30, 6, 12, .18);
+}
+
+/* Pop-ups and menus: frosted too, but nearly solid, since they sit over the
+   page rather than the picture and have to read on top of it. */
+body.glass .modal-content {
+    --bs-modal-bg: rgba(var(--g-rgb), max(.88, var(--g-a)));
+    background: var(--bs-modal-bg) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(170%);
+    backdrop-filter: blur(28px) saturate(170%);
+}
+body.glass :is(.dropdown-menu, .topbar-dropdown, .nav-fly, .select2-dropdown, .adm-pop) {
+    --bs-dropdown-bg: rgba(var(--g-rgb), max(.92, var(--g-a)));
+    background: rgba(var(--g-rgb), max(.92, var(--g-a))) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    backdrop-filter: blur(24px) saturate(170%);
+}
+body.glass .modal-backdrop.show { opacity: .4; }
+body.glass .modal-backdrop { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+
+/* ══ 4. What sits inside the panes ═══════════════════════════════════════ */
+body.glass .table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--text);
+    --bs-table-striped-bg: rgba(var(--g-rgb), .22);
+    --bs-table-hover-bg: rgba(var(--brand-rgb), .06);
+}
+body.glass .table-light { --bs-table-bg: rgba(var(--g-rgb), .35); }
+body.glass .list-group { --bs-list-group-bg: transparent; }
+body.glass .accordion { --bs-accordion-bg: transparent; }
+body.glass .nav-tabs { --bs-nav-tabs-link-active-bg: var(--surface); --bs-nav-tabs-border-color: var(--border); --bs-nav-tabs-link-active-border-color: var(--border) var(--border) transparent; }
+body.glass .pagination { --bs-pagination-bg: var(--surface); --bs-pagination-border-color: var(--border); }
+body.glass :is(.bg-white, .bg-body) { background-color: var(--surface) !important; }
+body.glass .select2-container--bootstrap-5 .select2-selection { background-color: var(--surface); border-color: var(--border); }
+body.glass .form-control:focus,
+body.glass .form-select:focus { background-color: rgba(var(--g-rgb), max(.85, var(--g-a))); }
+
+/* Headings that sit straight on the picture get a halo, so they read on any
+   photograph. */
+body.glass .page-body > :is(h1, h2, h3, h4, h5, h6),
+body.glass .page-body > .d-flex :is(h1, h2, h3, h4, h5, h6),
+body.glass :is(.ld-head, .lb-head, .vc-head, .wk-top, .adm-head) :is(h1, h2, h3, h4, h5, h6, p) {
+    text-shadow: var(--g-halo);
+}
+
+/* ══ 5. Settings › Appearance ════════════════════════════════════════════ */
+.ap-lead { font-size: 13px; color: var(--text-2); margin-bottom: 18px; }
+.ap-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+.ap-scene { position: relative; display: flex; flex-direction: column; gap: 3px; margin: 0; cursor: pointer; }
+.ap-scene input { position: absolute; opacity: 0; pointer-events: none; }
+.ap-swatch {
+    display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 10; border-radius: 14px;
+    background-color: #f3eaec; background-image: var(--glass-scene, none); background-size: cover; background-position: center;
+    border: 2px solid var(--border); box-shadow: var(--sh-sm); color: var(--text-3); font-size: 22px;
+    transition: border-color .2s, box-shadow .2s, transform .2s;
+}
+[data-theme="dark"] .ap-swatch { background-color: #0d0809; }
+.ap-scene b { font-size: 13px; color: var(--text); margin-top: 5px; }
+.ap-scene small { font-size: 11.5px; color: var(--text-3); line-height: 1.3; }
+.ap-scene:hover .ap-swatch { transform: translateY(-2px); box-shadow: var(--sh); }
+.ap-scene input:checked + .ap-swatch { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-ring), var(--sh); }
+.ap-scene input:focus-visible + .ap-swatch { outline: 2px solid var(--brand); outline-offset: 3px; }
+.ap-scene.is-empty { cursor: default; opacity: .6; }
+.ap-scene.is-empty:hover .ap-swatch { transform: none; }
+.ap-dials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 24px; }
+.ap-dial label { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 600; color: var(--text); }
+.ap-dial output { font-size: 12px; font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; }
+[data-theme="dark"] .ap-dial output { color: #f08aa6; }
+.ap-dial small { display: block; font-size: 11.5px; color: var(--text-3); }
+.ap-dial .form-range { accent-color: var(--brand); }
+.ap-upload-preview {
+    display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-radius: 14px;
+    background: var(--surface-alt) center / cover no-repeat; border: 1px dashed var(--border); color: var(--text-3);
+}
+.ap-upload-preview span { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12.5px; }
+.ap-upload-preview i { font-size: 26px; }
+.ap-tips { margin: 14px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }
+.ap-tips li { margin-bottom: 4px; }
+@media (max-width: 767.98px) { .ap-dials { grid-template-columns: minmax(0, 1fr); } }
+
+/* ══ 6. When glass is not wanted ═════════════════════════════════════════ */
+@media (prefers-reduced-transparency: reduce) {
+    body.glass { --g-a: .97; --g-blur: 0px; }
+}
+@media print {
+    body.glass .glass-bg { display: none !important; }
+    body.glass { --g-a: 1; --g-blur: 0px; }
+}

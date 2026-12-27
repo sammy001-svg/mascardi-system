@@ -375,7 +375,8 @@ a.adm-hero-stat:hover { border-color: rgba(241, 217, 168, .5); }
 
 /* ══ 4. The neon, on the portal cards and the lead cards too ═════════════ */
 [data-theme="dark"] .wk-card,
-[data-theme="dark"] .ld-card {
+[data-theme="dark"] .ld-card,
+[data-theme="dark"] .vc-card {
     position: relative;
     --neon-angle: 115deg;
     border-color: transparent;
@@ -387,7 +388,9 @@ a.adm-hero-stat:hover { border-color: rgba(241, 217, 168, .5); }
 [data-theme="dark"] .wk-card:not(.wkr-kpi)::before,
 [data-theme="dark"] .wk-card:not(.wkr-kpi)::after,
 [data-theme="dark"] .ld-card::before,
-[data-theme="dark"] .ld-card::after {
+[data-theme="dark"] .ld-card::after,
+[data-theme="dark"] .vc-card::before,
+[data-theme="dark"] .vc-card::after {
     content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
     background: conic-gradient(from var(--neon-angle), var(--neon-g), var(--neon-b) 32%, var(--neon-r) 66%, var(--neon-g));
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -396,10 +399,11 @@ a.adm-hero-stat:hover { border-color: rgba(241, 217, 168, .5); }
             mask-composite: exclude;
     transition: opacity .35s;
 }
-[data-theme="dark"] .wk-card:not(.wkr-kpi)::before, [data-theme="dark"] .ld-card::before { padding: 1.5px; opacity: .45; }
-[data-theme="dark"] .wk-card:not(.wkr-kpi)::after,  [data-theme="dark"] .ld-card::after  { padding: 2.5px; opacity: .28; filter: blur(10px); }
+[data-theme="dark"] .wk-card:not(.wkr-kpi)::before, [data-theme="dark"] .ld-card::before, [data-theme="dark"] .vc-card::before { padding: 1.5px; opacity: .45; }
+[data-theme="dark"] .wk-card:not(.wkr-kpi)::after,  [data-theme="dark"] .ld-card::after,  [data-theme="dark"] .vc-card::after  { padding: 2.5px; opacity: .28; filter: blur(10px); }
 [data-theme="dark"] .wk-card:hover,
-[data-theme="dark"] .ld-card:hover {
+[data-theme="dark"] .ld-card:hover,
+[data-theme="dark"] .vc-card:hover {
     z-index: 2;
     transform: perspective(1200px) rotateX(1.2deg) translateY(-5px);
     box-shadow:
@@ -409,16 +413,16 @@ a.adm-hero-stat:hover { border-color: rgba(241, 217, 168, .5); }
         0 0 28px rgba(239, 68, 68, .16),
         inset 0 1px 0 rgba(255, 255, 255, .06);
 }
-[data-theme="dark"] .wk-card:not(.wkr-kpi):hover::before, [data-theme="dark"] .ld-card:hover::before { opacity: 1; animation: neonSpin 3.2s linear infinite; }
-[data-theme="dark"] .wk-card:not(.wkr-kpi):hover::after,  [data-theme="dark"] .ld-card:hover::after  { opacity: .95; filter: blur(16px); animation: neonSpin 3.2s linear infinite; }
+[data-theme="dark"] .wk-card:not(.wkr-kpi):hover::before, [data-theme="dark"] .ld-card:hover::before, [data-theme="dark"] .vc-card:hover::before { opacity: 1; animation: neonSpin 3.2s linear infinite; }
+[data-theme="dark"] .wk-card:not(.wkr-kpi):hover::after,  [data-theme="dark"] .ld-card:hover::after,  [data-theme="dark"] .vc-card:hover::after  { opacity: .95; filter: blur(16px); animation: neonSpin 3.2s linear infinite; }
 /* Large panels lift less: a tall card tilting as far as a small one looks
    like it is falling over. The hero is a banner, not a card: it does not lift. */
 [data-theme="dark"] .wk-panel:hover { transform: perspective(1800px) rotateX(.5deg) translateY(-3px); }
 /* By day the cards keep a gentle lift and a warm shadow. */
 .ld-card:hover { transform: translateY(-3px); }
 @media (prefers-reduced-motion: reduce) {
-    .wk-card, .ld-card, .wk-card::before, .wk-card::after, .ld-card::before, .ld-card::after { transition: none !important; animation: none !important; }
-    [data-theme="dark"] .wk-card:hover, [data-theme="dark"] .ld-card:hover { transform: none; }
+    .wk-card, .ld-card, .vc-card, .wk-card::before, .wk-card::after, .ld-card::before, .ld-card::after, .vc-card::before, .vc-card::after { transition: none !important; animation: none !important; }
+    [data-theme="dark"] .wk-card:hover, [data-theme="dark"] .ld-card:hover, [data-theme="dark"] .vc-card:hover { transform: none; }
 }
 
 /* ══ 5. Forms in a pop-up (assets/js/modal-forms.js) ══════════════════════ */
