@@ -37,7 +37,10 @@ $qs      = agQuery($f);
 $docUrl  = 'inventory_aging_print.php' . ($qs !== '' ? '?' . $qs : '');
 $csvUrl  = 'inventory_aging_print.php?' . agQuery($f, ['format' => 'csv']);
 $filtered = $f['q'] !== '' || (!$f['locked'] && $f['loc']) || $f['make'] !== '' || $f['status'] !== '' || $f['band'] !== '';
-$bandMax  = max(1, ...array_map(static fn($b) => $b['n'], $R['bands']));
+// array_column gives a plain list. The bands are keyed by name (fresh,
+// healthy...), and spreading a keyed array passes named arguments, which
+// max() refuses with a fatal error.
+$bandMax  = max(1, ...array_column($R['bands'], 'n'));
 $num      = static fn($v, int $d = 0): string => $v === null ? '—' : number_format((float)$v, $d);
 $carName  = static fn(array $c): string => trim(($c['year'] ? $c['year'] . ' ' : '') . $c['make'] . ' ' . $c['model']);
 

@@ -94,7 +94,9 @@ $h      = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF
 $num    = static fn($v, int $d = 0): string => $v === null ? '—' : number_format((float)$v, $d);
 $qs     = agQuery($f);
 $csvUrl = 'inventory_aging_print.php?' . agQuery($f, ['format' => 'csv']);
-$bandMax = max(1, ...array_map(static fn($b) => $b['n'], $R['bands']));
+// A plain list: spreading the name-keyed bands would pass named arguments,
+// which max() refuses.
+$bandMax = max(1, ...array_column($R['bands'], 'n'));
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
