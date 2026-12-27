@@ -110,9 +110,24 @@ img[loading="lazy"].img-loaded{background:none;animation:none}
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <!-- Custom -->
 <script src="<?= BASE_URL ?>/assets/js/main.js?v=<?= @filemtime(BASE_PATH . '/assets/js/main.js') ?: time() ?>"></script>
+<?php if (empty($__modal)): ?>
 <script src="<?= BASE_URL ?>/assets/js/install-prompt.js?v=10" defer></script>
+<?php endif; ?>
+<?php /* Forms open in a pop-up over the page; see the notes at the top of it. */ ?>
+<script src="<?= BASE_URL ?>/assets/js/modal-forms.js?v=<?= (int) @filemtime(BASE_PATH . '/assets/js/modal-forms.js') ?>"></script>
 <?php if (isset($extraJs)) echo $extraJs; ?>
 <?php if (isset($extraModal)) echo $extraModal; ?>
+<?php if (!empty($__modal)): /* a page shown in a pop-up has no install prompt or service worker of its own */ ?>
+</body>
+</html>
+<?php
+if (ob_get_level() > 0) {
+    $__html = ob_get_clean();
+    $__html = preg_replace('/<img\s(?![^>]*loading=)/i', '<img loading="lazy" decoding="async" ', $__html);
+    echo $__html;
+}
+return;
+endif; ?>
 
 <!-- ══════════════════════════════════════════════════════════════
      PWA Install Modal

@@ -24,6 +24,15 @@ $__crmCss      = $__crm || !empty($crmLookOutsidePortal);
    finance portals, which keep their own interface; and impersonating somebody
    shows their screens, not ours, because authRole() is then theirs. */
 $__adm         = !$__portalShell && function_exists('authRole') && in_array(authRole(), ['admin', 'super_admin'], true);
+/* Pop-up mode. Forms open in a pop-up over the page they were opened from
+   (assets/js/modal-forms.js loads them in a frame). A page shown that way is
+   drawn without the sidebar, the top bar and the pollers: just the page. It is
+   recognised by ?modal=1, or by the browser saying the page is being loaded
+   into a frame, which also holds after a form posts and redirects inside it.
+   No page in the system frames another for any other reason (the only other
+   frames show e-mail bodies and a video). */
+$__modal       = (($_GET['modal'] ?? '') === '1')
+              || strtolower((string)($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '')) === 'iframe';
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -50,7 +59,7 @@ $__adm         = !$__portalShell && function_exists('authRole') && in_array(auth
 <link rel="manifest" href="<?= BASE_URL ?>/manifest.php">
 
 <!-- PWA — Theme & status bar (dark is the app default) -->
-<meta name="theme-color" content="#0a0f1e">
+<meta name="theme-color" content="#4c1220">
 <meta name="color-scheme" content="dark light">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="application-name" content="<?= e(getSetting('company_name', APP_NAME)) ?>">
@@ -136,6 +145,15 @@ $__adm         = !$__portalShell && function_exists('authRole') && in_array(auth
 <link href="<?= BASE_URL ?>/assets/css/admin.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/admin.css') ?>" rel="stylesheet">
 <script src="<?= BASE_URL ?>/assets/js/admin.js?v=<?= (int) @filemtime(BASE_PATH . '/assets/js/admin.js') ?>" defer></script>
 <?php endif; ?>
+<?php /* A page's own stylesheet, when it has one: $pageStyles = ['leads.css']. */
+foreach ((array)($pageStyles ?? []) as $__ps):
+    if (!preg_match('/^[\w.-]+\.css$/', (string)$__ps)) continue; ?>
+<link href="<?= BASE_URL ?>/assets/css/<?= e($__ps) ?>?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/' . $__ps) ?>" rel="stylesheet">
+<?php endforeach; ?>
+<?php /* The house palette, last of all so it decides the colours on every
+         page and in every portal: the navbar's wine, gold, and a colourful
+         supporting set. See the notes at the top of theme.css. */ ?>
+<link href="<?= BASE_URL ?>/assets/css/theme.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/theme.css') ?>" rel="stylesheet">
 <meta name="csrf-token" content="<?= csrfToken() ?>">
 
 <!-- PWA — capture install prompt BEFORE any other scripts load -->
@@ -150,12 +168,19 @@ window.addEventListener('beforeinstallprompt', function(e) {
 });
 </script>
 </head>
-<body<?= $__portalShell ? ' class="wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . ($__ivp ? ' ivp-portal ivp-tone' : '') . '"' : ($__adm ? ' class="adm"' : '') ?>>
+<?php
+$__bodyClass = $__portalShell
+    ? 'wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . ($__ivp ? ' ivp-portal ivp-tone' : '')
+    : ($__adm ? 'adm' : '');
+if ($__modal) $__bodyClass = trim($__bodyClass . ' in-modal');
+?>
+<body<?= $__bodyClass !== '' ? ' class="' . $__bodyClass . '"' : '' ?>>
 <?php requireLogin(); $__user = authUser(); ?>
 
 <!-- ── App Shell ────────────────────────────────────────── -->
 <div id="appShell" style="display:flex;min-height:100vh">
 
+<?php if (!$__modal): /* in a pop-up: no menu, no top bar, no pollers (see $__modal above) */ ?>
 <?php include __DIR__ . '/sidebar.php'; ?>
 <script>
 /* ── Collapsible sidebar groups ────────────────────────────────────────────
@@ -388,9 +413,11 @@ window.addEventListener('beforeinstallprompt', function(e) {
 }());
 </script>
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<?php endif; // the menu ?>
 
 <div class="main-wrap" style="flex:1;min-width:0;display:flex;flex-direction:column">
 
+<?php if (!$__modal): ?>
 <!-- ── Top Navbar ─────────────────────────────────────── -->
 <?php if (impersonating()): $__real = realUser(); $__as = authUser(); ?>
 <?php /* The single most likely way this feature goes wrong is somebody
@@ -917,10 +944,11 @@ window.addEventListener('beforeinstallprompt', function(e) {
     };
 }());
 </script>
+<?php endif; // the top bar and its pollers ?>
 
 <!-- ── Flash ─────────────────────────────────────────── -->
 <?php $__flash = getFlash(); if ($__flash): ?>
-<div class="alert alert-<?= $__flash['type'] === 'error' ? 'danger' : $__flash['type'] ?> alert-dismissible fade show mx-4 mt-3 mb-0" role="alert" style="border-radius:10px;border:none">
+<div class="alert alert-<?= $__flash['type'] === 'error' ? 'danger' : $__flash['type'] ?> alert-dismissible fade show mx-4 mt-3 mb-0 msc-flash" role="alert" style="border-radius:10px;border:none">
     <i class="fa fa-<?= $__flash['type'] === 'success' ? 'check-circle' : 'exclamation-circle' ?> me-2"></i>
     <?= e($__flash['message']) ?>
     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>

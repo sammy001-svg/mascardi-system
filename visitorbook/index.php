@@ -158,6 +158,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $interest = trim(($c['year'] ?? '') . ' ' . ($c['make'] ?? '') . ' ' . ($c['model'] ?? ''));
                 $locName  = visitorLocationName($db, $locationId);
 
+                // One customer, one lead (modules/crm/_dupes.php). Somebody who
+                // is already on the books is not entered again: the visit goes
+                // on their lead, which stays with the agent who has it (the
+                // officer chosen here only takes it if nobody does).
+                require_once __DIR__ . '/../modules/crm/_dupes.php';
+                $dupLead = crmFindDuplicateLead($db, $phone, $email ?: null);
+            }
+            if ($purpose === 'buy_car' && $dupLead) {
+                $leadId = (int)$dupLead['id'];
+                if (!empty($dupLead['assigned_to'])) $assignee = (int)$dupLead['assigned_to'];
+                $db->prepare("UPDATE crm_leads
+                                 SET updated_at     = NOW(),
+                                     follow_up_date = CURDATE(),
+                                     interested_in  = COALESCE(NULLIF(interested_in, ''), ?),
+                                     pinned_car_id  = COALESCE(pinned_car_id, ?),
+                                     assigned_to    = COALESCE(assigned_to, ?),
+                                     stage          = IF(stage = 'lost', 'new', stage)
+                               WHERE id = ?")
+                   ->execute([$interest ?: null, $carId, $assignee ?: null, $leadId]);
+                try {
+                    $db->prepare("INSERT INTO crm_activities (lead_id, type, summary, created_at) VALUES (?, 'visit', ?, NOW())")
+                       ->execute([$leadId, mb_substr('Walked in again on ' . date('j M Y')
+                           . ($locName ? " at {$locName}" : '') . ', interested in ' . ($interest ?: 'a vehicle')
+                           . ($comment ? '. Said: ' . $comment : '.'), 0, 300)]);
+                } catch (\Throwable $_) { /* the visit still counts without its note */ }
+            } elseif ($purpose === 'buy_car') {
                 $db->prepare("INSERT INTO crm_leads
                         (name, phone, email, id_number, source, interested_in, stage,
                          assigned_to, pinned_car_id, notes, follow_up_date, created_at)

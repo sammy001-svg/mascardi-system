@@ -32,6 +32,21 @@ try {
     $me  = authUser();
     $uid = (int)$me['id'];
 
+    // One customer, one lead: a phone number already on the books is refused,
+    // and the lead that holds it is handed back so the form can point at it.
+    require_once __DIR__ . '/../_dupes.php';
+    if ($phone !== '' && ($dup = crmFindDuplicateLead($db, $phone, null))) {
+        $mayOpen = $me['role'] !== 'customer_relations' || (int)$dup['assigned_to'] === $uid;
+        echo json_encode([
+            'success'   => false,
+            'duplicate' => true,
+            'error'     => crmDuplicateMessage($dup),
+            'name'      => $dup['name'],
+            'view_url'  => $mayOpen ? BASE_URL . '/modules/crm/view_lead.php?id=' . (int)$dup['id'] : null,
+        ]);
+        exit;
+    }
+
     // Assign to self if not specified or if CRM agent
     if ($me['role'] === 'customer_relations' || !$assignTo) {
         $assignTo = $uid;

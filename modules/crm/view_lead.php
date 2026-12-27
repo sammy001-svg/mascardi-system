@@ -334,6 +334,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect(BASE_URL.'/modules/crm/view_lead.php?id='.$id);
         }
 
+        // One customer, one lead (_dupes.php): a phone number or email that
+        // already belongs to another lead is refused. Checked only when it
+        // changes, so a record from before the rule can still be edited.
+        require_once __DIR__ . '/_dupes.php';
+        $phoneChanged = crmPhoneKey($phone) !== crmPhoneKey($lead['phone']);
+        $emailChanged = strtolower(trim((string)$email)) !== strtolower(trim((string)$lead['email']));
+        if ($name && ($phoneChanged || $emailChanged)) {
+            $clash = crmFindDuplicateLead($db, $phoneChanged ? $phone : null, $emailChanged ? $email : null, $id);
+            if ($clash) {
+                setFlash('danger', 'Not saved. ' . crmDuplicateMessage($clash));
+                redirect(BASE_URL . '/modules/crm/view_lead.php?id=' . $id);
+            }
+        }
+
         if ($name) {
             $prevAssigned = (int)$lead['assigned_to'];
             $db->prepare("UPDATE crm_leads SET name=?,phone=?,email=?,interested_in=?,budget=?,assigned_to=?,notes=?,follow_up_date=?,lost_reason=?,campaign=?,id_number=?,kra_pin=?,po_box=?,id_card_front=?,id_card_back=?,updated_at=NOW() WHERE id=?")

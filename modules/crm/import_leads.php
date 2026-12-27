@@ -165,6 +165,8 @@ if ($step === 3) {
         redirect(BASE_URL . '/modules/crm/import_leads.php?step=1');
     }
 
+    require_once __DIR__ . '/_dupes.php';
+    $seenPhones = $seenEmails = [];
     $batch     = uniqid('imp_', true);
     $imported  = 0;
     $dupes     = 0;
@@ -206,30 +208,18 @@ if ($step === 3) {
             if ($cleaned !== '') $budget = (float)$cleaned;
         }
 
-        // Duplicate check (only if phone or email is present)
+        // One customer, one lead (_dupes.php): skipped when the phone or email
+        // is already on a lead, or already came up earlier in this same file.
         try {
-            if ($phone || $email) {
-                $checkPhone = $phone ?? '';
-                $checkEmail = $email ?? '';
-                $dupeSql = "SELECT COUNT(*) FROM crm_leads WHERE ";
-                $dupeParams = [];
-                if ($phone && $email) {
-                    $dupeSql    .= "(phone = ? AND phone != '') OR (email = ? AND email != '')";
-                    $dupeParams  = [$checkPhone, $checkEmail];
-                } elseif ($phone) {
-                    $dupeSql    .= "phone = ? AND phone != ''";
-                    $dupeParams  = [$checkPhone];
-                } else {
-                    $dupeSql    .= "email = ? AND email != ''";
-                    $dupeParams  = [$checkEmail];
-                }
-                $dupeCheck = $db->prepare($dupeSql);
-                $dupeCheck->execute($dupeParams);
-                if ((int)$dupeCheck->fetchColumn() > 0) {
-                    $dupes++;
-                    continue;
-                }
+            $pKey = crmPhoneKey($phone);
+            $mKey = strtolower(trim((string)$email));
+            if (($pKey !== '' && isset($seenPhones[$pKey])) || ($mKey !== '' && isset($seenEmails[$mKey]))
+                || crmFindDuplicateLead($db, $phone, $email)) {
+                $dupes++;
+                continue;
             }
+            if ($pKey !== '') $seenPhones[$pKey] = true;
+            if ($mKey !== '') $seenEmails[$mKey] = true;
 
             $insertStmt->execute([
                 $name, $phone, $email, $source, $interestedIn,

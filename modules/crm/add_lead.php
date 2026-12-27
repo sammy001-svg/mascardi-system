@@ -18,46 +18,10 @@ $sourceLabels = [
 
 $salesUsers = $db->query("SELECT id, name FROM users WHERE status='active' ORDER BY name")->fetchAll();
 
-// ── Helper: find duplicates of a given phone / email / name ──────────────────
-function findDuplicateLeads(PDO $db, ?string $phone, ?string $email, ?string $name): array {
-    $conds = []; $params = [];
-
-    if ($phone !== null && $phone !== '') {
-        $suffix = substr(preg_replace('/[^0-9]/', '', $phone), -9);
-        if (strlen($suffix) >= 7) {
-            $conds[]  = "phone LIKE ?";
-            $params[] = '%' . $suffix;
-        }
-    }
-    if ($email !== null && $email !== '') {
-        $conds[]  = "LOWER(email) = LOWER(?)";
-        $params[] = $email;
-    }
-    if ($name !== null && $name !== '') {
-        $conds[]  = "LOWER(name) = LOWER(?)";
-        $params[] = strtolower($name);
-    }
-    if (!$conds) return [];
-
-    try {
-        $stmt = $db->prepare("
-            SELECT l.id, l.name, l.phone, l.email, l.stage, l.created_at,
-                   u.name AS assigned_name
-            FROM crm_leads l
-            LEFT JOIN users u ON u.id = l.assigned_to
-            WHERE (" . implode(' OR ', $conds) . ")
-            ORDER BY l.created_at DESC
-            LIMIT 10
-        ");
-        $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    } catch (\Throwable $e) {
-        return [];
-    }
-}
-
-$dupMatches  = [];   // leads that look like duplicates
-$forceSave   = !empty($_POST['force_save']);
+// One customer, one lead: a phone number or email already on the books is
+// refused, with no "save anyway". See _dupes.php.
+require_once __DIR__ . '/_dupes.php';
+$dupLead = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $name       = trim($_POST['name']          ?? '');
@@ -76,13 +40,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$name) $errors[] = 'Lead name is required.';
     if (!in_array($source, $sources)) $errors[] = 'Invalid source.';
 
-    // ── Duplicate detection ───────────────────────────────────────────────
+    // ── The same customer is never entered twice ──────────────────────────
     if (empty($errors)) {
-        $dupMatches = findDuplicateLeads($db, $phone, $email, $name);
+        $dupLead = crmFindDuplicateLead($db, $phone, $email);
     }
 
-    // ── Save (only if no unconfirmed duplicates) ──────────────────────────
-    if (empty($errors) && (empty($dupMatches) || $forceSave)) {
+    // ── Save ──────────────────────────────────────────────────────────────
+    if (empty($errors) && !$dupLead) {
         try {
             $db->prepare("
                 INSERT INTO crm_leads
@@ -111,16 +75,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 BASE_URL . '/modules/crm/view_lead.php?id=' . $newId
             );
 
-            // If saved despite duplicates — alert admin + super_admin
-            if ($dupMatches) {
-                $dupNames = implode(', ', array_map(fn($d) => '"' . $d['name'] . '" (#' . $d['id'] . ')', $dupMatches));
-                notifyRoles(['admin','super_admin'], 'warning',
-                    "Duplicate Lead Saved: {$name}",
-                    "New lead \"{$name}\" (#{$newId}) was saved despite matching existing lead(s): {$dupNames}. Please review and delete one.",
-                    BASE_URL . '/modules/crm/leads.php'
-                );
-            }
-
             setFlash('success', "Lead '{$name}' added successfully.");
             redirect(BASE_URL . '/modules/crm/view_lead.php?id=' . $newId);
         } catch (\Throwable $e) {
@@ -146,78 +100,40 @@ include __DIR__ . '/../../includes/header.php';
 <div class="alert alert-danger"><ul class="mb-0"><?php foreach ($errors as $err) echo '<li>'.e($err).'</li>'; ?></ul></div>
 <?php endif; ?>
 
-<?php if (!empty($dupMatches) && !$forceSave): ?>
-<!-- ── Duplicate warning ──────────────────────────────────────────────── -->
-<div class="alert alert-warning border-2 border-warning shadow-sm" id="dupWarning">
-    <div class="d-flex align-items-start gap-3">
-        <span style="font-size:26px;line-height:1">⚠️</span>
-        <div class="flex-grow-1">
-            <strong style="font-size:15px">Similar lead<?= count($dupMatches) > 1 ? 's' : '' ?> already exist in the system</strong>
-            <p class="mb-2 mt-1" style="font-size:13px">
-                The <?= count($dupMatches) > 1 ? 'following leads match' : 'following lead matches' ?> the
-                <strong>phone number, email, or name</strong> you entered. Please review before saving.
-            </p>
-            <div class="table-responsive mb-3">
-                <table class="table table-sm table-bordered mb-0" style="font-size:12.5px;background:#fff">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Name</th>
-                            <th>Phone</th>
-                            <th>Email</th>
-                            <th>Stage</th>
-                            <th>Assigned To</th>
-                            <th>Added</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    <?php foreach ($dupMatches as $dup): ?>
-                    <tr>
-                        <td class="fw-semibold"><?= e($dup['name']) ?></td>
-                        <td><?= e($dup['phone'] ?? '—') ?></td>
-                        <td><?= e($dup['email'] ?? '—') ?></td>
-                        <td><span class="badge bg-secondary"><?= ucfirst($dup['stage']) ?></span></td>
-                        <td><?= e($dup['assigned_name'] ?? '—') ?></td>
-                        <td><?= date('d M Y', strtotime($dup['created_at'])) ?></td>
-                        <td>
-                            <a href="view_lead.php?id=<?= $dup['id'] ?>" target="_blank"
-                               class="btn btn-xs btn-outline-primary">View</a>
-                        </td>
-                    </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-            <div class="d-flex align-items-center gap-3 flex-wrap">
-                <div class="form-check mb-0">
-                    <input class="form-check-input" type="checkbox" id="confirmDup" name="force_save" value="1"
-                           form="addLeadForm">
-                    <label class="form-check-label fw-semibold" for="confirmDup" style="font-size:13px">
-                        This is a different person — save anyway
-                    </label>
-                </div>
-                <button type="submit" form="addLeadForm" id="forceSaveBtn"
-                        class="btn btn-warning btn-sm" disabled>
-                    <i class="fa fa-save me-1"></i>Save Anyway
-                </button>
-                <a href="leads.php" class="btn btn-outline-secondary btn-sm">Cancel</a>
-            </div>
+<?php if ($dupLead): ?>
+<!-- ── Refused: the customer is already in the system ─────────────────── -->
+<?php // An agent can only open their own leads, as everywhere in the CRM.
+      $canOpenDup = authRole() !== 'customer_relations' || (int)$dupLead['assigned_to'] === (int)(authUser()['id'] ?? 0); ?>
+<div class="dup-block" id="dupWarning" role="alert">
+    <span class="dup-block-ico"><i class="fa fa-user-shield" aria-hidden="true"></i></span>
+    <div class="dup-block-main">
+        <strong>This customer is already in the system</strong>
+        <p>A lead with the same <?= $dupLead['matched'] === 'email' ? 'email address' : 'phone number' ?> exists, so a second one cannot be added.
+           Carry on with the lead that is there: log the visit or call on it and update what has changed.</p>
+        <div class="dup-block-lead">
+            <span class="dup-av"><?= e(mb_strtoupper(mb_substr(trim((string)$dupLead['name']), 0, 1)) ?: '?') ?></span>
+            <span class="dup-who">
+                <b><?= e($dupLead['name']) ?></b>
+                <em><?= e(implode(' · ', array_filter([
+                        $dupLead['phone'] ?? '', $dupLead['email'] ?? '',
+                        ucwords(str_replace('_', ' ', (string)$dupLead['stage'])),
+                        $dupLead['assigned_name'] ? 'with ' . $dupLead['assigned_name'] : 'unassigned',
+                        'added ' . date('j M Y', strtotime((string)$dupLead['created_at'])),
+                    ]))) ?></em>
+            </span>
+            <?php if ($canOpenDup): ?>
+            <a class="btn btn-sm btn-primary" href="view_lead.php?id=<?= (int)$dupLead['id'] ?>" target="_top"><i class="fa fa-arrow-right me-1"></i>Open that lead</a>
+            <?php else: ?>
+            <span class="dup-note">It belongs to another agent. Ask them, or a manager, to pick it up.</span>
+            <?php endif; ?>
         </div>
     </div>
 </div>
-<script>
-document.getElementById('confirmDup').addEventListener('change', function () {
-    document.getElementById('forceSaveBtn').disabled = !this.checked;
-});
-</script>
 <?php endif; ?>
 
 <div class="card">
     <div class="card-body">
         <form method="POST" id="addLeadForm">
-            <?php if ($forceSave): ?>
-            <input type="hidden" name="force_save" value="1">
-            <?php endif; ?>
             <div class="row g-3">
 
                 <div class="col-md-6">
@@ -315,17 +231,12 @@ document.getElementById('confirmDup').addEventListener('change', function () {
                 </div>
 
                 <div class="col-12">
-                    <?php if (empty($dupMatches) || $forceSave): ?>
                     <button type="submit" class="btn btn-primary" id="mainSaveBtn">
                         <i class="fa fa-save me-1"></i>Save Lead
                     </button>
-                    <?php else: ?>
-                    <button type="submit" class="btn btn-primary" id="mainSaveBtn" disabled
-                            title="Review the duplicate warning above before saving">
-                        <i class="fa fa-save me-1"></i>Save Lead
-                    </button>
-                    <span class="ms-2 text-warning small"><i class="fa fa-arrow-up me-1"></i>Review duplicate warning above</span>
-                    <?php endif; ?>
+                    <span class="ms-2 text-danger small fw-semibold" id="dupBlockNote" style="display:none">
+                        <i class="fa fa-ban me-1"></i>This phone or email is already on a lead
+                    </span>
                     <a href="index.php" class="btn btn-outline-secondary ms-2">Cancel</a>
                 </div>
             </div>
@@ -333,71 +244,71 @@ document.getElementById('confirmDup').addEventListener('change', function () {
     </div>
 </div>
 
-<!-- Real-time duplicate checker -->
+<!-- Duplicate check as you type: a phone number or email already on a lead
+     stops the save (the server refuses it too); a matching name only warns,
+     because two different people can share one. -->
 <script>
 (function () {
-    var apiUrl  = '<?= BASE_URL ?>/modules/crm/api/check_duplicate.php';
-    var timer   = null;
-
-    var phoneField = document.getElementById('leadPhone');
-    var emailField = document.getElementById('leadEmail');
-    var nameField  = document.getElementById('leadName');
-
-    function setHint(hintId, matches, field) {
-        var el   = document.getElementById(hintId);
-        var span = el ? el.querySelector('span') : null;
-        if (!el || !span) return;
-        var filtered = matches.filter(function (m) {
-            // Only show hint relevant to the field that was just checked
-            if (field === 'phone') return m.phone && m.phone !== '';
-            if (field === 'email') return m.email && m.email !== '';
-            if (field === 'name')  return true;
-            return true;
-        });
-        if (filtered.length > 0) {
-            span.innerHTML = filtered.length === 1
-                ? 'Similar lead already exists: <strong>' + esc(filtered[0].name) + '</strong> (' + esc(filtered[0].stage) + ')'
-                : filtered.length + ' similar leads already exist in the system';
-            el.style.display = '';
-        } else {
-            el.style.display = 'none';
-        }
-    }
+    var apiUrl = '<?= BASE_URL ?>/modules/crm/api/check_duplicate.php';
+    var save   = document.getElementById('mainSaveBtn');
+    var note   = document.getElementById('dupBlockNote');
+    var block  = { phone: false, email: false };
+    var timers = {};
 
     function esc(s) {
-        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-
+    function refresh() {
+        var b = block.phone || block.email;
+        if (save) save.disabled = b;
+        if (note) note.style.display = b ? '' : 'none';
+    }
+    function show(hintId, html, bad) {
+        var el = document.getElementById(hintId);
+        if (!el) return;
+        if (!html) { el.style.display = 'none'; return; }
+        el.querySelector('span').innerHTML = html;
+        el.classList.toggle('text-danger', !!bad);
+        el.classList.toggle('text-warning', !bad);
+        el.style.display = '';
+    }
     function check(field, value, hintId) {
+        clearTimeout(timers[field]);
         if (!value || value.length < 3) {
-            document.getElementById(hintId).style.display = 'none';
+            show(hintId, '');
+            if (field in block) { block[field] = false; refresh(); }
             return;
         }
-        clearTimeout(timer);
-        timer = setTimeout(function () {
-            var params = {};
-            if (field === 'phone') params.phone = value;
-            if (field === 'email') params.email = value;
-            if (field === 'name')  params.name  = value;
-            var qs = Object.keys(params).map(function (k) {
-                return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
-            }).join('&');
-            fetch(apiUrl + '?' + qs)
+        timers[field] = setTimeout(function () {
+            fetch(apiUrl + '?' + field + '=' + encodeURIComponent(value), { credentials: 'same-origin' })
                 .then(function (r) { return r.json(); })
-                .then(function (d) { setHint(hintId, d.duplicates || [], field); })
+                .then(function (d) {
+                    var list = (d.duplicates || []).filter(function (m) { return m.matched === field; });
+                    if (field === 'name') {
+                        show(hintId, list.length
+                            ? 'A lead called <strong>' + esc(list[0].name) + '</strong> exists already. Carry on if this is a different person.'
+                            : '', false);
+                        return;
+                    }
+                    block[field] = list.length > 0;
+                    show(hintId, list.length
+                        ? 'Already in the system: <a href="<?= BASE_URL ?>/modules/crm/view_lead.php?id=' + (+list[0].id) + '" target="_top"><strong>'
+                          + esc(list[0].name) + '</strong></a> (' + esc(list[0].stage) + '). A second lead cannot be added.'
+                        : '', true);
+                    refresh();
+                })
                 .catch(function () {});
-        }, 500);
+        }, 400);
     }
-
-    phoneField && phoneField.addEventListener('blur', function () {
-        check('phone', this.value.trim(), 'phoneDupHint');
-    });
-    emailField && emailField.addEventListener('blur', function () {
-        check('email', this.value.trim(), 'emailDupHint');
-    });
-    nameField && nameField.addEventListener('blur', function () {
-        check('name', this.value.trim(), 'nameDupHint');
-    });
+    [['leadPhone', 'phone', 'phoneDupHint'], ['leadEmail', 'email', 'emailDupHint'], ['leadName', 'name', 'nameDupHint']]
+        .forEach(function (f) {
+            var el = document.getElementById(f[0]);
+            if (!el) return;
+            var run = function () { check(f[1], el.value.trim(), f[2]); };
+            el.addEventListener('input', run);
+            el.addEventListener('blur', run);
+            if (el.value.trim()) run();
+        });
 }());
 </script>
 

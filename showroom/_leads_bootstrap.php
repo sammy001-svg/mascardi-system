@@ -98,22 +98,18 @@ function showroomCreateLead(
     if ($name === '' || ($phone === null && $email === null)) return 0;
 
     try {
-        // Match an existing lead still in play, by phone or email.
-        $lead = null;
-        if ($phone || $email) {
-            $s = $db->prepare("SELECT id FROM crm_leads
-                               WHERE stage NOT IN ('lost','delivered')
-                                 AND ((phone IS NOT NULL AND phone <> '' AND phone = ?)
-                                   OR (email IS NOT NULL AND email <> '' AND email = ?))
-                               ORDER BY id DESC LIMIT 1");
-            $s->execute([$phone ?? '', $email ?? '']);
-            $lead = $s->fetchColumn();
-        }
+        // One customer, one lead (modules/crm/_dupes.php): the same phone or
+        // email at any stage, compared on its digits rather than as typed. A
+        // customer who comes back after being marked lost is put back into the
+        // pipeline as new; whatever they wrote goes on the lead's timeline below.
+        require_once __DIR__ . '/../modules/crm/_dupes.php';
+        $dup = crmFindDuplicateLead($db, $phone, $email);
 
-        if ($lead) {
-            $leadId = (int)$lead;
-            // Keep the lead surfacing in the pipeline as newly active.
-            $db->prepare("UPDATE crm_leads SET updated_at = NOW() WHERE id = ?")->execute([$leadId]);
+        if ($dup) {
+            $leadId = (int)$dup['id'];
+            $db->prepare("UPDATE crm_leads SET updated_at = NOW()"
+                         . ($dup['stage'] === 'lost' ? ", stage = 'new'" : '') . " WHERE id = ?")
+               ->execute([$leadId]);
         } else {
             $db->prepare("INSERT INTO crm_leads (name, phone, email, source, interested_in, stage, notes)
                           VALUES (?,?,?,'website',?, 'new', ?)")

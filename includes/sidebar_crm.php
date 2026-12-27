@@ -109,6 +109,18 @@ if (!canWrite('crm')) return;
                     document.getElementById('walkInViewLink').href = d.view_url;
                     document.getElementById('walkInSuccess').style.display = '';
                     submit.style.display = 'none';
+                } else if (d.duplicate) {
+                    // Already a lead: say so, and offer the way to it.
+                    reset();
+                    var box = document.getElementById('walkInSuccess');
+                    document.getElementById('walkInForm').style.display = 'none';
+                    document.getElementById('walkInSuccessMsg').textContent = d.error;
+                    var link = document.getElementById('walkInViewLink');
+                    if (d.view_url) { link.href = d.view_url; link.style.display = ''; link.innerHTML = '<i class="fa fa-arrow-right me-1"></i>Open ' + (d.name || 'that lead'); }
+                    else { link.style.display = 'none'; }
+                    box.classList.add('is-dup');
+                    box.style.display = '';
+                    submit.style.display = 'none';
                 } else {
                     reset();
                     alert(d.error || 'Something went wrong.');
@@ -118,7 +130,12 @@ if (!canWrite('crm')) return;
     });
     modal.addEventListener('hidden.bs.modal', function () {
         document.getElementById('walkInForm').style.display = '';
-        document.getElementById('walkInSuccess').style.display = 'none';
+        var box = document.getElementById('walkInSuccess');
+        box.style.display = 'none';
+        box.classList.remove('is-dup');
+        var link = document.getElementById('walkInViewLink');
+        link.style.display = '';
+        link.innerHTML = '<i class="fa fa-eye me-1"></i>Open the lead';
         document.getElementById('walkInForm').reset();
         document.getElementById('wiName').classList.remove('is-invalid');
         submit.style.display = '';

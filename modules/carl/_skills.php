@@ -1168,6 +1168,20 @@ function carlCreateLead(PDO $db, array $user, array $got): array
     $uid = (int)$user['id'];
     carlPendingClear($db, $uid);
 
+    // One customer, one lead: if the number is already on the books, say so
+    // and point at that lead rather than making a second one.
+    require_once __DIR__ . '/../crm/_dupes.php';
+    if ($dup = crmFindDuplicateLead($db, $got['phone'] ?? null, null)) {
+        $mayOpen = ($user['role'] ?? '') !== 'customer_relations' || (int)$dup['assigned_to'] === $uid;
+        return ['skill' => 'add_lead', 'done' => true,
+                'say'   => $got['phone'] . ' is already on the books, under ' . $dup['name']
+                         . ($dup['assigned_name'] ? ', with ' . $dup['assigned_name'] : '')
+                         . '. I have not added a second lead for the same customer.',
+                'html'  => $mayOpen
+                    ? carlLink(BASE_URL . '/modules/crm/view_lead.php?id=' . (int)$dup['id'], 'Open ' . $dup['name'])
+                    : ''];
+    }
+
     // Owned by whoever asked when they carry leads themselves; otherwise it goes
     // through the same rotation the walk-in book uses, so it is never ownerless.
     $owner = in_array($user['role'] ?? '', ['customer_relations','sales_person','sales_officer','sales_manager'], true)

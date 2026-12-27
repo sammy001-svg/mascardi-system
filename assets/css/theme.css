@@ -1,0 +1,480 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   The house palette.
+
+   The whole system takes its colour from the navbar: a deep wine brand, warm
+   gold for the moments that matter, and a colourful, balanced supporting set
+   (emerald, coral, gold, sapphire, violet) for charts and status, so screens
+   stay lively rather than turning into one colour.
+
+   Loaded last on every page, after style.css, the portal sheets and the admin
+   sheet, so this one file decides the colours and nothing has to be repainted
+   page by page:
+
+     1. The system's own tokens (--brand, --surface, --text...) and Bootstrap's.
+     2. The places style.css spelled a colour out instead of using a token.
+     3. The portals' tokens (workshop.css: Workshop, Finance, Sales & CRM,
+        Inventory) and the admin portal's aliases and banner.
+     4. The neon rim and lift, carried onto the portal cards and the lead cards.
+
+   The neon itself keeps its three colours (--neon-g/b/r): it is the signature
+   light around the cards, and it reads as light against either theme.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* ══ 1. Tokens ═══════════════════════════════════════════════════════════ */
+:root {
+    --brand:        #8e1b3a;
+    --brand-dark:   #6d1430;
+    --brand-soft:   #fbeef1;
+    --brand-ring:   rgba(142, 27, 58, .18);
+    --brand-rgb:    142, 27, 58;
+    --gold:         #c8963e;
+    --gold-soft:    #fbf1df;
+    --gold-ink:     #8a5a12;
+
+    --body-bg:      #f6f1f2;
+    --surface:      #ffffff;
+    --surface-alt:  #fbf7f8;
+    --border:       #ecdfe3;
+    --text:         #22151a;
+    --text-2:       #5e4a52;
+    --text-3:       #9c8891;
+
+    --sh-sm: 0 1px 4px rgba(60, 16, 30, .06), 0 1px 2px rgba(60, 16, 30, .04);
+    --sh:    0 4px 12px rgba(60, 16, 30, .07), 0 2px 4px rgba(60, 16, 30, .04);
+    --sh-md: 0 8px 24px rgba(60, 16, 30, .09), 0 4px 8px rgba(60, 16, 30, .05);
+    --sh-lg: 0 20px 48px rgba(60, 16, 30, .12), 0 8px 16px rgba(60, 16, 30, .06);
+
+    --bs-primary:                #8e1b3a;
+    --bs-primary-rgb:            142, 27, 58;
+    --bs-primary-text-emphasis:  #5a1024;
+    --bs-primary-bg-subtle:      #fbeef1;
+    --bs-primary-border-subtle:  #f1c9d4;
+    --bs-link-color:             #8e1b3a;
+    --bs-link-color-rgb:         142, 27, 58;
+    --bs-link-hover-color:       #6d1430;
+    --bs-link-hover-color-rgb:   109, 20, 48;
+    --bs-focus-ring-color:       rgba(142, 27, 58, .25);
+}
+
+[data-theme="dark"] {
+    --brand:        #c93a63;
+    --brand-dark:   #a52a4f;
+    --brand-soft:   rgba(201, 58, 99, .16);
+    --brand-ring:   rgba(224, 87, 127, .28);
+    --brand-rgb:    201, 58, 99;
+    --gold:         #e0b25c;
+    --gold-soft:    rgba(224, 178, 92, .14);
+    --gold-ink:     #f0cf8e;
+
+    --body-bg:      #0f0a0d;
+    --surface:      #1a1115;
+    --surface-alt:  #23171d;
+    --border:       #3a2730;
+    --text:         #f4eaee;
+    --text-2:       #c9b3bc;
+    --text-3:       #8c727c;
+
+    --bs-primary:                #c93a63;
+    --bs-primary-rgb:            201, 58, 99;
+    --bs-primary-text-emphasis:  #ffb3c6;
+    --bs-primary-bg-subtle:      rgba(201, 58, 99, .16);
+    --bs-primary-border-subtle:  rgba(201, 58, 99, .4);
+    --bs-link-color:             #f08aa6;
+    --bs-link-color-rgb:         240, 138, 166;
+    --bs-link-hover-color:       #ffb3c6;
+    --bs-link-hover-color-rgb:   255, 179, 198;
+    --bs-focus-ring-color:       rgba(224, 87, 127, .3);
+}
+[data-theme="dark"] body {
+    --bs-link-color:       #f08aa6;
+    --bs-link-hover-color: #ffb3c6;
+    background:
+        radial-gradient(ellipse 80% 50% at 15% -10%, rgba(201, 58, 99, .11), transparent),
+        radial-gradient(ellipse 60% 40% at 95% 110%, rgba(224, 178, 92, .06), transparent),
+        var(--body-bg);
+    background-attachment: fixed;
+}
+/* Links: a lighter rose by night. :where() keeps this at the weight of the
+   bare `a` rule, so every component that colours its own links still wins. */
+:where([data-theme="dark"]) a { color: #ee7f9e; }
+:where([data-theme="dark"]) a:hover { color: #ffb3c6; }
+::selection { background: rgba(142, 27, 58, .2); }
+[data-theme="dark"] ::selection { background: rgba(224, 87, 127, .32); }
+::-webkit-scrollbar-thumb { background: #dcc8cf; }
+[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #3f2b34; }
+
+.main-wrap { background: var(--body-bg); }
+[data-theme="dark"] .main-wrap { background: transparent; }
+
+/* ══ 2. Where style.css spelled a colour out ═════════════════════════════ */
+
+/* Buttons */
+.btn-primary {
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%);
+    border-color: var(--brand-dark);
+}
+.btn-primary:hover, .btn-primary:focus-visible {
+    background: linear-gradient(135deg, var(--brand-dark) 0%, var(--brand-dark) 100%);
+    border-color: var(--brand-dark);
+    box-shadow: 0 4px 14px rgba(var(--brand-rgb), .35);
+}
+.btn-primary:active, .btn-primary.active { background: var(--brand-dark) !important; border-color: var(--brand-dark) !important; }
+[data-theme="dark"] .btn-primary { box-shadow: 0 2px 12px rgba(201, 58, 99, .35); }
+[data-theme="dark"] .btn-primary:hover { box-shadow: 0 4px 20px rgba(224, 87, 127, .5); }
+.btn-outline-primary {
+    --bs-btn-color: var(--brand);
+    --bs-btn-border-color: var(--brand);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--brand);
+    --bs-btn-hover-border-color: var(--brand);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--brand-dark);
+    --bs-btn-active-border-color: var(--brand-dark);
+    --bs-btn-disabled-color: var(--brand);
+    --bs-btn-disabled-border-color: var(--brand);
+    --bs-btn-focus-shadow-rgb: var(--brand-rgb);
+}
+[data-theme="dark"] .btn-outline-primary { --bs-btn-color: #f08aa6; --bs-btn-border-color: rgba(240, 138, 166, .6); }
+[data-theme="dark"] .btn-light:hover { background: #2c1d24; }
+[data-theme="dark"] .btn-outline-secondary:hover { border-color: #5a3a47; }
+
+/* Bootstrap colour utilities that read "primary" */
+.text-primary  { color: var(--brand) !important; }
+.bg-primary    { background-color: var(--brand) !important; }
+.border-primary { border-color: var(--brand) !important; }
+.link-primary  { color: var(--brand) !important; }
+.bg-primary-subtle { background-color: var(--brand-soft) !important; }
+.text-primary-emphasis { color: var(--bs-primary-text-emphasis) !important; }
+[data-theme="dark"] .text-primary { color: #f08aa6 !important; }
+[data-theme="dark"] .bg-primary-subtle { background-color: rgba(201, 58, 99, .16) !important; }
+.progress-bar { background-color: var(--brand); }
+
+/* Forms */
+.form-control:focus, .form-select:focus {
+    border-color: rgba(var(--brand-rgb), .55);
+    box-shadow: 0 0 0 .2rem var(--brand-ring);
+}
+[data-theme="dark"] .form-control:focus,
+[data-theme="dark"] .form-select:focus {
+    border-color: rgba(224, 87, 127, .6);
+    box-shadow: 0 0 0 3px rgba(224, 87, 127, .22), 0 0 14px rgba(224, 87, 127, .16);
+}
+.form-check-input:checked { background-color: var(--brand); border-color: var(--brand); }
+.form-check-input:focus { border-color: rgba(var(--brand-rgb), .55); box-shadow: 0 0 0 .2rem var(--brand-ring); }
+
+/* Navigation inside pages */
+.page-link { color: var(--brand); }
+.page-link:focus { box-shadow: 0 0 0 .2rem var(--brand-ring); }
+.pagination .active > .page-link, .page-item.active .page-link,
+.dataTables_wrapper .dataTables_paginate .active .page-link {
+    background-color: var(--brand) !important; border-color: var(--brand) !important; color: #fff !important;
+}
+.nav-pills .nav-link.active, .nav-pills .show > .nav-link { background-color: var(--brand); }
+.nav-tabs .nav-link.active { color: var(--brand); }
+[data-theme="dark"] .nav-tabs .nav-link.active { color: #f08aa6; box-shadow: 0 -2px 10px rgba(224, 87, 127, .14); }
+.dropdown-item.active, .dropdown-item:active { background-color: var(--brand); color: #fff; }
+.list-group-item.active { background-color: var(--brand); border-color: var(--brand); }
+.accordion-button:not(.collapsed) { color: var(--brand); background-color: var(--brand-soft); }
+.accordion-button:focus { box-shadow: 0 0 0 .2rem var(--brand-ring); }
+[data-theme="dark"] .accordion-button:not(.collapsed) { color: #f08aa6; background: var(--surface-alt); }
+
+/* Tables: the header slab in the house wine, as the navbar is */
+.table > thead > tr > th {
+    background: linear-gradient(180deg, #3d1222 0%, #2f0d1a 100%) !important;
+    color: #f8e9ee !important;
+}
+[data-theme="dark"] .table > thead > tr > th,
+[data-theme="dark"] .table-light > tr > th,
+[data-theme="dark"] .table > thead.table-light > tr > th,
+[data-theme="dark"] thead.table-light th {
+    background: #1f1318 !important; color: #c9b3bc !important; border-color: var(--border) !important;
+}
+[data-theme="dark"] .table-hover > tbody > tr:hover > td:first-child { box-shadow: inset 3px 0 0 #e0577f; }
+[data-theme="dark"] .table > tbody > tr > td a.fw-semibold:hover { color: #ffb3c6; }
+
+/* The top bar */
+.topbar-avatar { background: linear-gradient(135deg, var(--brand) 0%, var(--gold) 100%); }
+[data-theme="dark"] .app-topbar {
+    background: rgba(26, 17, 21, .9);
+    border-bottom: 1px solid rgba(224, 87, 127, .18);
+    box-shadow: 0 1px 12px rgba(224, 87, 127, .08);
+}
+[data-theme="dark"] .topbar-icon-btn:hover,
+[data-theme="dark"] .toggle-btn:hover {
+    border-color: rgba(224, 87, 127, .5);
+    box-shadow: 0 0 10px rgba(224, 87, 127, .25);
+}
+
+/* Menus, panels, odds and ends */
+[data-theme="dark"] .notif-panel,
+[data-theme="dark"] .topbar-dropdown,
+[data-theme="dark"] .dropdown-menu {
+    border: 1px solid rgba(224, 87, 127, .26) !important;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .6), 0 0 24px rgba(224, 87, 127, .10);
+}
+.notif-item.unread { background: var(--brand-soft); }
+[data-theme="dark"] .notif-item.unread { background: rgba(201, 58, 99, .12); }
+[data-theme="dark"] code { background: rgba(201, 58, 99, .12); color: #f5a3b9; }
+.cond-service:hover { border-color: rgba(var(--brand-rgb), .4); }
+.wf-step.is-now .wf-step-label { color: var(--brand); }
+[data-theme="dark"] .wf-step.is-now .wf-step-label { color: #f08aa6; }
+.wf-rail-next { box-shadow: 0 1px 3px rgba(var(--brand-rgb), .35); }
+.wf-rail-next:hover { box-shadow: 0 4px 12px rgba(var(--brand-rgb), .4); }
+
+/* The office welcome banner, in the navbar's wine with a gold glow */
+.welcome-banner {
+    background:
+        radial-gradient(ellipse 60% 120% at 100% 0%, rgba(224, 178, 92, .22), transparent 60%),
+        linear-gradient(120deg, #2a0a14 0%, #6b1729 55%, #a3324b 100%);
+    box-shadow: 0 8px 32px rgba(107, 23, 41, .3);
+}
+[data-theme="dark"] .welcome-banner {
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .55), 0 4px 24px rgba(224, 87, 127, .2), 0 2px 16px rgba(224, 178, 92, .08);
+}
+
+/* ══ 3. The portals and the admin portal ═════════════════════════════════ */
+
+/* Workshop, Finance, Sales & CRM and Inventory all draw from these. */
+.wk {
+    --wk-plane:       #f6f1f2;
+    --wk-surface:     #ffffff;
+    --wk-surface-2:   #fbf7f8;
+    --wk-line:        #ecdfe3;
+    --wk-line-soft:   #f4ecef;
+    --wk-ink:         #22151a;
+    --wk-ink-2:       #6a5660;
+    --wk-ink-3:       #a08c95;
+
+    --wk-blue:        #8e1b3a;     /* the accent, under its historical name */
+    --wk-blue-deep:   #6b1229;
+    --wk-blue-soft:   #fbeaee;
+    --wk-accent-rgb:  142, 27, 58;
+    --wk-focus:       #ebbac8;
+
+    --wk-s1:          #8e1b3a;     /* wine */
+    --wk-s2:          #e5613a;     /* coral */
+    --wk-s3:          #12a26b;     /* emerald */
+    --wk-s4:          #d4a017;     /* gold */
+    --wk-s5:          #2f6fdb;     /* sapphire */
+
+    --wk-grid:        #f0e6e9;
+    --wk-axis:        #e2d3d8;
+    --wk-area:        rgba(142, 27, 58, .08);
+    --wk-tip-bg:      #22151a;
+
+    --wk-c-info-bg:   #fbeaee;  --wk-c-info-fg:  #7a1631;
+    --wk-c-sky-bg:    #e6f1fd;  --wk-c-sky-fg:   #0b5e94;
+    --wk-c-plum-bg:   #f1ebfd;  --wk-c-plum-fg:  #5b2bb8;
+    --wk-c-mute-bg:   #f4eff1;  --wk-c-mute-fg:  #5e4a52;
+
+    --wk-hero-bg:     linear-gradient(104deg, #fdf3f0 0%, #f9e6e6 45%, #f2d6dc 100%);
+    --wk-hero-edge:   #f0dbe1;
+    --wk-hero-k:      #8a4a5c;
+    --wk-hero-p:      #7a5562;
+    --wk-hero-art:    rgba(107, 18, 41, .28);
+    --wk-veil-rgb:    253, 243, 240;
+    --wk-veil-wash:   rgba(253, 243, 240, .12);
+    --wk-shadow:      0 1px 2px rgba(60, 16, 30, .04), 0 8px 24px rgba(60, 16, 30, .06);
+}
+[data-theme="dark"] .wk {
+    --wk-plane:       #0f0a0d;
+    --wk-surface:     #1a1115;
+    --wk-surface-2:   #23171d;
+    --wk-line:        #3a2730;
+    --wk-line-soft:   #2c1d24;
+    --wk-ink:         #f4eaee;
+    --wk-ink-2:       #c7b0b9;
+    --wk-ink-3:       #8b7079;
+
+    --wk-blue:        #e0577f;
+    --wk-blue-deep:   #ffd9e3;
+    --wk-blue-soft:   rgba(224, 87, 127, .16);
+    --wk-accent-rgb:  224, 87, 127;
+    --wk-focus:       #8a3550;
+
+    --wk-s1:          #e0577f;
+    --wk-s2:          #f08a5d;
+    --wk-s3:          #2fc48a;
+    --wk-s4:          #e8b64a;
+    --wk-s5:          #6f9cf2;
+
+    --wk-grid:        #2e1f26;
+    --wk-axis:        #45303a;
+    --wk-area:        rgba(224, 87, 127, .16);
+    --wk-tip-bg:      #3a2730;
+
+    --wk-c-info-bg:   rgba(224, 87, 127, .18);  --wk-c-info-fg:  #ffb3c6;
+    --wk-c-sky-bg:    rgba(56, 170, 235, .16);  --wk-c-sky-fg:   #86cdf2;
+    --wk-c-plum-bg:   rgba(150, 110, 235, .18); --wk-c-plum-fg:  #c6adf6;
+    --wk-c-mute-bg:   rgba(201, 179, 188, .12); --wk-c-mute-fg:  #d4c1c8;
+
+    --wk-hero-bg:     linear-gradient(104deg, #3a1422 0%, #2c0f1a 44%, #1f0a13 100%);
+    --wk-hero-edge:   #4a2030;
+    --wk-hero-k:      #e7b3c2;
+    --wk-hero-p:      #d0a3b1;
+    --wk-hero-art:    rgba(255, 190, 205, .24);
+    --wk-veil-rgb:    58, 20, 34;
+    --wk-veil-wash:   rgba(26, 17, 21, .40);
+    --wk-shadow:      0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px rgba(0, 0, 0, .30);
+}
+.wk-hero-cta { box-shadow: 0 6px 16px rgba(var(--wk-accent-rgb), .28); }
+.wk-hero-cta:hover { box-shadow: 0 10px 22px rgba(var(--wk-accent-rgb), .34); }
+.wk-cal-nav a:hover { border-color: var(--wk-focus); }
+
+/* The Sales & CRM and Inventory portals' fills follow the same wine. */
+.wk.crm-tone { --crm-solid: #8e1b3a; --crm-solid-2: #6d1430; --crm-rgb: 142, 27, 58; }
+[data-theme="dark"] .wk.crm-tone { --crm-solid: #c93a63; --crm-solid-2: #a52a4f; --crm-rgb: 224, 87, 127; }
+.wk.ivp-tone { --ivp-solid: #8e1b3a; --ivp-solid-2: #6d1430; --ivp-rgb: 142, 27, 58; }
+[data-theme="dark"] .wk.ivp-tone { --ivp-solid: #c93a63; --ivp-solid-2: #a52a4f; --ivp-rgb: 224, 87, 127; }
+
+/* The admin portal's aliases mostly follow the system tokens; these are the
+   few it sets itself. */
+body.adm { --adm-rgb: 142, 27, 58; --adm-line-soft: #f4ecef; }
+[data-theme="dark"] body.adm { --adm-accent: #f08aa6; --adm-rgb: 224, 87, 127; --adm-line-soft: #2c1d24; }
+
+/* The admin welcome banner, in the navbar's wine with gold */
+.adm-hero {
+    --hero-rgb: 58, 13, 26;
+    border-color: rgba(224, 178, 92, .3);
+    background:
+        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(224, 178, 92, .18), transparent 60%),
+        linear-gradient(120deg, #3a0d1a 0%, #6b1729 55%, #a3324b 100%);
+    box-shadow: 0 14px 36px rgba(107, 23, 41, .25);
+}
+[data-theme="dark"] .adm-hero {
+    --hero-rgb: 36, 9, 17;
+    background:
+        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(224, 178, 92, .10), transparent 60%),
+        linear-gradient(120deg, #240911 0%, #4c1220 55%, #7a2238 100%);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .55), 0 4px 24px rgba(224, 87, 127, .2), 0 2px 16px rgba(224, 178, 92, .08);
+}
+.adm-hero-veil {
+    background:
+        radial-gradient(ellipse 50% 130% at 0% 0%, rgba(224, 178, 92, .16), transparent 62%),
+        linear-gradient(98deg,
+            rgb(var(--hero-rgb)) 0, rgb(var(--hero-rgb)) max(34%, 480px),
+            rgba(var(--hero-rgb), .86) max(46%, 590px), rgba(var(--hero-rgb), .22) max(76%, 820px),
+            rgba(var(--hero-rgb), .08) 93%, rgba(var(--hero-rgb), .26) 100%),
+        linear-gradient(180deg, rgba(var(--hero-rgb), .24) 0, rgba(var(--hero-rgb), 0) 34%, rgba(var(--hero-rgb), 0) 66%, rgba(var(--hero-rgb), .32) 100%);
+}
+.adm-hero-k, .adm-hero-art, .adm-hero-cap i, .adm-hero-stat .ico { color: #f1d9a8; }
+.adm-hero-k .sep { background: rgba(241, 217, 168, .6); }
+.adm-hero-cap em { background: rgba(241, 217, 168, .16); color: #f1d9a8; }
+.adm-hero-stat .ico { background: rgba(241, 217, 168, .14); }
+a.adm-hero-stat:hover { border-color: rgba(241, 217, 168, .5); }
+.adm-hero-role { color: #6b1729; }
+.adm-hero-role i { color: #a3324b; }
+.adm-hero-cta { background: linear-gradient(135deg, #f3d9a0, #d9ab55); color: #3b0c17 !important; box-shadow: 0 6px 16px rgba(184, 138, 62, .3); }
+.adm-hero-cta:hover { box-shadow: 0 10px 22px rgba(184, 138, 62, .38); }
+
+/* ══ 4. The neon, on the portal cards and the lead cards too ═════════════ */
+[data-theme="dark"] .wk-card,
+[data-theme="dark"] .ld-card {
+    position: relative;
+    --neon-angle: 115deg;
+    border-color: transparent;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .5), 0 3px 10px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04);
+    transition: transform .35s cubic-bezier(.22, .61, .36, 1), box-shadow .35s cubic-bezier(.22, .61, .36, 1), background .25s;
+}
+/* .wkr-kpi (the workshop reports' figures) draws its tone down its edge with
+   ::before, so it keeps that rather than a rim. */
+[data-theme="dark"] .wk-card:not(.wkr-kpi)::before,
+[data-theme="dark"] .wk-card:not(.wkr-kpi)::after,
+[data-theme="dark"] .ld-card::before,
+[data-theme="dark"] .ld-card::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: conic-gradient(from var(--neon-angle), var(--neon-g), var(--neon-b) 32%, var(--neon-r) 66%, var(--neon-g));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask-composite: exclude;
+    transition: opacity .35s;
+}
+[data-theme="dark"] .wk-card:not(.wkr-kpi)::before, [data-theme="dark"] .ld-card::before { padding: 1.5px; opacity: .45; }
+[data-theme="dark"] .wk-card:not(.wkr-kpi)::after,  [data-theme="dark"] .ld-card::after  { padding: 2.5px; opacity: .28; filter: blur(10px); }
+[data-theme="dark"] .wk-card:hover,
+[data-theme="dark"] .ld-card:hover {
+    z-index: 2;
+    transform: perspective(1200px) rotateX(1.2deg) translateY(-5px);
+    box-shadow:
+        0 24px 56px rgba(0, 0, 0, .6),
+        0 0 44px rgba(59, 130, 246, .30),
+        0 0 34px rgba(34, 197, 94, .20),
+        0 0 28px rgba(239, 68, 68, .16),
+        inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+[data-theme="dark"] .wk-card:not(.wkr-kpi):hover::before, [data-theme="dark"] .ld-card:hover::before { opacity: 1; animation: neonSpin 3.2s linear infinite; }
+[data-theme="dark"] .wk-card:not(.wkr-kpi):hover::after,  [data-theme="dark"] .ld-card:hover::after  { opacity: .95; filter: blur(16px); animation: neonSpin 3.2s linear infinite; }
+/* Large panels lift less: a tall card tilting as far as a small one looks
+   like it is falling over. The hero is a banner, not a card: it does not lift. */
+[data-theme="dark"] .wk-panel:hover { transform: perspective(1800px) rotateX(.5deg) translateY(-3px); }
+/* By day the cards keep a gentle lift and a warm shadow. */
+.ld-card:hover { transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) {
+    .wk-card, .ld-card, .wk-card::before, .wk-card::after, .ld-card::before, .ld-card::after { transition: none !important; animation: none !important; }
+    [data-theme="dark"] .wk-card:hover, [data-theme="dark"] .ld-card:hover { transform: none; }
+}
+
+/* ══ 5. Forms in a pop-up (assets/js/modal-forms.js) ══════════════════════ */
+.msc-modal .modal-dialog { max-width: min(1080px, calc(100vw - 32px)); }
+.msc-modal .modal-content {
+    border: 0; border-radius: 20px; overflow: hidden; background: var(--surface);
+    box-shadow: 0 30px 80px rgba(30, 6, 14, .35);
+}
+[data-theme="dark"] .msc-modal .modal-content { box-shadow: 0 30px 80px rgba(0, 0, 0, .7), 0 0 0 1px rgba(224, 87, 127, .22); }
+.msc-modal .modal-header {
+    gap: 12px; padding: 13px 16px 13px 18px; border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, var(--surface) 0%, var(--surface-alt) 100%);
+}
+.msc-modal-ico {
+    width: 36px; height: 36px; flex: 0 0 36px; border-radius: 11px;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%); color: #fff; font-size: 14px;
+    box-shadow: 0 4px 12px rgba(var(--brand-rgb), .3);
+}
+.msc-modal .modal-title { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msc-modal-full {
+    width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+    color: var(--text-3) !important; text-decoration: none !important; font-size: 12px;
+}
+.msc-modal-full:hover { background: var(--surface-alt); color: var(--brand) !important; }
+.msc-modal .modal-body { padding: 0; background: var(--body-bg); }
+.msc-modal-frame { display: block; width: 100%; min-height: 260px; border: 0; background: var(--body-bg); }
+.msc-modal-frame[hidden] { display: none; }
+.msc-modal-load { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 260px; color: var(--text-2); font-size: 13.5px; }
+.msc-modal-load[hidden] { display: none; }
+.msc-spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--brand-soft); border-top-color: var(--brand); animation: mscSpin .8s linear infinite; }
+@keyframes mscSpin { to { transform: rotate(360deg); } }
+
+/* A page shown inside one: the page alone */
+body.in-modal { background: var(--body-bg); }
+body.in-modal #appShell { min-height: 0 !important; display: block !important; }
+body.in-modal .main-wrap { min-height: 0; background: transparent !important; }
+body.in-modal .page-body { padding: 18px 22px 24px; animation: none; }
+body.in-modal .msc-flash { margin: 14px 22px 0 !important; }
+
+/* ══ 6. "This customer is already in the system" ══════════════════════════ */
+.dup-block {
+    display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; padding: 16px 18px; border-radius: 16px;
+    background: var(--brand-soft); border: 1px solid rgba(var(--brand-rgb), .28);
+}
+.dup-block-ico {
+    width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--brand), var(--brand-dark)); color: #fff; font-size: 17px;
+}
+.dup-block-main { flex: 1; min-width: 0; }
+.dup-block-main > strong { display: block; font-size: 15px; color: var(--text); }
+.dup-block-main > p { margin: 4px 0 12px; font-size: 13px; color: var(--text-2); }
+.dup-block-lead {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 12px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+}
+.dup-av {
+    width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--brand), var(--gold)); color: #fff; font-weight: 700;
+}
+.dup-who { flex: 1; min-width: 200px; display: flex; flex-direction: column; line-height: 1.3; }
+.dup-who b { font-size: 14px; color: var(--text); }
+.dup-who em { font-style: normal; font-size: 12px; color: var(--text-3); }
+.dup-note { font-size: 12.5px; color: var(--text-2); }
+.crm-modal-done.is-dup { background: var(--gold-soft); color: var(--gold-ink); }
