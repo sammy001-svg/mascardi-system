@@ -148,7 +148,7 @@ body.glass .page-body { animation: none; }
 
 /* ══ 3. The frost, on the main containers ════════════════════════════════ */
 body.glass :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .ld-tab,
-               .vc-card, .vc-bar, .vc-tabs, .vc-empty, .app-topbar, .toast-item) {
+               .vc-card, .vc-bar, .vc-tabs, .vc-empty, .sp-panel, .app-topbar, .toast-item) {
     -webkit-backdrop-filter: var(--g-filter);
     backdrop-filter: var(--g-filter);
 }
@@ -158,13 +158,13 @@ body.glass :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .l
    the screen. Bootstrap marks <body> before the pop-up appears, so this lands
    first. The panes are behind the dimmed backdrop by then anyway. */
 body.glass.modal-open :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .ld-tab,
-                          .vc-card, .vc-bar, .vc-tabs, .vc-empty, .app-topbar, .app-sidebar, .wk-side) {
+                          .vc-card, .vc-bar, .vc-tabs, .vc-empty, .sp-panel, .app-topbar, .app-sidebar, .wk-side) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
 /* By day: a bright rim and a soft shadow make the edge of a pane. By night
    the neon does that, so nothing is changed. */
-:root:not([data-theme="dark"]) body.glass :is(.card, .wk-card, .adm-card, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .vc-card, .vc-bar) {
+:root:not([data-theme="dark"]) body.glass :is(.card, .wk-card, .adm-card, .lb-card, .ld-card, .ld-stat, .ld-bar, .ld-empty, .vc-card, .vc-bar, .sp-panel) {
     border-color: var(--g-edge);
     box-shadow: var(--g-shade), var(--g-hi);
 }

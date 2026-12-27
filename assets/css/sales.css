@@ -1,0 +1,146 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   The Sales page (modules/sales/index.php).
+
+   Loaded with leads.css, whose header, buttons, figures and tabs it shares
+   (.ld-head, .ld-btn, .ld-stats, .ld-tabs), so it reads as part of the same
+   system. This sheet adds the panels, the payment mix, the sales team table,
+   the deltas and the sales register. Colours come from theme.css; with the
+   glass interface on, the panels frost like every other card.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.sp { --sp-r: 18px; }
+.sp .s-emerald  { --t-rgb: 18, 163, 127;  --t-ink: #0a6b52; }
+.sp .s-gold     { --t-rgb: 200, 150, 62;  --t-ink: #8a5a12; }
+.sp .s-sapphire { --t-rgb: 53, 99, 217;   --t-ink: #1c3f9c; }
+.sp .s-coral    { --t-rgb: 224, 72, 62;   --t-ink: #b8281f; }
+[data-theme="dark"] .sp .s-emerald  { --t-rgb: 47, 199, 156;  --t-ink: #8be3c9; }
+[data-theme="dark"] .sp .s-gold     { --t-rgb: 224, 178, 92;  --t-ink: #f0cf8e; }
+[data-theme="dark"] .sp .s-sapphire { --t-rgb: 110, 143, 240; --t-ink: #b3c5f7; }
+[data-theme="dark"] .sp .s-coral    { --t-rgb: 242, 103, 93;  --t-ink: #ffaaa3; }
+
+/* The comparison under each figure */
+.sp-delta { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sp-delta.up   { color: #0a8a65; }
+.sp-delta.down { color: #c8352b; }
+.sp-delta.flat { color: var(--text-3); }
+[data-theme="dark"] .sp-delta.up   { color: #4fd8a8; }
+[data-theme="dark"] .sp-delta.down { color: #ff8f86; }
+.sp-delta em { font-style: normal; font-weight: 500; color: var(--text-3); }
+.sp .ld-stat > div > span.sp-delta { display: inline-flex; }
+
+/* The period strip, with Custom beside it */
+.sp-periods { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 10px; }
+.sp-periods .ld-tabs { flex: 1; min-width: 0; margin-bottom: 0; }
+.sp-periods > .dropdown { flex: 0 0 auto; padding-top: 2px; }
+.sp-periods > .dropdown .ld-tab { cursor: pointer; font-family: inherit; }
+
+/* Four figures, for those who do not see profit */
+.sp .ld-stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1199.98px) { .sp .ld-stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Panels */
+.sp-row { display: grid; gap: 16px; margin-bottom: 16px; }
+.sp-row.a { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.sp-row.b { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.sp-panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--sp-r); box-shadow: var(--sh-sm);
+    display: flex; flex-direction: column; min-width: 0;
+}
+.sp-panel-h { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+.sp-panel-h h2 { margin: 0; font-size: 14.5px; font-weight: 800; color: var(--text); display: flex; align-items: center; gap: 9px; }
+.sp-panel-h h2 .ic { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 12.5px;
+    background: rgba(var(--t-rgb, var(--brand-rgb)), .12); color: rgb(var(--t-rgb, var(--brand-rgb))); }
+.sp-panel-h .aside { margin-left: auto; font-size: 12px; color: var(--text-3); }
+.sp-panel-b { padding: 4px 16px 16px; flex: 1; min-width: 0; }
+.sp-plot { position: relative; height: 270px; }
+.sp-key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+.sp-key span { display: inline-flex; align-items: center; gap: 6px; }
+.sp-key i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.sp-key i.line { height: 3px; border-radius: 2px; }
+
+/* Payment mix */
+.sp-mix { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; align-items: center; }
+.sp-donut { position: relative; height: 150px; }
+.sp-donut-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+.sp-donut-mid b { font-size: 20px; font-weight: 800; color: var(--text); line-height: 1; }
+.sp-donut-mid span { font-size: 11px; color: var(--text-3); }
+.sp-mix-list { display: grid; gap: 8px; }
+.sp-mix-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.sp-mix-row i { width: 10px; height: 10px; border-radius: 3px; background: rgb(var(--t-rgb)); }
+.sp-mix-row span { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-mix-row span small { display: block; font-weight: 500; color: var(--text-3); }
+.sp-mix-row b { font-size: 12.5px; color: var(--text); white-space: nowrap; text-align: right; }
+.sp-mix-row b small { display: block; font-weight: 600; color: var(--text-3); font-size: 11px; }
+.sp-owed { margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; background: rgba(224, 72, 62, .07); border: 1px solid rgba(224, 72, 62, .2); color: var(--text-2); }
+.sp-owed b { color: #c8352b; }
+[data-theme="dark"] .sp-owed b { color: #ff8f86; }
+
+/* The sales team */
+.sp-team { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sp-team th { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.sp-team td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text); }
+.sp-team tr:last-child td { border-bottom: 0; }
+.sp-rank { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 800; background: var(--surface-alt); color: var(--text-2); }
+.sp-rank.r1 { background: linear-gradient(135deg, #f3d9a0, #d9ab55); color: #5a3a06; }
+.sp-rank.r2 { background: linear-gradient(135deg, #e5e7eb, #b8bec8); color: #374151; }
+.sp-rank.r3 { background: linear-gradient(135deg, #f1c9a5, #c98a55); color: #5b2f0f; }
+.sp-share { height: 6px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; margin-top: 5px; min-width: 70px; }
+.sp-share i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brand), #d9ab55); }
+.sp-makes { display: grid; gap: 10px; }
+.sp-make { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 13px; }
+.sp-make b { color: var(--text); font-weight: 700; }
+.sp-make span { color: var(--text-2); font-size: 12px; text-align: right; }
+.sp-make .sp-share { grid-column: 1 / -1; margin-top: 2px; }
+.sp-make .sp-share i { background: linear-gradient(90deg, #2f6fdb, #12a37f); }
+
+.sp-empty-note { padding: 26px 10px; text-align: center; color: var(--text-3); font-size: 13px; }
+
+/* The register */
+.sp-table { margin: 0; font-size: 13px; }
+.sp-table > thead > tr > th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+.sp-table > tbody > tr > td { vertical-align: middle; padding-top: 11px; padding-bottom: 11px; border-color: var(--border); }
+.sp-num { font-weight: 800; letter-spacing: .01em; color: var(--text) !important; text-decoration: none !important; }
+.sp-num:hover { color: var(--brand) !important; }
+.sp-date { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
+.sp-car { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+.sp-thumb { width: 52px; height: 38px; flex: 0 0 52px; border-radius: 9px; overflow: hidden; background: var(--surface-alt); display: flex; align-items: center; justify-content: center; color: var(--text-3); }
+.sp-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.sp-car b { display: block; font-weight: 700; color: var(--text); white-space: nowrap; }
+.sp-plate { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: .08em;
+    background: #f7e7a6; color: #2a2206; border: 1px solid #d9c46a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sp-chassis { display: block; font-size: 10.5px; color: var(--text-3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sp-buyer b { display: block; font-weight: 600; color: var(--text); }
+.sp-buyer span { font-size: 11.5px; color: var(--text-3); }
+.sp-money { font-weight: 800; color: var(--text); white-space: nowrap; }
+.sp-profit { font-weight: 700; white-space: nowrap; }
+.sp-profit.pos { color: #0a8a65; }
+.sp-profit.neg { color: #c8352b; }
+[data-theme="dark"] .sp-profit.pos { color: #4fd8a8; }
+[data-theme="dark"] .sp-profit.neg { color: #ff8f86; }
+.sp-profit small { display: block; font-size: 11px; font-weight: 600; color: var(--text-3); }
+.sp-method { display: block; font-size: 11px; color: var(--text-3); margin-top: 3px; }
+.sp-deliv { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.sp-deliv.done { color: #0a8a65; }
+.sp-deliv.wait { color: #b7791f; }
+[data-theme="dark"] .sp-deliv.done { color: #4fd8a8; }
+[data-theme="dark"] .sp-deliv.wait { color: #f0cf8e; }
+.sp-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.sp-totals td { font-weight: 800; background: var(--surface-alt) !important; color: var(--text); }
+
+/* The report pop-up */
+.sp-opts { display: grid; gap: 10px; }
+.sp-opt { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; margin: 0; }
+.sp-opt input { margin-top: 3px; accent-color: var(--brand); width: 16px; height: 16px; }
+.sp-opt b { display: block; font-size: 13.5px; color: var(--text); }
+.sp-opt span { font-size: 12px; color: var(--text-2); }
+.sp-report-scope { padding: 12px 14px; border-radius: 13px; background: var(--brand-soft); color: var(--text); font-size: 13px; margin-bottom: 14px; }
+.sp-report-scope b { color: var(--brand); }
+[data-theme="dark"] .sp-report-scope b { color: #f08aa6; }
+
+@media (max-width: 1199.98px) {
+    .sp-row.a, .sp-row.b { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 575.98px) {
+    .sp-mix { grid-template-columns: minmax(0, 1fr); }
+    .sp-donut { height: 170px; }
+}
