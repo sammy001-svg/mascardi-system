@@ -392,6 +392,33 @@ function waDriverStatus(bool $wantQr = false): array
         $who = $n['name'] !== '' ? $n['name'] : 'this business';
 
         if (!$n['can_send']) {
+            // Meta's last decision, as its webhook delivered it. Approved but
+            // still refusing means the number has not been registered again,
+            // which is the one step left.
+            $upd = json_decode((string)getSetting('wa_cloud_name_update', ''), true);
+            if (is_array($upd) && ($upd['decision'] ?? '') === 'APPROVED'
+                && $n['name_status'] !== 'PENDING_REVIEW' && $n['new_status'] !== 'PENDING_REVIEW') {
+                return [
+                    'state'  => 'blocked',
+                    'label'  => 'One step left',
+                    'qr'     => null,
+                    'phone'  => $n['display_number'],
+                    'detail' => 'Meta approved the display name "' . ($upd['name'] ?? $who) . '". '
+                              . 'Re-register the number under WhatsApp → Connection → Sending '
+                              . 'and messages start going.',
+                ];
+            }
+            if ($n['new_status'] === 'PENDING_REVIEW' && $n['name_status'] !== 'PENDING_REVIEW') {
+                return [
+                    'state'  => 'blocked',
+                    'label'  => 'Waiting on Meta',
+                    'qr'     => null,
+                    'phone'  => $n['display_number'],
+                    'detail' => 'Meta is reviewing the display name "' . ($n['new_name'] ?: $who) . '". '
+                              . 'Messages are refused until it is approved — usually a few hours, '
+                              . 'up to two working days.',
+                ];
+            }
             return [
                 'state'  => 'blocked',
                 'label'  => $n['name_status'] === 'PENDING_REVIEW' ? 'Waiting on Meta' : 'Cannot send',
@@ -406,9 +433,11 @@ function waDriverStatus(bool $wantQr = false): array
                                       . 'Manager — it has to match the business name customers know.',
                     'EXPIRED'        => 'The approval of the display name "' . $who . '" has '
                                       . 'expired. Submit it again in WhatsApp Manager.',
-                    'NONE'           => 'The display name has never been submitted for approval, '
-                                      . 'so Meta refuses every message. Submit it in WhatsApp '
-                                      . 'Manager and sending starts working by itself.',
+                    'NONE',
+                    'NON_EXISTS'     => 'Meta has no approved display name on record for this number, '
+                                      . 'so it refuses every message (error 131037). Submit the name from '
+                                      . 'WhatsApp → Connection → Sending; once Meta approves it, re-register '
+                                      . 'the number there and sending starts.',
                     default          => 'Meta will not accept messages from this number yet: the '
                                       . 'display name is ' . $n['name_label'] . '.',
                 },
@@ -528,15 +557,23 @@ function waCloudNumberInfo(bool $fresh = false): array
 
     $out = ['ok' => false, 'error' => '', 'name' => '', 'name_status' => '',
             'name_label' => '', 'can_send' => false, 'verified' => false,
-            'quality' => '', 'display_number' => ''];
+            'quality' => '', 'display_number' => '',
+            'new_name' => '', 'new_status' => '', 'conn' => ''];
 
     $c = waConfig();
     if ($c['provider'] !== 'cloud' || $c['phone_id'] === '') {
         return $cache = array_merge($out, ['error' => 'No phone number id is set.']);
     }
 
-    $r = waCloudGraph('GET', $c['phone_id'], ['fields' =>
-        'verified_name,name_status,code_verification_status,quality_rating,display_phone_number']);
+    // The name being asked for (new_display_name, new_name_status) sits beside
+    // the one in force. Some accounts do not offer every field, and Graph
+    // refuses the whole request over one it does not know, so a refusal
+    // falls back to the fields every number has.
+    $base = 'verified_name,name_status,code_verification_status,quality_rating,display_phone_number';
+    $r = waCloudGraph('GET', $c['phone_id'], ['fields' => $base . ',new_display_name,new_name_status,status']);
+    if (!$r['ok'] && (int)($r['data']['error']['code'] ?? 0) === 100) {
+        $r = waCloudGraph('GET', $c['phone_id'], ['fields' => $base]);
+    }
     if (!$r['ok']) {
         return $cache = array_merge($out, ['error' => $r['error']]);
     }
@@ -547,14 +584,21 @@ function waCloudNumberInfo(bool $fresh = false): array
     /* Meta's own words for each state, and whether it lets a message out.
        AVAILABLE_WITHOUT_REVIEW is the one worth spelling out: the name is
        usable now and no approval is pending, which looks alarming written as
-       a bare constant but is a perfectly good state to be in. */
+       a bare constant but is a perfectly good state to be in.
+
+       NON_EXISTS is not in Meta's documentation, but it is what Meta sends
+       for a number that has no display name certificate at all: the same
+       position as NONE. Before it was listed here it was shown as the bare
+       constant ("the display name is Non exists"), which told nobody what
+       to do. */
     $map = [
         'APPROVED'                 => ['Approved', true],
         'AVAILABLE_WITHOUT_REVIEW' => ['Usable — no review needed', true],
         'PENDING_REVIEW'           => ['Waiting for Meta to review it', false],
         'DECLINED'                 => ['Declined by Meta', false],
         'EXPIRED'                  => ['Expired', false],
-        'NONE'                     => ['Never submitted', false],
+        'NONE'                     => ['Not approved yet — none on record', false],
+        'NON_EXISTS'               => ['Not approved yet — none on record', false],
     ];
     [$label, $canSend] = $map[$status] ?? [($status !== '' ? ucfirst(strtolower(str_replace('_', ' ', $status))) : 'Unknown'), $status === ''];
 
@@ -568,7 +612,187 @@ function waCloudNumberInfo(bool $fresh = false): array
         'verified'       => strtoupper((string)($d['code_verification_status'] ?? '')) === 'VERIFIED',
         'quality'        => (string)($d['quality_rating'] ?? ''),
         'display_number' => (string)($d['display_phone_number'] ?? ''),
+        // The name most recently asked for, and where its review stands.
+        'new_name'       => trim((string)($d['new_display_name'] ?? '')),
+        'new_status'     => strtoupper(trim((string)($d['new_name_status'] ?? ''))),
+        // Meta's connection state for the number (CONNECTED when all is well).
+        'conn'           => strtoupper(trim((string)($d['status'] ?? ''))),
     ];
+}
+
+/**
+ * Ask Meta to review a display name for this number.
+ *
+ * The same request WhatsApp Manager makes from Profile → Display name, sent
+ * with the token the system already holds. Meta allows ten changes in thirty
+ * days; the review usually takes from a few hours to two working days, and
+ * the answer comes back on the webhook (phone_number_name_update).
+ *
+ * @return array{ok:bool, error:string}
+ */
+function waCloudSubmitDisplayName(string $name): array
+{
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud' || $c['phone_id'] === '') {
+        return ['ok' => false, 'error' => 'The official API is not configured.'];
+    }
+    $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
+    if (mb_strlen($name) < 3 || mb_strlen($name) > 60) {
+        return ['ok' => false, 'error' => 'A display name is between 3 and 60 characters.'];
+    }
+    if (preg_match('~https?://|www\.|\.(com|co\.ke|ke|net|org)\b~i', $name)) {
+        return ['ok' => false, 'error' => 'Meta rejects a display name that contains a web address. '
+                                        . 'Use the business name on its own.'];
+    }
+
+    // Documented as a query parameter; the body carries the same value for
+    // the API versions that read it from there.
+    $r = waCloudGraph('POST', $c['phone_id'], ['new_display_name' => $name], ['new_display_name' => $name]);
+    if (!$r['ok']) {
+        $said = trim((string)($r['data']['error']['error_user_msg'] ?? $r['data']['error']['message'] ?? $r['error']));
+        return ['ok' => false, 'error' => 'Meta did not accept the name: ' . ($said !== '' ? $said : 'no reason given.')];
+    }
+    if (empty($r['data']['success'])) {
+        return ['ok' => false, 'error' => 'Meta did not confirm the request.'];
+    }
+    waCloudNumberInfo(true);
+    return ['ok' => true, 'error' => ''];
+}
+
+/**
+ * Register the number with the Cloud API again.
+ *
+ * Meta's documented last step after a display name is approved: the name
+ * only takes effect, and error 131037 only stops, once the number has been
+ * registered again. It is also the cure for a name that shows as approved
+ * while messages are still refused. Registering before the approval has no
+ * effect.
+ *
+ * The PIN is the number's two-step verification PIN. If the number has one,
+ * it has to be that; if it has none, the PIN given here becomes it. It is
+ * not stored anywhere by this system. Meta allows ten registrations per
+ * number in 72 hours.
+ *
+ * @return array{ok:bool, error:string}
+ */
+function waCloudRegister(string $pin): array
+{
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud' || $c['phone_id'] === '') {
+        return ['ok' => false, 'error' => 'The official API is not configured.'];
+    }
+    if (!preg_match('/^\d{6}$/', $pin)) {
+        return ['ok' => false, 'error' => 'The PIN is six digits.'];
+    }
+
+    $r = waCloudGraph('POST', $c['phone_id'] . '/register', [],
+                      ['messaging_product' => 'whatsapp', 'pin' => $pin]);
+    if ($r['ok'] && !empty($r['data']['success'])) {
+        waCloudNumberInfo(true);
+        return ['ok' => true, 'error' => ''];
+    }
+
+    $code = (int)($r['data']['error']['code'] ?? 0);
+    $said = trim((string)($r['data']['error']['error_user_msg'] ?? $r['data']['error']['message'] ?? $r['error']));
+    $why  = match ($code) {
+        133005  => 'That is not the number\'s two-step verification PIN. Use the PIN already set '
+                 . 'for this number, or reset it in WhatsApp Manager → Phone numbers → '
+                 . 'Settings → Two-step verification.',
+        133006  => 'Meta wants the number verified before it is registered. Finish verifying it '
+                 . 'in WhatsApp Manager first.',
+        133008, 133009
+                => 'Too many PIN attempts. Wait a while before trying again.',
+        133016  => 'Meta allows ten registrations per number in 72 hours, and that limit has been '
+                 . 'reached. Try again after it resets.',
+        default => $said !== '' ? $said : 'Meta gave no reason.',
+    };
+    return ['ok' => false, 'error' => 'Meta did not register the number: ' . $why];
+}
+
+/**
+ * Whether a Graph failure means the id asked about is not a business
+ * account at all ("(#100) Tried accessing nonexisting field (subscribed_apps)"
+ * — what Meta says when the id given is, say, the phone number id).
+ */
+function waCloudNotAWaba(array $r): bool
+{
+    $msg = strtolower((string)($r['data']['error']['message'] ?? $r['error'] ?? ''));
+    return (int)($r['data']['error']['code'] ?? 0) === 100 && str_contains($msg, 'nonexisting field');
+}
+
+/**
+ * Find the WhatsApp Business Account this number belongs to.
+ *
+ * The id is easy to copy wrongly: the phone number id sits beside it on
+ * Meta's page, and the business portfolio id looks the same. A wrong one
+ * breaks the receiving check and the subscribe button while everything
+ * else looks fine. So it is found rather than typed, from three places,
+ * and each answer is checked against Meta (the account must list this
+ * phone number) before it is believed:
+ *
+ *   1. The account id Meta itself sends with every webhook call (entry[].id),
+ *      written down by api/receive.php.
+ *   2. The accounts the access token is allowed to manage (debug_token).
+ *   3. If the id saved is a business portfolio, the accounts it owns.
+ *
+ * @return array{ok:bool, waba_id:string, how:string, error:string}
+ */
+function waCloudFindWaba(): array
+{
+    $c = waConfig();
+    if ($c['provider'] !== 'cloud' || $c['phone_id'] === '' || $c['token'] === '') {
+        return ['ok' => false, 'waba_id' => '', 'how' => '', 'error' => 'The official API is not configured.'];
+    }
+
+    $cands = [];   // id => how it was found
+    $seen  = preg_replace('/\D+/', '', (string)getSetting('wa_cloud_waba_seen', '')) ?? '';
+    if ($seen !== '') $cands[$seen] = 'from Meta\'s own messages to this system';
+
+    $dbg = waCloudGraph('GET', 'debug_token', ['input_token' => $c['token']]);
+    if ($dbg['ok']) {
+        foreach ((array)($dbg['data']['data']['granular_scopes'] ?? []) as $s) {
+            if (!in_array((string)($s['scope'] ?? ''), ['whatsapp_business_management', 'whatsapp_business_messaging'], true)) continue;
+            foreach ((array)($s['target_ids'] ?? []) as $t) {
+                $t = preg_replace('/\D+/', '', (string)$t) ?? '';
+                if ($t !== '' && !isset($cands[$t])) $cands[$t] = 'from the access token';
+            }
+        }
+    }
+
+    $saved = preg_replace('/\D+/', '', $c['waba_id']) ?? '';
+    if ($saved !== '' && $saved !== $c['phone_id']) {
+        foreach (['owned_whatsapp_business_accounts', 'client_whatsapp_business_accounts'] as $edge) {
+            $b = waCloudGraph('GET', $saved . '/' . $edge, ['fields' => 'id', 'limit' => 50]);
+            if (!$b['ok']) continue;
+            foreach ((array)($b['data']['data'] ?? []) as $row) {
+                $t = preg_replace('/\D+/', '', (string)($row['id'] ?? '')) ?? '';
+                if ($t !== '' && !isset($cands[$t])) $cands[$t] = 'from the business portfolio';
+            }
+        }
+    }
+
+    if (!$cands) {
+        return ['ok' => false, 'waba_id' => '', 'how' => '',
+                'error' => 'Meta gave no business account for this token. It will be picked up '
+                         . 'from the next message a customer sends.'];
+    }
+
+    foreach ($cands as $id => $how) {
+        $p = waCloudGraph('GET', $id . '/phone_numbers', ['fields' => 'id', 'limit' => 100]);
+        if ($p['ok']) {
+            foreach ((array)($p['data']['data'] ?? []) as $row) {
+                if ((string)($row['id'] ?? '') === $c['phone_id']) {
+                    return ['ok' => true, 'waba_id' => (string)$id, 'how' => $how, 'error' => ''];
+                }
+            }
+        } elseif ($id === $seen) {
+            // The listing needs whatsapp_business_management. Without it the
+            // id Meta sent on its own webhook is still Meta's word for it.
+            return ['ok' => true, 'waba_id' => (string)$id, 'how' => $how, 'error' => ''];
+        }
+    }
+    return ['ok' => false, 'waba_id' => '', 'how' => '',
+            'error' => 'None of the business accounts this token can see lists this phone number.'];
 }
 
 /**
@@ -589,7 +813,7 @@ function waCloudSubscribedApps(bool $fresh = false): array
 
     $c = waConfig();
     if ($c['provider'] !== 'cloud' || ($c['waba_id'] ?? '') === '') {
-        return $cache = ['ok' => false, 'subscribed' => false, 'apps' => [],
+        return $cache = ['ok' => false, 'subscribed' => false, 'apps' => [], 'not_waba' => false,
                          'error' => 'No business account id (WABA) is set, so the subscription '
                                   . 'cannot be checked. It is on the same Meta page as the '
                                   . 'phone number id.'];
@@ -597,7 +821,10 @@ function waCloudSubscribedApps(bool $fresh = false): array
 
     $r = waCloudGraph('GET', $c['waba_id'] . '/subscribed_apps');
     if (!$r['ok']) {
-        return $cache = ['ok' => false, 'subscribed' => false, 'apps' => [], 'error' => $r['error']];
+        // not_waba: the id saved is not a business account (usually the phone
+        // number id copied from beside it). connect.php finds the right one.
+        return $cache = ['ok' => false, 'subscribed' => false, 'apps' => [], 'error' => $r['error'],
+                         'not_waba' => waCloudNotAWaba($r)];
     }
 
     $apps = [];
@@ -608,7 +835,7 @@ function waCloudSubscribedApps(bool $fresh = false): array
         $apps[] = $name !== '' ? $name : ('App ' . $id);
     }
 
-    return $cache = ['ok' => true, 'error' => '', 'subscribed' => $apps !== [], 'apps' => $apps];
+    return $cache = ['ok' => true, 'error' => '', 'subscribed' => $apps !== [], 'apps' => $apps, 'not_waba' => false];
 }
 
 /**
@@ -690,6 +917,7 @@ function waDriverWebhook(): array
             // The subscription is what "incoming is switched on" means here.
             'incoming'         => $subs['subscribed'],
             'error'            => $subs['ok'] ? '' : $subs['error'],
+            'not_waba'         => !empty($subs['not_waba']),
             'cloud'            => true,
             'subscribed'       => $subs['subscribed'],
             'apps'             => $subs['apps'],
@@ -810,13 +1038,12 @@ function waCloudSendError(array $r): string
             // still refuses every send, because the name customers would see
             // has never been approved. Nothing in this system can change it,
             // and no amount of retrying will, so say where the switch is.
-            return 'Meta will not let this number send until its display name is approved. '
-                 . 'This is a one-off review on Meta\'s side, not a fault here: open '
-                 . 'WhatsApp Manager, go to Account tools → Phone numbers, press '
-                 . 'Settings on this number, and submit the display name under '
-                 . 'Profile → Business profile. Review usually takes a few hours '
-                 . 'and up to two working days, after which sending starts working with '
-                 . 'no change needed here.';
+            return 'Meta will not let this number send until its display name is approved '
+                 . '(error 131037). It is a one-off step on Meta\'s side, not a fault in the '
+                 . 'message: an administrator submits the name under WhatsApp → Connection → '
+                 . 'Sending, and once Meta approves it (usually within two working days) '
+                 . 'presses Re-register there. Messages refused meanwhile can be sent again '
+                 . 'in one go afterwards.';
         case 131031:
             return 'Meta has restricted this WhatsApp business account, so nothing will '
                  . 'send to anybody. Open WhatsApp Manager → Account overview; the '

@@ -140,6 +140,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back . '#receiving');
     }
 
+    /* ── The display name: the gate behind error 131037 ────────────────────
+       Meta refuses every message from a number with no approved display name.
+       The two steps that clear it (ask for the name; register the number
+       again once it is approved) are both Graph requests the system can make
+       with the token it already holds, so they are made from here rather than
+       leaving somebody to find them in WhatsApp Manager. */
+    if ($action === 'cloud_name') {
+        $name = trim((string)($_POST['display_name'] ?? ''));
+        $r    = waCloudSubmitDisplayName($name);
+        logActivity('update', 'settings', 0,
+            'WhatsApp display name "' . $name . '" sent to Meta for review by ' . $me['name']
+            . ($r['ok'] ? '.' : ' — refused: ' . $r['error']));
+        setFlash($r['ok'] ? 'success' : 'error', $r['ok']
+            ? 'Sent to Meta for review: "' . e($name) . '". The decision usually comes within two '
+              . 'working days, and administrators are notified the moment it does.'
+            : e($r['error']));
+        redirect($back . '#sending');
+    }
+
+    if ($action === 'cloud_register') {
+        // The PIN goes to Meta and nowhere else: not to the settings, not to
+        // the log, not back into the form.
+        $pin = preg_replace('/\D+/', '', (string)($_POST['pin'] ?? '')) ?? '';
+        $r   = waCloudRegister($pin);
+        logActivity('update', 'settings', 0,
+            'WhatsApp number re-registered with Meta by ' . $me['name']
+            . ($r['ok'] ? '.' : ' — failed: ' . $r['error']));
+        setFlash($r['ok'] ? 'success' : 'error', $r['ok']
+            ? 'The number is registered again. If the display name is approved, messages go from now on.'
+            : e($r['error']));
+        redirect($back . '#sending');
+    }
+
+    if ($action === 'cloud_retry') {
+        // Messages Meta refused while the name was waiting (and other refusals
+        // that a fix on the account clears), from the last seven days.
+        $r = waRetryFailed($db, 50);
+        logActivity('update', 'wa_messages', 0,
+            'WhatsApp: refused messages sent again by ' . $me['name'] . ' — '
+            . $r['sent'] . ' sent, ' . $r['failed'] . ' failed.');
+        setFlash($r['failed'] ? 'warning' : 'success',
+            $r['tried'] === 0 ? 'There was nothing waiting to be sent again.'
+            : $r['sent'] . ' message' . ($r['sent'] === 1 ? '' : 's') . ' sent'
+              . ($r['failed'] ? ', ' . $r['failed'] . ' still refused' . ($r['why'] !== '' ? ': ' . e($r['why']) : '.') : '.'));
+        redirect($back . '#sending');
+    }
+
+    if ($action === 'cloud_find_waba') {
+        $f = waCloudFindWaba();
+        if ($f['ok']) {
+            try {
+                $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('wa_cloud_waba_id', ?)
+                              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+                   ->execute([$f['waba_id']]);
+                logActivity('update', 'settings', 0,
+                    'WhatsApp business account id set to ' . $f['waba_id'] . ' (' . $f['how'] . ') by ' . $me['name'] . '.');
+                setFlash('success', 'Found and saved the business account id ' . e($f['waba_id']) . ', ' . e($f['how']) . '.');
+            } catch (\Throwable $e) {
+                setFlash('error', 'The business account id was found but could not be saved.');
+            }
+        } else {
+            setFlash('error', e($f['error']));
+        }
+        redirect($back . '#receiving');
+    }
+
     if ($action === 'auto') {
         $days = array_values(array_filter(array_map('intval', (array)($_POST['days'] ?? []))));
         $hhmm = function (string $v, string $fallback): string {
@@ -228,6 +294,47 @@ $hook = waConfigured() ? waDriverWebhook()
                           'subscribed' => false, 'apps' => [], 'verified_at' => '',
                           'last_callback_at' => ''];
 
+/* A business account id that is not one. Meta answers "(#100) Tried accessing
+   nonexisting field (subscribed_apps)" when the id saved is something else,
+   nearly always the phone number id copied from beside it on Meta's page. The
+   right id can be found (waCloudFindWaba checks each answer against Meta), so
+   it is found and saved here, once, and the page reloads to read from it. If
+   it cannot be found yet, the panel says why and offers to look again. */
+$wabaFindErr = '';
+if ($provider === 'cloud' && waConfigured() && $_SERVER['REQUEST_METHOD'] === 'GET'
+    && !$hook['known'] && (($cfg['waba_id'] ?? '') === '' || !empty($hook['not_waba']))) {
+    $f = waCloudFindWaba();
+    if ($f['ok'] && $f['waba_id'] !== ($cfg['waba_id'] ?? '')) {
+        try {
+            $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('wa_cloud_waba_id', ?)
+                          ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+               ->execute([$f['waba_id']]);
+            $was = ($cfg['waba_id'] ?? '') !== '' ? ' (it was ' . $cfg['waba_id'] . ', which is not a business account)' : '';
+            logActivity('update', 'settings', 0,
+                'WhatsApp business account id corrected to ' . $f['waba_id'] . ', found ' . $f['how'] . $was . '.');
+            setFlash('success', 'The business account id has been corrected to ' . e($f['waba_id'])
+                . ', found ' . e($f['how']) . e($was) . '.');
+            redirect(BASE_URL . '/modules/whatsapp/connect.php#receiving');
+        } catch (\Throwable $e) {
+            error_log('wa waba repair: ' . $e->getMessage());
+        }
+    }
+    $wabaFindErr = $f['ok'] ? '' : $f['error'];
+}
+
+// Proof outranks settings. A customer's message that Meta delivered for this
+// number in the last fortnight (written down by api/receive.php, on the
+// database clock) means receiving works, whatever the subscription check
+// managed to read.
+$cloudMsgAt   = !empty($hook['cloud']) ? trim((string)getSetting('wa_cloud_msg_at', '')) : '';
+$cloudMsgLive = false;
+if ($cloudMsgAt !== '') {
+    try {
+        $dbNow        = (string)$db->query("SELECT NOW()")->fetchColumn();
+        $cloudMsgLive = strtotime($cloudMsgAt) > strtotime($dbNow) - 14 * 86400;
+    } catch (\Throwable $_) {}
+}
+
 /**
  * Whether receiving works — asked differently of each provider, because the
  * two fail in different places.
@@ -247,10 +354,11 @@ $waCalledAt  = $hook['cloud'] ? trim((string)$hook['last_callback_at']) : '';
 $waCalledKnd = $waCalledAt !== '' ? trim((string)getSetting('wa_last_callback_kind', '')) : '';
 
 if (!empty($hook['cloud'])) {
-    $hookPointsHere = $hook['known'] && !empty($hook['subscribed']);
+    $hookPointsHere = ($hook['known'] && !empty($hook['subscribed'])) || $cloudMsgLive;
     // A real customer message having landed is proof; the handshake alone is
     // good evidence. Either will do, and both beat reading settings.
-    $hookOk   = $hookPointsHere && ($waCalledKnd === 'message' || $hook['verified_at'] !== '');
+    $hookOk   = $cloudMsgLive
+             || ($hookPointsHere && ($waCalledKnd === 'message' || $hook['verified_at'] !== ''));
     // Subscribed and verified but nothing has ever arrived is not a failure —
     // it is a connection nobody has written to yet, and saying "broken" would
     // be a lie an hour after setup.
@@ -273,13 +381,22 @@ try {
 // anybody writes to a customer and watches it bounce.
 $cloudNum = ($provider === 'cloud' && waConfigured()) ? waCloudNumberInfo() : null;
 
+// Meta's last decision on a display name, as its webhook delivered it.
+$nameUpd = json_decode((string)getSetting('wa_cloud_name_update', ''), true);
+$nameUpd = is_array($nameUpd) ? $nameUpd : [];
+// Waiting on Meta, or approved and one step from sending: amber, not red.
+$nameInHand = $cloudNum !== null && (
+       ($cloudNum['name_status'] ?? '') === 'PENDING_REVIEW'
+    || ($cloudNum['new_status'] ?? '') === 'PENDING_REVIEW'
+    || ($nameUpd['decision'] ?? '') === 'APPROVED');
+
 $tone = match ($status['state']) {
     'connected' => 'ok',
     'scan', 'starting' => 'wait',
     // A display name under review is a queue, not a breakage: there is nothing
     // to fix and it clears itself. Amber says that; red would send somebody
     // looking for a fault that does not exist.
-    'blocked'   => (($cloudNum['name_status'] ?? '') === 'PENDING_REVIEW') ? 'wait' : 'bad',
+    'blocked'   => $nameInHand ? 'wait' : 'bad',
     default     => 'bad',
 };
 
@@ -359,6 +476,26 @@ include __DIR__ . '/../../includes/header.php';
 [data-theme="dark"] .wc-state.bad {background:rgba(220,38,38,.12);border-color:#991b1b;color:#fca5a5}
 [data-theme="dark"] .wc-head h1 i{background:rgba(22,163,74,.18)}
 [data-theme="dark"] .wc-qr-box{background:#fff}
+
+/* The display-name steps on the Sending card */
+.wc-fix{display:grid;gap:10px}
+.wc-fix-step{display:flex;gap:12px;padding:13px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.wc-fix-step.now{border-color:rgba(var(--brand-rgb),.5);box-shadow:0 0 0 3px rgba(var(--brand-rgb),.08)}
+.wc-fix-step .n{flex:0 0 26px;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:800;background:var(--brand-soft);color:var(--brand)}
+.wc-fix-step.done .n{background:#16a34a;color:#fff}
+.wc-fix-step .b{flex:1;min-width:0}
+.wc-fix-step b{display:block;font-size:13.5px;color:var(--text)}
+.wc-fix-step p{margin:3px 0 9px;font-size:12.5px;color:var(--text-2);line-height:1.55}
+.wc-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wc-inline .form-control{flex:1 1 220px;max-width:340px}
+.wc-inline .wc-pin{flex:0 0 150px;letter-spacing:.3em}
+.wc-fix-meta{font-size:12px;color:var(--text-3);margin-top:6px;line-height:1.5}
+.wc-more{margin-top:12px;border:1px solid var(--border);border-radius:12px;padding:10px 14px}
+.wc-more summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--text)}
+.wc-more[open] summary{margin-bottom:8px}
+[data-theme="dark"] .wc-fix-step .n{color:#93c5fd}
+[data-theme="dark"] .wc-fix-step.done .n{color:#fff}
 </style>
 
 <div class="wc-head">
@@ -448,9 +585,24 @@ include __DIR__ . '/../../includes/header.php';
                              cannot be read back. Everything stated here is read from
                              Meta or written down by this system's own webhook, so the
                              panel is never guessing and never permanently wrong. */ ?>
-                    <?php if (!$hook['known']): ?>
-                        Meta would not answer when asked whether anything is subscribed to
-                        the business account: <?= e($hook['error'] ?: 'no reason given.') ?>
+                    <?php if ($cloudMsgLive): ?>
+                        Meta is delivering customers' messages here &mdash; the last arrived on
+                        <strong><?= e(fmtDate($cloudMsgAt, 'j M Y, H:i')) ?></strong>.
+                        <?php if (!$hook['known']): ?>
+                            <br><small>The subscription check itself could not run
+                            (<?= e($hook['error'] ?: 'no reason given') ?>)<?= $wabaFindErr !== '' ? ': ' . e($wabaFindErr) : '' ?>.
+                            Receiving is not affected.</small>
+                        <?php endif; ?>
+                    <?php elseif (!$hook['known']): ?>
+                        <?php if (!empty($hook['not_waba'])): ?>
+                            The id saved as the <strong>business account id</strong> is not a business
+                            account &mdash; usually it is the phone number id, which sits beside it on
+                            Meta's page &mdash; so Meta cannot be asked whether it delivers here.
+                        <?php else: ?>
+                            Meta would not answer when asked whether anything is subscribed to
+                            the business account: <?= e($hook['error'] ?: 'no reason given.') ?>
+                        <?php endif; ?>
+                        <?= $wabaFindErr !== '' ? '<br><small>Looking it up: ' . e($wabaFindErr) . '</small>' : '' ?>
                     <?php elseif (!$hook['subscribed']): ?>
                         <strong>No app is subscribed to the business account</strong>, so Meta
                         delivers nothing at all — not a customer's message, not a delivery
@@ -518,6 +670,19 @@ include __DIR__ . '/../../includes/header.php';
         <?php /* The one repair that can be made from here for the official API.
                  Meta's dashboard puts this on a different page from the callback,
                  which is why it is the step that gets missed. */ ?>
+        <?php if (waConfigured() && !empty($hook['cloud']) && !$hook['known']
+                  && (!empty($hook['not_waba']) || ($cfg['waba_id'] ?? '') === '')): ?>
+        <form method="post" class="d-flex gap-2 align-items-center flex-wrap" style="margin-bottom:10px">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="cloud_find_waba">
+            <button class="btn btn-primary btn-sm">
+                <i class="fa fa-magnifying-glass me-1"></i>Find the business account id</button>
+            <span style="font-size:12px;color:var(--text-2)">
+                Asks Meta which business account this number belongs to and saves it. It is
+                also picked up by itself from the next message a customer sends.</span>
+        </form>
+        <?php endif; ?>
+
         <?php if (waConfigured() && !empty($hook['cloud']) && $hook['known'] && !$hook['subscribed']): ?>
         <form method="post" class="d-flex gap-2 align-items-center flex-wrap">
             <?= csrfField() ?>
@@ -569,18 +734,66 @@ include __DIR__ . '/../../includes/header.php';
     </header>
     <div class="wc-body">
         <?php
+            // Where the display name stands, from Meta (read now) and from its
+            // last decision (delivered on the webhook). An approval in hand
+            // outranks an old rejection; a new request in review outranks both.
+            $decision  = strtoupper((string)($nameUpd['decision'] ?? ''));
+            $isPending = $cloudNum['name_status'] === 'PENDING_REVIEW' || $cloudNum['new_status'] === 'PENDING_REVIEW';
+            $approved  = !$isPending && $decision === 'APPROVED';
+            $rejected  = !$isPending && !$approved && ($decision === 'REJECTED' || $cloudNum['name_status'] === 'DECLINED');
+            $askedName = $cloudNum['new_name'] !== '' ? $cloudNum['new_name'] : (string)($nameUpd['name'] ?? '');
+            $suggest   = $askedName !== '' ? $askedName : $cloudNum['name'];
+            $decidedAt = !empty($nameUpd['at']) ? fmtDate($nameUpd['at'], 'j M Y, H:i') : '';
+            $rejWhy    = [
+                'NAME_FORMAT_UNACCEPTABLE'  => 'the way it is written is not accepted (capitals, punctuation or emoji)',
+                'NAME_NOT_CONSISTENT'       => 'it does not match the business as it appears publicly',
+                'NAME_ENDCLIENT_NOTRELATED' => 'it is not related to the business that owns the account',
+                'NAME_INDIVIDUAL_ISSUE'     => 'it reads as a person\'s name rather than the business',
+                'NAME_EMPLOYEE_ISSUE'       => 'it reads as an employee\'s name rather than the business',
+                'UNKNOWN'                   => 'Meta gave no reason; its support team can say',
+            ][strtoupper((string)($nameUpd['reason'] ?? ''))] ?? '';
+            // Messages refused in the last week that a fix on the account clears.
+            $refused = waRetryableCount($db);
+
             $snd = !$cloudNum['ok'] ? 'bad'
                  : ($cloudNum['can_send'] ? 'ok'
-                 : ($cloudNum['name_status'] === 'PENDING_REVIEW' ? 'wait' : 'bad'));
+                 : (($isPending || $approved) ? 'wait' : 'bad'));
+
+            /** Step 1's form: ask Meta to review a name. */
+            $nameForm = static function (string $value): void { ?>
+                <form method="post" class="wc-inline">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="action" value="cloud_name">
+                    <input type="text" name="display_name" class="form-control form-control-sm" value="<?= e($value) ?>"
+                           minlength="3" maxlength="60" required aria-label="Display name" placeholder="The business name customers know">
+                    <button class="btn btn-sm btn-primary"><i class="fa fa-paper-plane me-1"></i>Submit to Meta for review</button>
+                </form>
+            <?php };
+            /** Step 3's form: register the number again, with its PIN. */
+            $registerForm = static function (bool $primary): void { ?>
+                <form method="post" class="wc-inline">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="action" value="cloud_register">
+                    <input type="password" name="pin" class="form-control form-control-sm wc-pin" inputmode="numeric"
+                           pattern="\d{6}" minlength="6" maxlength="6" autocomplete="off" required
+                           placeholder="6-digit PIN" aria-label="Two-step verification PIN">
+                    <button class="btn btn-sm <?= $primary ? 'btn-primary' : 'btn-outline-primary' ?>">
+                        <i class="fa fa-rotate me-1"></i>Re-register the number</button>
+                </form>
+                <div class="wc-fix-meta">The number's two-step verification PIN. If it has none yet, the six
+                    digits entered here become it, so write them down. This system does not keep it.
+                    Meta allows ten registrations in 72 hours.</div>
+            <?php };
         ?>
         <div class="wc-state <?= $snd ?>" style="margin-bottom:14px">
             <span class="dot"></span>
             <div>
                 <b><?php
-                    if (!$cloudNum['ok'])                                 echo 'Meta would not say whether this number can send';
-                    elseif ($cloudNum['can_send'])                        echo 'This number can send messages';
-                    elseif ($cloudNum['name_status'] === 'PENDING_REVIEW') echo 'Waiting on Meta to approve the display name';
-                    else                                                   echo 'Meta is refusing every message from this number';
+                    if (!$cloudNum['ok'])          echo 'Meta would not say whether this number can send';
+                    elseif ($cloudNum['can_send']) echo 'This number can send messages';
+                    elseif ($isPending)            echo 'Waiting on Meta to approve the display name';
+                    elseif ($approved)             echo 'Meta approved the display name — one step left';
+                    else                           echo 'Meta is refusing every message from this number';
                 ?></b>
                 <span>
                 <?php if (!$cloudNum['ok']): ?>
@@ -593,49 +806,87 @@ include __DIR__ . '/../../includes/header.php';
                         Meta rates the number's quality
                         <strong><?= e(strtolower($cloudNum['quality'])) ?></strong>.
                     <?php endif; ?>
+                <?php elseif ($isPending): ?>
+                    <strong><?= e($askedName ?: $cloudNum['name'] ?: 'The name') ?></strong> is with Meta for
+                    review &mdash; usually a few hours, up to two working days. Administrators are notified the
+                    moment Meta decides; then step 3 below finishes the job.
+                <?php elseif ($approved): ?>
+                    Meta approved <strong><?= e(($nameUpd['name'] ?? '') ?: $askedName) ?></strong><?= $decidedAt !== '' ? ' on ' . e($decidedAt) : '' ?>.
+                    Re-register the number in step 3 below and messages start going.
                 <?php else: ?>
-                    This is error <code>131037</code>, and it is not a fault in this system:
-                    the display name
-                    <?= $cloudNum['name'] !== '' ? '<strong>' . e($cloudNum['name']) . '</strong> ' : '' ?>is
-                    <strong><?= e(strtolower($cloudNum['name_label'])) ?></strong>.
-                    <?php if ($cloudNum['name_status'] === 'PENDING_REVIEW'): ?>
-                        There is nothing left to do but wait — usually a few hours, up to two
-                        working days. Sending will start working by itself, with no change here.
-                    <?php else: ?>
-                        Until it is approved, Meta refuses every message, to everybody,
-                        whatever it says. Submit it once and that is the end of it.
+                    Meta has no approved display name for this number<?php
+                        if ($cloudNum['name'] !== ''): ?> (it shows as <strong><?= e($cloudNum['name']) ?></strong>,
+                        but that is not an approval)<?php endif; ?>, so it refuses every message with
+                    error <code>131037</code> &mdash; whoever it is to, whatever it says. Nothing is wrong with the
+                    messages or with this system; the steps below clear it.
+                    <?php if ($rejected): ?>
+                        <br>Meta rejected <strong><?= e($nameUpd['name'] ?? $cloudNum['name']) ?></strong><?=
+                            $rejWhy !== '' ? ': ' . e($rejWhy) : '' ?>. Submit a different name in step 1.
                     <?php endif; ?>
+                <?php endif; ?>
+                <?php if (!$cloudNum['can_send'] && $refused > 0): ?>
+                    <br><?= $refused ?> message<?= $refused === 1 ? '' : 's' ?> refused in the last 7 days
+                    <?= $refused === 1 ? 'is' : 'are' ?> kept, and can be sent in one go once this is cleared.
                 <?php endif; ?>
                 </span>
             </div>
         </div>
 
         <?php if ($cloudNum['ok'] && !$cloudNum['can_send']): ?>
-        <h3 class="wc-h3" style="margin-top:0">Getting the display name approved</h3>
-        <ol class="wc-steps">
-            <li>Open <strong>WhatsApp Manager</strong> and go to
-                <strong>Account tools &rarr; Phone numbers</strong>.</li>
-            <li>Press <strong>Settings</strong> against
-                <?= $cloudNum['display_number'] !== ''
-                        ? '<code>' . e($cloudNum['display_number']) . '</code>'
-                        : 'this number' ?>, then
-                <strong>Profile &rarr; Business profile</strong>.</li>
-            <li>Put the business name customers would recognise in
-                <strong>Display name</strong> and submit it for review.
-                <?php if ($cloudNum['name_status'] === 'DECLINED'): ?>
-                    Meta declined the last one, so it has to be different: a name that
-                    matches the business as the public knows it, with no slogans, no
-                    URLs and no "official" or "support" bolted on.
-                <?php endif; ?></li>
-            <li>Nothing else here needs changing. This page reads the answer from Meta
-                each time it loads, so reload it to see the review land.</li>
-        </ol>
-        <a href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noopener"
-           class="btn btn-sm btn-primary" style="margin-top:12px">
-            <i class="fa fa-arrow-up-right-from-square me-1"></i>Open WhatsApp Manager</a>
+        <div class="wc-fix">
+            <div class="wc-fix-step <?= ($isPending || $approved) ? 'done' : 'now' ?>">
+                <span class="n"><?= ($isPending || $approved) ? '<i class="fa fa-check"></i>' : '1' ?></span>
+                <div class="b">
+                    <b>Ask Meta to approve the display name</b>
+                    <p>The name customers see at the top of the chat. It has to match the business as the
+                        public knows it (signage, website, Google) with no slogans, web addresses or words
+                        like "official". Meta allows ten changes in 30 days.</p>
+                    <?php $nameForm($suggest); ?>
+                    <?php if ($askedName !== '' && ($isPending || $approved)): ?>
+                    <div class="wc-fix-meta">Asked for: <strong><?= e($askedName) ?></strong>.</div>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="wc-fix-step <?= $approved ? 'done' : ($isPending ? 'now' : '') ?>">
+                <span class="n"><?= $approved ? '<i class="fa fa-check"></i>' : '2' ?></span>
+                <div class="b">
+                    <b>Wait for Meta's decision</b>
+                    <p><?php if ($isPending): ?>In review now. Usually a few hours, up to two working days.
+                       <?php elseif ($approved): ?>Approved<?= $decidedAt !== '' ? ' on ' . e($decidedAt) : '' ?>.
+                       <?php elseif ($rejected): ?>Rejected<?= $rejWhy !== '' ? ': ' . e($rejWhy) : '' ?>. Submit a different name in step 1.
+                       <?php else: ?>Usually a few hours, up to two working days.<?php endif; ?>
+                       Administrators get a notification the moment Meta decides, and this page reads the
+                       state from Meta every time it opens.</p>
+                </div>
+            </div>
+            <div class="wc-fix-step <?= $approved ? 'now' : '' ?>">
+                <span class="n">3</span>
+                <div class="b">
+                    <b>Re-register the number</b>
+                    <p>Meta switches an approved name on only when the number is registered again. This is
+                        the step that is easy to miss, and doing it before the approval has no effect.</p>
+                    <?php $registerForm($approved); ?>
+                </div>
+            </div>
+        </div>
+        <div class="wc-fix-meta" style="margin-top:10px">
+            Prefer Meta's own screens? The same is in
+            <a href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noopener">WhatsApp Manager</a>
+            &rarr; Phone numbers &rarr; Settings &rarr; Profile.
+        </div>
         <?php endif; ?>
 
         <?php if ($cloudNum['ok'] && $cloudNum['can_send']): ?>
+        <?php if ($refused > 0): ?>
+        <form method="post" class="wc-inline" style="margin-bottom:12px">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="cloud_retry">
+            <button class="btn btn-sm btn-primary"><i class="fa fa-paper-plane me-1"></i>Send the
+                <?= $refused ?> refused message<?= $refused === 1 ? '' : 's' ?> again</button>
+            <span style="font-size:12px;color:var(--text-2)">Messages Meta refused in the last 7 days
+                (while the name was waiting, for example). Older ones are left alone.</span>
+        </form>
+        <?php endif; ?>
         <?php /* The second limit on sending, and the one that surprises people who
                  have just got past the first. Stated here while it is cheap to
                  read, not at the moment a reply bounces. */ ?>
@@ -649,6 +900,15 @@ include __DIR__ . '/../../includes/header.php';
             <a href="<?= BASE_URL ?>/modules/whatsapp/index.php">inbox</a> are almost
             always inside the window.
         </div>
+        <details class="wc-more">
+            <summary>Display name and registration</summary>
+            <p class="wc-fix-meta">To change the display name, submit the new one; it goes to Meta for
+                review and the current one stays until it is approved.</p>
+            <?php $nameForm($cloudNum['name']); ?>
+            <p class="wc-fix-meta" style="margin-top:12px">If messages are still refused with error
+                <code>131037</code> although the name shows as approved, register the number again.</p>
+            <?php $registerForm(false); ?>
+        </details>
         <?php endif; ?>
     </div>
 </div>

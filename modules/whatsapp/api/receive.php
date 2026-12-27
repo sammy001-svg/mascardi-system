@@ -160,6 +160,85 @@ $waTouchCallback = function (array $payload): void {
 };
 $waTouchCallback($payload);
 
+/**
+ * What the official API tells us about the account itself.
+ *
+ *   · entry[].id is the WhatsApp Business Account id, from Meta's own hand.
+ *     It is written down so the connection page can correct a mistyped one
+ *     (the phone number id sits beside it on Meta's page and is easily
+ *     copied instead), which otherwise breaks the receiving check.
+ *   · When a customer's message for this number arrives, the time is written
+ *     down: the receiving panel's proof that Meta is delivering here, kept
+ *     apart from the other provider's calls.
+ *   · phone_number_name_update is Meta's decision on the display name. Until
+ *     a name is approved Meta refuses every message (error 131037), and the
+ *     decision arrives at a moment nobody is watching, so it is kept for the
+ *     connection page and the administrators are told at once.
+ *
+ * Times come from the database clock, which runs on Nairobi time.
+ */
+$waLearnFromMeta = function (array $payload): void {
+    if (($payload['object'] ?? '') !== 'whatsapp_business_account') return;
+    try {
+        $db      = getDB();
+        $phoneId = trim((string)getSetting('wa_cloud_phone_id', ''));
+        $put     = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?,?)
+                                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        $now     = (string)$db->query("SELECT NOW()")->fetchColumn();
+
+        foreach ((array)($payload['entry'] ?? []) as $entry) {
+            $waba = preg_replace('/\D+/', '', (string)($entry['id'] ?? '')) ?? '';
+            foreach ((array)($entry['changes'] ?? []) as $change) {
+                $field = (string)($change['field'] ?? '');
+                $val   = (array)($change['value'] ?? []);
+                $pid   = (string)($val['metadata']['phone_number_id'] ?? '');
+
+                if ($pid !== '' && $pid === $phoneId) {
+                    if ($waba !== '' && $waba !== trim((string)getSetting('wa_cloud_waba_seen', ''))) {
+                        $put->execute(['wa_cloud_waba_seen', $waba]);
+                    }
+                    if ($field === 'messages' && !empty($val['messages'])) {
+                        $put->execute(['wa_cloud_msg_at', $now]);
+                    }
+                }
+
+                if ($field === 'phone_number_name_update') {
+                    $decision = strtoupper(trim((string)($val['decision'] ?? '')));
+                    $name     = trim((string)($val['requested_verified_name'] ?? ''));
+                    $reason   = trim((string)($val['rejection_reason'] ?? ''));
+                    $put->execute(['wa_cloud_name_update', json_encode([
+                        'decision' => $decision,
+                        'name'     => $name,
+                        'reason'   => $reason,
+                        'number'   => (string)($val['display_phone_number'] ?? ''),
+                        'at'       => $now,
+                    ], JSON_UNESCAPED_UNICODE)]);
+
+                    require_once __DIR__ . '/../../../includes/notifications.php';
+                    $link = BASE_URL . '/modules/whatsapp/connect.php#sending';
+                    if ($decision === 'APPROVED') {
+                        notifyRoles(['super_admin', 'admin'], 'alert',
+                            'WhatsApp display name approved',
+                            'Meta approved "' . $name . '". Open WhatsApp → Connection and press '
+                            . 'Re-register to start sending.', $link);
+                    } elseif ($decision === 'REJECTED') {
+                        notifyRoles(['super_admin', 'admin'], 'alert',
+                            'WhatsApp display name rejected',
+                            'Meta rejected "' . $name . '"' . ($reason !== '' ? ' (' . $reason . ')' : '')
+                            . '. Submit a different name from WhatsApp → Connection.', $link);
+                    }
+                    logActivity('update', 'settings', 0,
+                        'WhatsApp display name "' . $name . '": Meta decision ' . ($decision ?: 'unknown')
+                        . ($reason !== '' ? ' (' . $reason . ')' : '') . '.');
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('wa receive meta account: ' . $e->getMessage());
+    }
+};
+$waLearnFromMeta($payload);
+
 try {
     $db = getDB();
     waMigrate($db);
