@@ -103,7 +103,8 @@ $roleWriteDefaults = [
     'sales_manager'      => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','expenses'],
     'sales_officer'      => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments'],
     'sales_person'       => ['service_bookings','quick_assessments','clients','payments','sales','crm','installments'],
-    'customer_relations' => ['clients','crm','cars'],
+    // Cars: see, not write. canWrite() refuses it for this role regardless.
+    'customer_relations' => ['clients','crm'],
     'receptionist'       => ['clients','service_bookings','quick_assessments'],
     'workshop_manager'   => ['cars','jobs','assessments','mechanics','drivers','parts_requests','issues','quick_assessments','lpo','car_documents','inspections','attendance','payroll'],
     'mechanic'           => ['assessments','parts_requests'],
@@ -237,6 +238,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($allModuleKeys as $mod) {
                     $acc = in_array($mod, $accessList) ? 1 : 0;
                     $wrt = in_array($mod, $writeList)  ? 1 : 0;
+                    // Customer relations see cars, never change them (canWrite()).
+                    if ($role === 'customer_relations' && $mod === 'cars') $wrt = 0;
                     if ($wrt) $acc = 1;
                     $ps->execute([$id, $mod, $acc, $wrt]);
                 }
@@ -627,7 +630,7 @@ function permDesc(string $key): string {
         },
         customer_relations: {
             access: ['clients','crm','chat','cars'],
-            write:  ['clients','crm','cars']
+            write:  ['clients','crm']
         },
         receptionist: {
             access: ['clients','service_bookings','quick_assessments','cars','chat'],
@@ -728,9 +731,23 @@ function permDesc(string $key): string {
     // Init
     syncAdminState(roleSelect.value);
 
+    // Boxes a role may not have, whatever is ticked: customer relations see
+    // the cars and cannot change them (canWrite() refuses it on the server).
+    var lockedWrite = { customer_relations: ['cars'] };
+    function syncLocks(role) {
+        document.querySelectorAll('.perm-write').forEach(function (cb) {
+            var locked = (lockedWrite[role] || []).indexOf(cb.dataset.module) !== -1;
+            if (locked) cb.checked = false;
+            cb.disabled = locked;
+            cb.title = locked ? 'Customer Relations can see vehicles but not add or edit them' : '';
+        });
+    }
+    syncLocks(roleSelect.value);
+    roleSelect.addEventListener('change', function () { syncLocks(this.value); });
+
     // Global helpers
     window.setAllPerms = function(state) {
-        document.querySelectorAll('.perm-access, .perm-write').forEach(function(cb) { cb.checked = state; });
+        document.querySelectorAll('.perm-access, .perm-write').forEach(function(cb) { if (!cb.disabled) cb.checked = state; });
     };
     window.resetToRole = function() {
         var role = roleSelect.value;

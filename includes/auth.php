@@ -135,6 +135,15 @@ function _fixRolePermissions(): void {
             SET    up.can_access = 1
             WHERE  up.module = 'cars' AND up.can_access = 0
         ");
+        // ...and see it only. The user form ticked write on cars for this role
+        // by default, so the grant is cleared here too, and the form shows the
+        // rule rather than a box canWrite() ignores.
+        $db->exec("
+            UPDATE user_permissions up
+            JOIN   users u ON u.id = up.user_id AND u.role = 'customer_relations'
+            SET    up.can_write = 0
+            WHERE  up.module = 'cars' AND up.can_write = 1
+        ");
     } catch (\Throwable $_) {}
 
     _repairBlankRoles();
@@ -511,6 +520,11 @@ function canWrite(string $module): bool {
     // Everyone can place a call; configuring the service and recording
     // top-ups is a management job, so 'callcenter' write is not universal.
     if (in_array($module, universalModules(), true) && $module !== 'callcenter') return true;
+    // Customer relations see the stock and sell from it; they do not add cars
+    // or change them. Checked before the per-user grants below because the
+    // user form used to tick write on cars for this role by default, so most
+    // such accounts carry a grant that would otherwise still let them in.
+    if ($module === 'cars' && authRole() === 'customer_relations') return false;
     $perms = getUserPermissions();
     if (isset($perms[$module]) && $perms[$module][1]) {
         return true;
@@ -531,7 +545,8 @@ function canWrite(string $module): bool {
         'sales_manager'     => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','expenses','dispatch','team','imports','trade_in','meetings','callcenter','whatsapp','logbook_transfers'],
         'sales_officer'     => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','dispatch','team','trade_in','meetings','whatsapp','logbook_transfers'],
         'sales_person'      => ['service_bookings','quick_assessments','clients','payments','sales','crm','installments','dispatch','team','trade_in','meetings','whatsapp'],
-        'customer_relations' => ['clients','crm','cars','meetings','callcenter','showroom_transfers','whatsapp'],
+        // No 'cars': customer relations may see the stock, not add or edit it.
+        'customer_relations' => ['clients','crm','meetings','callcenter','showroom_transfers','whatsapp'],
         'receptionist'      => ['clients','service_bookings','quick_assessments','team','meetings','whatsapp'],
         'workshop_manager'  => ['jobs','mechanics','parts_requests','issues','lpo','inventory','assessments','quick_assessments','inspections','cars','car_documents','service_bookings','clients','quotations','invoices','attendance','team','meetings','whatsapp'],
         'mechanic'          => ['assessments','parts_requests','team'],

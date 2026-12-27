@@ -122,6 +122,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($allModuleKeys as $mod) {
                     $acc = in_array($mod, $accessList) ? 1 : 0;
                     $wrt = in_array($mod, $writeList)  ? 1 : 0;
+                    // Customer relations see cars, never change them (canWrite()).
+                    if ($role === 'customer_relations' && $mod === 'cars') $wrt = 0;
                     if ($wrt) $acc = 1;
                     $permStmt->execute([$newId, $mod, $acc, $wrt]);
                 }

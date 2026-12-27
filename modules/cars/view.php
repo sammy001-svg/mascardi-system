@@ -650,7 +650,9 @@ foreach ($acItems as $__ci) $acTotal += (float)$__ci['amount'];
             <span class="badge bg-info text-dark ms-1"><?= count($acItems) ?></span>
             <?php endif; ?>
         </span>
-        <?php if (chargesCanWrite()): ?>
+        <?php /* The button opens the car's edit page, so it is for people who may
+                 edit the car. Customer relations keep the charges on the lead. */ ?>
+        <?php if (chargesCanWrite() && canWrite('cars')): ?>
         <a href="<?= BASE_URL ?>/modules/cars/edit.php?id=<?= $id ?>"
            class="btn btn-sm btn-outline-primary">
             <i class="fa fa-pen me-1"></i><?= $acItems ? 'Edit charges' : 'Add charges' ?>
