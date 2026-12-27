@@ -229,7 +229,10 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php endif; ?>
 
         <!-- ══ IMPORTS ═══════════════════════════════════════════ -->
-        <?php if (canAccess('imports')): ?>
+        <?php /* On the admin portal, Imports lives in the Inventory portal's
+                 menu (ivpNav() in modules/inventory/_shell.php), reached through
+                 the Inventory Dashboard. */ ?>
+        <?php if (canAccess('imports') && !(!empty($__adm) && ivpCanEnter())): ?>
         <div class="nav-section">Imports</div>
 
         <?php if (canAccess('crm')): ?>
@@ -279,7 +282,10 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php endif; ?>
 
         <!-- ══ DISPATCH & TEAM ════════════════════════════════════ -->
-        <?php if (canAccess('dispatch') || canAccess('team')): ?>
+        <?php /* Not on the admin portal: its Leave Calendar sits under Human
+                 Resources there, and the dispatch and team boards are the
+                 drivers' and reception's, from their own menus. */ ?>
+        <?php if ((canAccess('dispatch') || canAccess('team')) && empty($__adm)): ?>
         <?php // Roles with team but no dispatch (HR) would otherwise sit under a
               // heading for a section they have no items in. ?>
         <div class="nav-section"><?= canAccess('dispatch') ? 'Dispatch &amp; Team' : 'Team' ?></div>
@@ -616,7 +622,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <!-- ══ FINANCE ════════════════════════════════════════════ -->
         <?php if (canAccess('sales') || canAccess('payments') || canAccess('quotations') || canAccess('invoices')
                || canAccess('installments') || canAccess('car_costs') || canAccess('expenses')): ?>
-        <div class="nav-section">Finance</div>
+        <div class="nav-section"><?= !empty($__adm) ? 'Finance / MFS' : 'Finance' ?></div>
 
         <?php if (!empty($__adm) && finCanEnter()): /* the admin portal: see Inventory above */ ?>
         <a href="<?= BASE_URL ?>/modules/finance/index.php"
@@ -734,6 +740,13 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            data-label="Leave">
             <i class="fa fa-plane-departure"></i><span>Leave</span>
         </a>
+        <?php if (!empty($__adm) && canAccess('team')): /* moved here from Dispatch & Team on the admin portal */ ?>
+        <a href="<?= BASE_URL ?>/modules/team/leave_calendar.php"
+           class="nav-item <?= isActive('/modules/team/leave_calendar') ?>"
+           data-label="Leave Calendar">
+            <i class="fa fa-calendar-week"></i><span>Leave Calendar</span>
+        </a>
+        <?php endif; ?>
         <a href="<?= BASE_URL ?>/modules/hr/documents.php"
            class="nav-item <?= isActive('/modules/hr/documents') ?>"
            data-label="Documents">
@@ -773,7 +786,8 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php endif; ?>
 
         <!-- ══ ANALYTICS ══════════════════════════════════════════ -->
-        <?php if (canAccess('reports')): ?>
+        <?php /* On the admin portal these two sit inside Administration. */ ?>
+        <?php if (canAccess('reports') && empty($__adm)): ?>
         <div class="nav-section">Analytics</div>
         <a href="<?= BASE_URL ?>/modules/reports/index.php"
            <?php // exclude kpi.php so both links don't highlight (isActive is a substring match) ?>
@@ -917,6 +931,22 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <!-- ══ ADMIN ══════════════════════════════════════════════ -->
         <?php if (hasRole('admin')): ?>
         <div class="nav-section">Administration</div>
+
+        <?php if (!empty($__adm) && canAccess('reports')): /* Analytics, folded in on the admin portal */ ?>
+        <a href="<?= BASE_URL ?>/modules/reports/index.php"
+           class="nav-item <?= (str_contains($__uri, '/modules/reports/') && !str_contains($__uri, 'kpi.php')
+                                && !str_contains($__uri, 'inventory_aging') && !str_contains($__uri, 'stock_rotation')) ? 'active' : '' ?>"
+           data-label="Reports">
+            <i class="fa fa-chart-bar"></i><span>Reports</span>
+        </a>
+        <?php if (canAccess('sales') || canAccess('crm')): ?>
+        <a href="<?= BASE_URL ?>/modules/reports/kpi.php"
+           class="nav-item <?= isActive('/modules/reports/kpi.php') ?>"
+           data-label="KPI Targets">
+            <i class="fa fa-bullseye"></i><span>KPI Targets</span>
+        </a>
+        <?php endif; ?>
+        <?php endif; ?>
 
         <?php if (hasRole(['admin','general_manager'])): ?>
         <a href="<?= BASE_URL ?>/modules/whatsapp/connect.php"

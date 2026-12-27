@@ -80,9 +80,10 @@ function ivpBadge(string $sql): int
 }
 
 /**
- * The menu, in three groups: the vehicles, the parts and who supplies them,
- * and the people who move the stock. Items carry label, icon, url, match, and
- * optionally key (canAccess), badge / tone / title and children.
+ * The menu, in groups: the vehicles, the imports on their way in, the parts
+ * and who supplies them, the people who move the stock, and the reports. Items
+ * carry label, icon, url, match, and optionally key (canAccess), badge / tone /
+ * title and children.
  */
 function ivpNav(): array
 {
@@ -103,6 +104,30 @@ function ivpNav(): array
                                                         WHERE d.expiry_date IS NOT NULL AND d.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
                                                           AND (c.status IS NULL OR c.status NOT IN ('delivered','sold'))") : 0;
     $lowParts = canAccess('inventory') ? ivpBadge("SELECT COUNT(*) FROM inventory WHERE quantity <= reorder_level") : 0;
+
+    // Imports: the cars on their way in, which is stock before it is stock.
+    // The admin portal's menu used to carry these as a section of their own;
+    // they live here now, with the rest of what the company holds.
+    $imports = [];
+    if (canAccess('imports')) {
+        if (canAccess('crm')) {
+            $lateOrders = ivpBadge("SELECT COUNT(*) FROM crm_leads
+                                     WHERE stage = 'import_order'
+                                       AND expected_arrival_date IS NOT NULL
+                                       AND expected_arrival_date < CURDATE()");
+            $imports[] = ['label' => 'Import Orders', 'icon' => 'fa-file-signature', 'key' => 'imports',
+                          'url' => $b . '/modules/import_orders/index.php', 'match' => '/modules/import_orders/',
+                          'badge' => $lateOrders, 'tone' => 'bad', 'title' => 'Past their expected arrival'];
+        }
+        $inPipeline = ivpBadge("SELECT COUNT(*) FROM car_imports WHERE stage NOT IN ('completed')");
+        $imports[] = ['label' => 'Import Pipeline', 'icon' => 'fa-ship', 'key' => 'imports',
+                      'url' => $b . '/modules/imports/index.php', 'match' => '/modules/imports/',
+                      'badge' => $inPipeline, 'tone' => 'info', 'title' => 'Imports not yet completed',
+                      'children' => [
+                          ['label' => 'Shipments', 'url' => $b . '/modules/imports/index.php?view=shipments',
+                           'match' => ['view=shipments', '/modules/imports/shipment']],
+                      ]];
+    }
 
     return [
         ['group' => '', 'items' => [
@@ -128,6 +153,7 @@ function ivpNav(): array
              'url' => $b . '/modules/car_documents/index.php', 'match' => '/modules/car_documents/',
              'badge' => $docsDue, 'tone' => 'bad', 'title' => 'Expired or expiring within 30 days'],
         ]],
+        ['group' => 'Imports', 'items' => $imports],
         ['group' => 'Parts & Supply', 'items' => [
             ['label' => 'Parts Stock', 'icon' => 'fa-boxes-stacked', 'key' => 'inventory',
              'url' => $b . '/modules/inventory/index.php',

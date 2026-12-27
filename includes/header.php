@@ -238,9 +238,21 @@ if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
             'fleet': 'fa-car-side', 'imports': 'fa-ship', 'dispatch & team': 'fa-truck-fast',
             'team': 'fa-people-group', 'operations': 'fa-gears', 'workshop': 'fa-screwdriver-wrench',
             'inventory': 'fa-warehouse', 'sales & crm': 'fa-handshake', 'finance': 'fa-coins',
+            'finance / mfs': 'fa-coins',
             'human resources': 'fa-user-tie', 'analytics': 'fa-chart-line',
             'communication': 'fa-comments', 'administration': 'fa-shield-halved'
         };
+        /* The order the sections stand in on the admin portal. The sidebar's
+           markup is shared with every other role and keeps its own order; this
+           one is the admin portal's. A section not named here goes before
+           Administration, which stays last. */
+        var ORDER = ['inventory', 'sales & crm', 'operations', 'finance / mfs', 'workshop',
+                     'human resources', 'communication', 'administration'];
+        var rank = function (label) {
+            var i = ORDER.indexOf(label);
+            return i === -1 ? ORDER.length - 1.5 : i;
+        };
+        var built = [];
         var layer = document.createElement('div');
         layer.className = 'nav-fly-layer';
         heads.forEach(function (head, i) {
@@ -293,7 +305,18 @@ if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
 
             head.parentNode.replaceChild(btn, head);
             layer.appendChild(panel);
+            built.push({ btn: btn, rank: rank(label.toLowerCase()), at: built.length });
         });
+        // Put the section rows in that order, where the first of them stood
+        // (just after the Dashboard link).
+        if (built.length) {
+            var mark = document.createComment('sections');
+            built[0].btn.parentNode.insertBefore(mark, built[0].btn);
+            built.sort(function (a, b) { return a.rank - b.rank || a.at - b.at; });
+            var ref = mark;
+            built.forEach(function (s) { ref.parentNode.insertBefore(s.btn, ref.nextSibling); ref = s.btn; });
+            mark.parentNode.removeChild(mark);
+        }
         document.body.appendChild(layer);
         return;
     }
