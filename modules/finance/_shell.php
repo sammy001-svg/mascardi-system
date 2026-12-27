@@ -144,6 +144,11 @@ function finNav(): array
          'url' => $b . '/modules/installments/index.php', 'match' => '/installments/',
          'badge' => $arrears, 'badge_tone' => 'bad'],
 
+        // Finance holds the logbook on a credit sale and releases it, so it
+        // follows the ownership transfers waiting on that.
+        ['key' => 'logbook_transfers', 'label' => 'Logbook Transfers', 'icon' => 'fa-book',
+         'url' => $b . '/modules/logbook_transfers/index.php', 'match' => '/logbook_transfers/'],
+
         ['key' => 'payments', 'label' => 'Payments', 'icon' => 'fa-cash-register',
          'url' => $b . '/modules/payments/index.php', 'match' => '/payments/',
          'badge' => $pendingPay, 'badge_tone' => 'info'],

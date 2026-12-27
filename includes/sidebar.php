@@ -327,9 +327,20 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
 
         <!-- ══ IMPORTS ═══════════════════════════════════════════ -->
         <!-- ══ OPERATIONS ═════════════════════════════════════════ -->
-        <?php if (canAccess('intake') || canAccess('assessments') || canAccess('quick_assessments') || canAccess('inspections') || canAccess('showroom_transfers') || canAccess('key_handovers')): ?>
+        <?php
+        /* On the admin portal, Operations is the moving of cars and their papers:
+           Transfers, Key Runs and Logbook Transfers. Mombasa Intake, Assessments,
+           Quick Assessment and Inspections are the workshop's, and the admin
+           portal reaches them through the Workshop Dashboard's own menu
+           (wkNav() in modules/workshop/_shell.php). Everybody else keeps them
+           here, having no workshop menu to find them in. */
+        $__opsWorkshopItems = empty($__adm);
+        ?>
+        <?php if (($__opsWorkshopItems && (canAccess('intake') || canAccess('assessments') || canAccess('quick_assessments') || canAccess('inspections')))
+                  || canAccess('showroom_transfers') || canAccess('key_handovers') || canAccess('logbook_transfers')): ?>
         <div class="nav-section">Operations</div>
 
+        <?php if ($__opsWorkshopItems): ?>
         <?php if (canAccess('intake')): ?>
         <a href="<?= BASE_URL ?>/modules/intake/index.php"
            class="nav-item <?= isActive('/modules/intake/') ?>"
@@ -361,11 +372,13 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-clipboard-list"></i><span>Inspections</span>
         </a>
         <?php endif; ?>
+        <?php endif; /* $__opsWorkshopItems */ ?>
 
         <?php if (canAccess('showroom_transfers')): ?>
         <a href="<?= BASE_URL ?>/modules/showroom_transfers/index.php"
            class="nav-item <?= isActive('/modules/showroom_transfers/') ?>"
-           data-label="Showroom Transfers">
+           data-label="Showroom Transfers"
+           style="position:relative">
             <i class="fa fa-right-left"></i><span>Transfers</span>
             <?php
             try {
@@ -392,6 +405,25 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
                 <?= $__khCount > 99 ? '99+' : $__khCount ?>
             </span>
             <?php endif; } catch (Exception $e) {} ?>
+        </a>
+        <?php endif; ?>
+
+        <?php if (canAccess('logbook_transfers')): ?>
+        <?php /* The badge counts new logbooks collected and waiting to be handed
+                 over: the step that is ours alone to finish. */ ?>
+        <a href="<?= BASE_URL ?>/modules/logbook_transfers/index.php"
+           class="nav-item <?= isActive('/modules/logbook_transfers/') ?>"
+           data-label="Logbook Transfers"
+           style="position:relative">
+            <i class="fa fa-book"></i><span>Logbook Transfers</span>
+            <?php
+            try {
+                $__lbtCount = (int)getDB()->query("SELECT COUNT(*) FROM logbook_transfers WHERE status='collected'")->fetchColumn();
+                if ($__lbtCount > 0): ?>
+            <span class="nav-badge" style="position:absolute;top:6px;right:8px;background:#0e94a0;color:#fff;border-radius:10px;font-size:10px;font-weight:700;padding:1px 5px;min-width:16px;text-align:center;line-height:16px">
+                <?= $__lbtCount > 99 ? '99+' : $__lbtCount ?>
+            </span>
+            <?php endif; } catch (\Throwable $e) {} ?>
         </a>
         <?php endif; ?>
 

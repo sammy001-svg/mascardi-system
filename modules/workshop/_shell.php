@@ -9,8 +9,10 @@
  * down. Somebody standing at the bench can see where a vehicle has got to and
  * what has to happen to it next without being asked to know the software.
  *
- * So this menu carries those nine things and nothing else. No imports, no
- * payroll, no showroom transfers. Those exist and the people who need them can
+ * So this menu carries the workshop's own work and nothing else: those steps,
+ * the checks around them (cars arriving from the port, quick assessments,
+ * inspections), its faults and its reports. No imports, no payroll, no
+ * showroom transfers. Those exist and the people who need them can
  * reach them; they are not the workshop's business and they are not on its wall.
  *
  * It wears the system's own colours and follows the system's own theme — dark
@@ -118,6 +120,12 @@ function wkNav(): array
         ['key' => 'service_bookings', 'label' => 'Service Bookings', 'icon' => 'fa-calendar-check',
          'url' => $b . '/modules/service_bookings/index.php', 'match' => '/modules/service_bookings/'],
 
+        /* Imported cars arriving from the port, before their first check. The
+           admin portal's Operations menu used to carry this and the two checks
+           below; they are the workshop's, so they live here now. */
+        ['key' => 'intake',        'label' => 'Mombasa Intake',   'icon' => 'fa-anchor',
+         'url' => $b . '/modules/intake/index.php',         'match' => '/modules/intake/'],
+
         /* The four checks the workshop carries out, under the names the floor
            uses for them. Three of the four already existed in the system under
            their long names — the list page calls `arrival` a Vehicle Intake
@@ -140,6 +148,12 @@ function wkNav(): array
             ['label' => 'Insurance', 'gloss' => 'Assessment', 'title' => 'Insurance Assessment',
              'url' => $b . '/modules/assessments/index.php?type=insurance',      'match' => ['type=insurance', '/assessments/insurance.php']],
          ]],
+
+        ['key' => 'quick_assessments', 'label' => 'Quick Assessment', 'icon' => 'fa-magnifying-glass-chart',
+         'url' => $b . '/modules/quick_assessments/index.php', 'match' => '/modules/quick_assessments/'],
+
+        ['key' => 'inspections',   'label' => 'Inspections',      'icon' => 'fa-clipboard-list',
+         'url' => $b . '/modules/inspections/index.php',    'match' => '/modules/inspections/'],
 
         ['key' => 'jobs',          'label' => 'Job Cards',        'icon' => 'fa-screwdriver-wrench',
          'url' => $b . '/modules/jobs/index.php',           'match' => '/modules/jobs/'],

@@ -210,22 +210,24 @@ a.ld-stat:hover { border-color: rgba(var(--t-rgb), .45); box-shadow: var(--sh); 
 .ld-media.mg4 { background: radial-gradient(circle at 78% 18%, rgba(255, 255, 255, .16), transparent 46%), linear-gradient(135deg, #1f1045, #5f3bc0 70%, #a07cf0); }
 .ld-media.mg5 { background: radial-gradient(circle at 78% 18%, rgba(255, 255, 255, .16), transparent 46%), linear-gradient(135deg, #3a120b, #b03a26 70%, #f07a5f); }
 
-/* On the photo: pick (left), star (right), the car's plate (bottom) */
+/* On the photo: pick (left), star (right), the car's plate (bottom). The pick
+   and the star are the card's children, not the photo link's (a control
+   inside a link is not allowed), so they sit 8px + 9px in from the card. */
 .ld-pick, .ld-star {
-    position: absolute; top: 9px; z-index: 2; width: 32px; height: 32px; border-radius: 50%;
+    position: absolute; top: 17px; z-index: 4; width: 32px; height: 32px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center; cursor: pointer;
     background: rgba(18, 6, 10, .38); border: 1px solid rgba(255, 255, 255, .28); color: #fff;
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     transition: background .2s, transform .2s, opacity .2s, border-color .2s;
 }
-.ld-pick { left: 9px; margin: 0; opacity: 0; }
+.ld-pick { left: 17px; margin: 0; opacity: 0; }
 .ld-pick input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .ld-pick i { font-size: 12px; opacity: 0; transition: opacity .15s; }
 .ld-card:hover .ld-pick, .ld-pick:focus-within, .ld.selecting .ld-pick, .ld-card.is-picked .ld-pick { opacity: 1; }
 .ld-card.is-picked .ld-pick { background: var(--brand); border-color: rgba(255, 255, 255, .7); }
 .ld-card.is-picked .ld-pick i { opacity: 1; }
 .ld-pick:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
-.ld-star { right: 9px; font-size: 13px; padding: 0; }
+.ld-star { right: 17px; font-size: 13px; padding: 0; }
 .ld-star:hover { transform: scale(1.08); background: rgba(18, 6, 10, .55); }
 .ld-star.on { background: linear-gradient(135deg, #f3d9a0, #d9ab55); border-color: rgba(255, 255, 255, .7); color: #5a3a06; box-shadow: 0 4px 14px rgba(217, 171, 85, .45); }
 .ld-star.busy { opacity: .6; pointer-events: none; }
@@ -307,6 +309,7 @@ a.ld-stat:hover { border-color: rgba(var(--t-rgb), .45); box-shadow: var(--sh); 
 .ld-flag.f-cold   { --f-rgb: 227, 154, 25; --f-ink: #8a5a00; }
 .ld-flag.f-camp   { --f-rgb: 53, 99, 217;  --f-ink: #1c3f9c; }
 .ld-flag.f-score  { --f-rgb: 124, 77, 219; --f-ink: #5b2fb8; }
+.ld-flag.f-age    { --f-rgb: 138, 125, 131; --f-ink: var(--text-2); }
 [data-theme="dark"] .ld-flag.f-client { --f-rgb: 47, 199, 156;  --f-ink: #8be3c9; }
 [data-theme="dark"] .ld-flag.f-cold   { --f-rgb: 240, 180, 67;  --f-ink: #f6d08a; }
 [data-theme="dark"] .ld-flag.f-camp   { --f-rgb: 110, 143, 240; --f-ink: #b3c5f7; }

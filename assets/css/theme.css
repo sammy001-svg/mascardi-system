@@ -221,6 +221,12 @@
 .wf-rail-next { box-shadow: 0 1px 3px rgba(var(--brand-rgb), .35); }
 .wf-rail-next:hover { box-shadow: 0 4px 12px rgba(var(--brand-rgb), .4); }
 
+/* The install-the-app pop-up (footer.php) */
+.pwa-popup-icon { background: linear-gradient(135deg, #fbeef1 0%, #fbf1df 100%); box-shadow: 0 6px 20px rgba(var(--brand-rgb), .18); }
+[data-theme="dark"] .pwa-popup-card { background: var(--surface); border: 1px solid rgba(224, 87, 127, .22); }
+[data-theme="dark"] .pwa-popup-icon { background: linear-gradient(135deg, rgba(201, 58, 99, .22), rgba(224, 178, 92, .12)); }
+.nav-section.nav-group-head:focus-visible { outline-color: rgba(241, 217, 168, .7); }
+
 /* The office welcome banner, in the navbar's wine with a gold glow */
 .welcome-banner {
     background:

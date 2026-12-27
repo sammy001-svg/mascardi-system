@@ -15,15 +15,16 @@
    Cancel and Back inside the pop-up simply close it.
 
    A form page is a page named for what it does: add, edit, new, create,
-   upload, adjust or record, as in add.php, edit.php, add_lead.php or
-   record_payment.php. A link can opt in with data-modal, or out with
-   data-no-modal. Ctrl/Cmd-click, a middle click or target="_blank" still opens
-   a normal page, as people expect.
+   upload, adjust, record, convert, compose, confirm or top up, as in add.php,
+   edit.php, add_lead.php, keys_add.php, record_payment.php, convert_lead.php,
+   compose.php or confirm_arrival.php. A link can opt in with data-modal, or out
+   with data-no-modal. Ctrl/Cmd-click, a middle click or target="_blank" still
+   opens a normal page, as people expect.
    ─────────────────────────────────────────────────────────────────────────── */
 (function () {
     'use strict';
 
-    var FORM_PAGE = /\/(?:add|edit|new|create|upload|adjust|record)(?:[_-][\w-]+)?\.php$|\/[\w-]+[_-](?:add|edit|new|create)\.php$/i;
+    var FORM_PAGE = /\/(?:add|edit|new|create|upload|adjust|record|convert|compose|confirm|topup)(?:[_-][\w-]+)?\.php$|\/[\w-]+[_-](?:add|edit|new|create)\.php$/i;
     var inFrame = window.self !== window.top;
     var inModal = document.body && document.body.classList.contains('in-modal');
 

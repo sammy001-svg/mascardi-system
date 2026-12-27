@@ -371,19 +371,21 @@ function canAccess(string $module): bool {
             'quick_assessments','lpo','inventory','suppliers','car_documents','car_costs',
             'inspections','attendance','payroll','hr','chat','reports','clients','service_bookings',
             'crm','payments','invoices','quotations','sales','installments','expenses','imports','trade_in','meetings',
-            'showroom_transfers',
+            'showroom_transfers','logbook_transfers',
             'whatsapp',
         ],
 
         // ── Finance roles ─────────────────────────────────────────────────────
+        // logbook_transfers: finance holds the logbook on a credit sale and
+        // releases it, so it follows the transfer that waits on that.
         'finance_manager'   => [
             'payments','invoices','quotations','expenses','reports','clients','sales',
             'installments','car_costs','cars','chat','lpo','payroll','attendance','trade_in',
-            'inventory','suppliers','parts_requests','imports','meetings',
+            'inventory','suppliers','parts_requests','imports','meetings','logbook_transfers',
         ],
         'accountant'        => [
             'payments','invoices','quotations','expenses','reports','clients','sales',
-            'installments','car_costs','cars','chat','trade_in','meetings',
+            'installments','car_costs','cars','chat','trade_in','meetings','logbook_transfers',
         ],
         'cashier'           => [
             'payments','invoices','installments','clients','chat','sales',
@@ -395,12 +397,14 @@ function canAccess(string $module): bool {
             'quick_assessments','sales','crm','installments','car_costs','car_documents',
             'inspections','chat','reports','expenses','assessments','showroom',
             'showroom_transfers','key_handovers','dispatch','team','imports','trade_in','meetings',
+            'logbook_transfers',
             'whatsapp',
         ],
         'sales_officer'     => [
             'cars','clients','service_bookings','quotations','invoices','payments',
             'quick_assessments','sales','crm','installments','car_costs','car_documents',
             'inspections','chat','showroom','showroom_transfers','key_handovers','dispatch','team','imports','trade_in','meetings',
+            'logbook_transfers',
             'whatsapp',
         ],
         'sales_person'      => [
@@ -487,6 +491,7 @@ function canAccess(string $module): bool {
             'issues','chat','car_documents','crm','car_costs','installments','expenses',
             'inspections','attendance','payroll','hr','quick_assessments','sales',
             'showroom_transfers','key_handovers','dispatch','team','imports','meetings',
+            'logbook_transfers',
             'whatsapp',
         ],
     ];
@@ -516,15 +521,15 @@ function canWrite(string $module): bool {
         // went through a super admin. Editing is write access; DELETING stays with
         // canEditDelete(), which is admin only, so nothing can be removed here.
         'general_manager'   => ['quotations','invoices','sales','imports','trade_in','meetings','callcenter',
-                                'showroom_transfers','cars','whatsapp'],
+                                'showroom_transfers','cars','whatsapp','logbook_transfers'],
         // showroom_transfers: a supervisor approves and receives them, which needs
         // write rights on the module even though everything else here is read-only.
         'supervisor'        => ['quick_assessments','meetings','showroom_transfers','whatsapp'],
-        'finance_manager'   => ['payments','invoices','quotations','expenses','sales','installments','payroll','lpo','imports','trade_in','meetings'],
-        'accountant'        => ['payments','invoices','quotations','expenses','sales','installments','trade_in','meetings'],
+        'finance_manager'   => ['payments','invoices','quotations','expenses','sales','installments','payroll','lpo','imports','trade_in','meetings','logbook_transfers'],
+        'accountant'        => ['payments','invoices','quotations','expenses','sales','installments','trade_in','meetings','logbook_transfers'],
         'cashier'           => ['payments','installments'],
-        'sales_manager'     => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','expenses','dispatch','team','imports','trade_in','meetings','callcenter','whatsapp'],
-        'sales_officer'     => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','dispatch','team','trade_in','meetings','whatsapp'],
+        'sales_manager'     => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','expenses','dispatch','team','imports','trade_in','meetings','callcenter','whatsapp','logbook_transfers'],
+        'sales_officer'     => ['payments','quotations','invoices','clients','service_bookings','quick_assessments','sales','crm','installments','dispatch','team','trade_in','meetings','whatsapp','logbook_transfers'],
         'sales_person'      => ['service_bookings','quick_assessments','clients','payments','sales','crm','installments','dispatch','team','trade_in','meetings','whatsapp'],
         'customer_relations' => ['clients','crm','cars','meetings','callcenter','showroom_transfers','whatsapp'],
         'receptionist'      => ['clients','service_bookings','quick_assessments','team','meetings','whatsapp'],
@@ -534,7 +539,7 @@ function canWrite(string $module): bool {
         'inventory_manager' => ['inventory','suppliers','lpo','parts_requests','meetings'],
         'procurement_officer' => ['lpo','suppliers','inventory','parts_requests','meetings'],
         'hr_manager'        => ['hr','attendance','payroll','team','meetings','callcenter'],
-        'manager'           => ['cars','jobs','assessments','mechanics','drivers','inventory','parts_requests','intake','issues','lpo','quotations','invoices','clients','service_bookings','car_documents','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales','crm','imports','meetings','callcenter','whatsapp'],
+        'manager'           => ['cars','jobs','assessments','mechanics','drivers','inventory','parts_requests','intake','issues','lpo','quotations','invoices','clients','service_bookings','car_documents','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales','crm','imports','meetings','callcenter','whatsapp','logbook_transfers'],
     ];
     $role = authRole();
     return in_array($module, $map[$role] ?? []);
