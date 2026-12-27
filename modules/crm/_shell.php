@@ -186,6 +186,10 @@ function crmNav(): array
              ]],
             ['label' => 'Trade-In / On Behalf', 'icon' => 'fa-handshake', 'key' => 'trade_in',
              'url' => $b . '/modules/trade_in/index.php', 'match' => '/modules/trade_in/'],
+            // The public website, as customers see it. Opens in its own tab.
+            ['label' => 'Public Showroom', 'icon' => 'fa-store', 'external' => true,
+             'allow' => hasRole(['general_manager', 'sales_manager', 'sales_officer', 'sales_person', 'customer_relations', 'receptionist']),
+             'url' => $b . '/showroom/', 'match' => ''],
         ]],
 
         ['group' => 'Stock', 'icon' => 'fa-car', 'items' => [
@@ -312,9 +316,12 @@ function crmSidebar(): void
             $badge = (int)($item['badge'] ?? 0);
             $tone  = ($item['tone'] ?? 'info') === 'bad' ? 'bad' : 'info';
         ?>
-            <a class="wk-nav-item<?= $on ? ' on' : '' ?>" href="<?= e($item['url']) ?>"<?= $on ? ' aria-current="page"' : '' ?>>
+            <a class="wk-nav-item<?= $on ? ' on' : '' ?>" href="<?= e($item['url']) ?>"<?= $on ? ' aria-current="page"' : '' ?><?= !empty($item['external']) ? ' target="_blank" rel="noopener"' : '' ?>>
                 <i class="<?= str_starts_with($item['icon'], 'fab ') ? e($item['icon']) : 'fa ' . e($item['icon']) ?>" aria-hidden="true"></i>
                 <span><?= e($item['label']) ?></span>
+                <?php if (!empty($item['external'])): ?>
+                <i class="fa fa-arrow-up-right-from-square crm-ext" aria-hidden="true" title="Opens in a new tab"></i>
+                <?php endif; ?>
                 <?php if ($badge > 0): ?>
                 <span class="wk-nav-badge wk-nav-badge-<?= $tone ?>"<?= !empty($item['title']) ? ' title="' . e($item['title']) . '"' : '' ?>><?= $badge > 99 ? '99+' : $badge ?></span>
                 <?php elseif (!empty($item['badge_id'])): ?>

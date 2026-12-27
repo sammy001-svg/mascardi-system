@@ -128,6 +128,11 @@ function finNav(): array
         ['key' => '', 'label' => 'Dashboard', 'icon' => 'fa-gauge-high',
          'url' => $b . '/modules/finance/index.php', 'match' => ['/modules/finance/index.php', '/modules/finance/?']],
 
+        // Vehicle sales: the money side of a car leaving the yard. Here because
+        // the admin portal reaches finance only through this menu.
+        ['key' => 'sales', 'label' => 'Sales', 'icon' => 'fa-tag',
+         'url' => $b . '/modules/sales/index.php', 'match' => '/modules/sales/'],
+
         ['key' => 'installments', 'label' => 'Receivables', 'icon' => 'fa-hand-holding-dollar',
          'url' => $b . '/modules/finance/receivables.php', 'match' => ['/finance/receivables', '/finance/account.php'],
          'badge' => $creditOverdue, 'badge_tone' => 'bad'],

@@ -1,114 +1,31 @@
 /* ───────────────────────────────────────────────────────────────────────────
    The Inventory portal.
 
-   The workshop's furniture (workshop.css) in the portal's own colour, so the
-   four portals read as one system and you still know which room you are in:
-   blue for the workshop, violet for sales, teal for the stock.
+   The workshop's furniture (workshop.css) in the system's own colours, the
+   same as the Workshop and Finance portals; the sidebar is the house maroon,
+   as every sidebar is (the navbar block at the end of workshop.css). What is
+   here is only what the Inventory screens add: the menu's group labels and the
+   dashboard's own panels.
 
    Worn as body.ivp-tone inside the portal, and as a .wk.ivp-tone wrapper when
    the dashboard is opened outside it. Loaded after workshop.css.
-
-   Every token set in the light block is set again in the dark block: the
-   light block (.wk.ivp-tone) is as specific as workshop.css's dark one and
-   comes later, so a token re-pointed only for the light theme would leak.
    ─────────────────────────────────────────────────────────────────────────── */
 
+/* A fill white text sits on, and its RGB for shadows: the system blue. */
 .wk.ivp-tone {
-    --wk-plane:       #f2f8f7;
-    --wk-surface-2:   #f6fbfa;
-    --wk-line:        #dfecea;
-    --wk-line-soft:   #ecf5f3;
-
-    --wk-blue:        #0f766e;
-    --wk-blue-deep:   #0b4f4a;
-    --wk-blue-soft:   #e3f4f1;
-    --wk-focus:       #a7ddd5;
-
-    /* Teal leads; the green third slot would sit too close to it, so blue
-       takes that place. */
-    --wk-s1:          #0f8f84;
-    --wk-s3:          #257de0;
-    --wk-area:        rgba(15, 143, 132, .09);
-
-    --wk-c-info-bg:   #e3f4f1;
-    --wk-c-info-fg:   #0b5a53;
-
-    --wk-hero-bg:     linear-gradient(104deg, #e6f5f2 0%, #dbf0ec 44%, #c9e8e2 100%);
-    --wk-hero-edge:   #d4ebe6;
-    --wk-hero-k:      #2f6d66;
-    --wk-hero-p:      #3f6f69;
-    --wk-hero-art:    rgba(11, 79, 74, .30);
-    --wk-veil-rgb:    230, 245, 242;
-    --wk-veil-wash:   rgba(230, 245, 242, .12);
-
-    --ivp-solid:      #0f766e;
-    --ivp-solid-2:    #0b5f58;
-    --ivp-rgb:        15, 118, 110;
-    --ivp-side:       linear-gradient(170deg, #149488 0%, #0f7f75 46%, #0b625b 100%);
+    --ivp-solid:      #2563eb;
+    --ivp-solid-2:    #1d4ed8;
+    --ivp-rgb:        37, 99, 235;
 }
-
 [data-theme="dark"] .wk.ivp-tone {
-    --wk-plane:       #071312;
-    --wk-surface:     #0e1f1e;
-    --wk-surface-2:   #132826;
-    --wk-line:        #1f3d3a;
-    --wk-line-soft:   #18302e;
-
-    --wk-blue:        #3fd0bf;
-    --wk-blue-deep:   #c9f5ee;
-    --wk-blue-soft:   rgba(63, 208, 191, .15);
-    --wk-focus:       #2a7d74;
-
-    --wk-s1:          #2fb9aa;
-    --wk-s3:          #4a93e8;
-    --wk-area:        rgba(47, 185, 170, .16);
-
-    --wk-c-info-bg:   rgba(63, 208, 191, .16);
-    --wk-c-info-fg:   #9debe0;
-
-    --wk-grid:        #183230;
-    --wk-axis:        #24453f;
-    --wk-tip-bg:      #1d3a37;
-
-    --wk-hero-bg:     linear-gradient(104deg, #0f2e2c 0%, #0d2927 44%, #0b2321 100%);
-    --wk-hero-edge:   #1f3d3a;
-    --wk-hero-k:      #94cfc6;
-    --wk-hero-p:      #87b8b1;
-    --wk-hero-art:    rgba(120, 230, 215, .24);
-    --wk-veil-rgb:    15, 46, 44;
-    --wk-veil-wash:   rgba(10, 24, 23, .40);
-
-    --ivp-solid:      #0d7c72;
-    --ivp-solid-2:    #11968a;
-    --ivp-rgb:        63, 208, 191;
-    --ivp-side:       linear-gradient(176deg, #0c2422 0%, #081a19 56%, #050f0e 100%);
+    --ivp-solid:      #3b82f6;
+    --ivp-solid-2:    #2563eb;
+    --ivp-rgb:        91, 147, 245;
 }
-
-/* Inside the portal the system's brand colour follows, so module pages'
-   primary buttons and links wear the portal's teal. */
-body.ivp-portal {
-    --brand:       var(--ivp-solid);
-    --brand-dark:  var(--ivp-solid-2);
-    --brand-soft:  var(--wk-blue-soft);
-    --brand-ring:  rgba(var(--ivp-rgb), .2);
-    --bs-primary:  var(--ivp-solid);
-    --bs-link-color: var(--wk-blue);
-}
-body.ivp-portal .btn-primary:hover { box-shadow: 0 4px 12px rgba(var(--ivp-rgb), .32); }
-body.ivp-portal .topbar-avatar { background: var(--ivp-solid); }
 
 .ivp-scope { background: transparent !important; font-size: inherit; }
 
-/* ── Sidebar ─────────────────────────────────────────────────────────────── */
-.wk-side.ivp-side { background: var(--ivp-side); }
-[data-theme="dark"] .wk-side.ivp-side { box-shadow: 1px 0 0 rgba(255, 255, 255, .06); }
-[data-theme="dark"] .ivp-side .wk-nav-item.on {
-    background: rgba(63, 208, 191, .16); color: #fff;
-    box-shadow: inset 0 0 0 1px rgba(63, 208, 191, .38);
-}
-[data-theme="dark"] .ivp-side .wk-brand-mark { background: rgba(63, 208, 191, .2); color: #c9f5ee; }
-[data-theme="dark"] .ivp-side .wk-sub-item.on { background: rgba(63, 208, 191, .16); }
-[data-theme="dark"] .ivp-side .wk-support-ico { background: rgba(63, 208, 191, .2); color: #c9f5ee; }
+/* ── Sidebar layout (its colours are the navbar's) ───────────────────────── */
 .ivp-nav-label {
     padding: 14px 12px 5px; font-size: 10.5px; font-weight: 700;
     letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .56);
@@ -144,7 +61,7 @@ body.ivp-portal .topbar-avatar { background: var(--ivp-solid); }
     position: absolute; right: 18px; bottom: 16px; z-index: 3; max-width: 42%;
     display: inline-flex; align-items: center; gap: 8px;
     padding: 6px 12px; border-radius: 999px;
-    background: rgba(6, 22, 21, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    background: rgba(10, 16, 34, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, .16); color: #fff;
     font-size: 12px; font-weight: 600; transition: opacity .45s ease, transform .45s ease;
 }

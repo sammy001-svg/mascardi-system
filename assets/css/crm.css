@@ -2,121 +2,36 @@
    The Sales & CRM portal.
 
    The workshop's furniture (workshop.css: the rounded sidebar, the cards, the
-   hero, the charts) in the portal's own colour, so the three portals read as
-   one system and you still know at a glance which room you are in: blue for
-   the workshop, violet for sales.
+   hero, the charts) in the system's own colours, the same as the Workshop and
+   Finance portals; the sidebar is the house maroon, as every sidebar is (the
+   navbar block at the end of workshop.css). What is here is only what the
+   Sales & CRM screens add: the folding menu groups, and the dashboard's own
+   panels.
 
    Worn as body.crm-tone inside the portal, and as a .wk.crm-tone wrapper when
    the dashboard is opened from an ordinary office page by the sales roles.
-   Loaded after workshop.css, so these names win where they are re-pointed.
-
-   Every token set in the light block is set again in the dark block. That is
-   not repetition for its own sake: the light block (.wk.crm-tone) is as
-   specific as workshop.css's dark one ([data-theme="dark"] .wk) and comes
-   later, so a token re-pointed here only for the light theme would leak into
-   the dark one.
    ─────────────────────────────────────────────────────────────────────────── */
 
+/* A fill white text sits on, its RGB for shadows, and the sky tone the
+   pipeline's Cold stage wears: the system blue, in each theme. */
 .wk.crm-tone {
-    --wk-plane:       #f5f4fe;
-    --wk-surface-2:   #f9f8ff;
-    --wk-line:        #e7e4fa;
-    --wk-line-soft:   #f1effc;
-
-    --wk-blue:        #5b47e0;
-    --wk-blue-deep:   #3a2aa8;
-    --wk-blue-soft:   #efecff;
-    --wk-focus:       #cbc3fb;
-
-    --wk-s1:          #6552e6;
-    --wk-s5:          #257de0;
-    --wk-area:        rgba(101, 82, 230, .09);
-
-    --wk-c-info-bg:   #efecff;
-    --wk-c-info-fg:   #3a2aa8;
-
-    --wk-hero-bg:     linear-gradient(104deg, #efebff 0%, #e7e1ff 44%, #d9d0ff 100%);
-    --wk-hero-edge:   #e2dcfc;
-    --wk-hero-k:      #554a9e;
-    --wk-hero-p:      #5a5391;
-    --wk-hero-art:    rgba(58, 42, 168, .30);
-    --wk-veil-rgb:    239, 235, 255;
-    --wk-veil-wash:   rgba(239, 235, 255, .12);
-
-    /* The portal's own: a fill white text sits on, its RGB for shadows, the
-       sidebar, and the sky tone the pipeline's Cold stage wears. */
-    --crm-solid:      #5b47e0;
-    --crm-solid-2:    #4a37c9;
-    --crm-rgb:        91, 71, 224;
-    --crm-sky:        #2b9be0;
-    --crm-side:       linear-gradient(170deg, #6a55f2 0%, #5843dd 46%, #4331c0 100%);
+    --crm-solid:      #2563eb;
+    --crm-solid-2:    #1d4ed8;
+    --crm-rgb:        37, 99, 235;
+    --crm-sky:        #0ea5e9;
 }
-
 [data-theme="dark"] .wk.crm-tone {
-    --wk-plane:       #0b0a1d;
-    --wk-surface:     #141230;
-    --wk-surface-2:   #1b1839;
-    --wk-line:        #2c2856;
-    --wk-line-soft:   #221f46;
-
-    --wk-blue:        #9a8bff;
-    --wk-blue-deep:   #ddd7ff;
-    --wk-blue-soft:   rgba(154, 139, 255, .16);
-    --wk-focus:       #5d51b8;
-
-    --wk-s1:          #8f7ff4;
-    --wk-s5:          #4a93e8;
-    --wk-area:        rgba(143, 127, 244, .16);
-
-    --wk-c-info-bg:   rgba(154, 139, 255, .18);
-    --wk-c-info-fg:   #cbc2ff;
-
-    --wk-grid:        #262250;
-    --wk-axis:        #352f66;
-    --wk-tip-bg:      #2a2558;
-
-    --wk-hero-bg:     linear-gradient(104deg, #251e55 0%, #1f1949 44%, #19143c 100%);
-    --wk-hero-edge:   #2c2856;
-    --wk-hero-k:      #b8afef;
-    --wk-hero-p:      #a39cd3;
-    --wk-hero-art:    rgba(186, 172, 255, .26);
-    --wk-veil-rgb:    37, 30, 85;
-    --wk-veil-wash:   rgba(20, 18, 48, .40);
-
-    --crm-solid:      #6d5ce8;
-    --crm-solid-2:    #7d6df0;
-    --crm-rgb:        154, 139, 255;
-    --crm-sky:        #5cb8ee;
-    --crm-side:       linear-gradient(176deg, #17133d 0%, #100d2c 56%, #08071a 100%);
+    --crm-solid:      #3b82f6;
+    --crm-solid-2:    #2563eb;
+    --crm-rgb:        91, 147, 245;
+    --crm-sky:        #38bdf8;
 }
-
-/* Inside the portal, the system's own brand colour follows, so a module
-   page's primary buttons and links are the portal's violet, not a stray blue. */
-body.crm-portal {
-    --brand:       var(--crm-solid);
-    --brand-dark:  var(--crm-solid-2);
-    --brand-soft:  var(--wk-blue-soft);
-    --brand-ring:  rgba(var(--crm-rgb), .2);
-    --bs-primary:  var(--crm-solid);
-    --bs-link-color: var(--wk-blue);
-}
-body.crm-portal .btn-primary:hover { box-shadow: 0 4px 12px rgba(var(--crm-rgb), .32); }
-body.crm-portal .topbar-avatar { background: var(--crm-solid); }
 
 /* The dashboard opened from an office page: the panels without the portal. */
 .crm-scope { background: transparent !important; font-size: inherit; }
 [data-theme="dark"] .crm-scope { background: transparent !important; }
 
-/* ── Sidebar ─────────────────────────────────────────────────────────────── */
-.wk-side.crm-side { background: var(--crm-side); }
-[data-theme="dark"] .wk-side.crm-side { box-shadow: 1px 0 0 rgba(255, 255, 255, .06); }
-[data-theme="dark"] .crm-side .wk-nav-item.on {
-    background: rgba(154, 139, 255, .18); color: #fff;
-    box-shadow: inset 0 0 0 1px rgba(154, 139, 255, .4);
-}
-[data-theme="dark"] .crm-side .wk-brand-mark { background: rgba(154, 139, 255, .22); color: #ddd7ff; }
-[data-theme="dark"] .crm-side .wk-sub-item.on { background: rgba(154, 139, 255, .18); }
-[data-theme="dark"] .crm-side .wk-support-ico { background: rgba(154, 139, 255, .22); color: #ddd7ff; }
+/* ── Sidebar layout (its colours are the navbar's) ───────────────────────── */
 
 .crm-nav { gap: 0; }
 .crm-nav > .wk-nav-item { margin-bottom: 4px; }
@@ -124,6 +39,7 @@ body.crm-portal .topbar-avatar { background: var(--crm-solid); }
 .crm-side .wk-sub { margin: 1px 0 4px 28px; }
 .crm-side .wk-sub-item { align-items: center; }
 .crm-sub-n { margin-left: auto; height: 16px; min-width: 16px; font-size: 9.5px; }
+.crm-side .wk-nav-item .crm-ext { width: auto; flex: 0 0 auto; font-size: 9.5px; opacity: .55; }
 
 /* The groups fold */
 .crm-group { margin-top: 8px; }
@@ -189,7 +105,7 @@ body.crm-portal .topbar-avatar { background: var(--crm-solid); }
     position: absolute; right: 18px; bottom: 16px; z-index: 3; max-width: 40%;
     display: inline-flex; align-items: center; gap: 8px;
     padding: 6px 12px; border-radius: 999px;
-    background: rgba(18, 14, 40, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    background: rgba(10, 16, 34, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, .16); color: #fff;
     font-size: 12px; font-weight: 600; transition: opacity .45s ease, transform .45s ease;
 }
@@ -230,7 +146,7 @@ body.crm-portal .topbar-avatar { background: var(--crm-solid); }
 .crm-cal-pop {
     position: absolute; z-index: 20; width: 280px; max-width: calc(100% - 12px);
     background: var(--wk-surface); border: 1px solid var(--wk-line); border-radius: 14px;
-    box-shadow: 0 18px 40px rgba(20, 14, 60, .18), 0 2px 8px rgba(20, 14, 60, .08);
+    box-shadow: 0 18px 40px rgba(15, 23, 42, .18), 0 2px 8px rgba(15, 23, 42, .08);
     overflow: hidden; animation: crmPop .14s ease;
 }
 [data-theme="dark"] .crm-cal-pop { box-shadow: 0 18px 44px rgba(0, 0, 0, .55); }
@@ -374,14 +290,14 @@ a.crm-team-row:hover { background: var(--wk-surface-2); border-radius: 10px; }
     position: fixed; right: 24px; bottom: 152px; z-index: 8800;
     display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 18px 0 16px;
     border: 0; border-radius: 999px; cursor: pointer;
-    background: var(--crm-solid, #5b47e0); color: #fff;
+    background: var(--crm-solid, #2563eb); color: #fff;
     font-family: inherit; font-size: 13.5px; font-weight: 600;
-    box-shadow: 0 10px 26px rgba(var(--crm-rgb, 91, 71, 224), .38), 0 2px 6px rgba(0, 0, 0, .12);
+    box-shadow: 0 10px 26px rgba(var(--crm-rgb, 37, 99, 235), .38), 0 2px 6px rgba(0, 0, 0, .12);
     transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
 }
 .crm-fab i { font-size: 15px; }
-.crm-fab:hover { transform: translateY(-2px); background: var(--crm-solid-2, #4a37c9); box-shadow: 0 14px 30px rgba(var(--crm-rgb, 91, 71, 224), .45); }
-.crm-fab:focus-visible { outline: 3px solid var(--wk-focus, #cbc3fb); outline-offset: 2px; }
+.crm-fab:hover { transform: translateY(-2px); background: var(--crm-solid-2, #1d4ed8); box-shadow: 0 14px 30px rgba(var(--crm-rgb, 37, 99, 235), .45); }
+.crm-fab:focus-visible { outline: 3px solid var(--wk-focus, #b9d0fb); outline-offset: 2px; }
 
 .crm-modal .modal-content { border-radius: 18px; }
 .crm-modal .modal-header { align-items: flex-start; padding: 18px 20px 14px; border-bottom-color: var(--wk-line-soft, #eee); }
@@ -391,7 +307,7 @@ a.crm-team-row:hover { background: var(--wk-surface-2); border-radius: 10px; }
 .crm-modal-ico {
     width: 40px; height: 40px; flex: 0 0 40px; border-radius: 12px;
     display: flex; align-items: center; justify-content: center;
-    background: var(--wk-blue-soft, #efecff); color: var(--wk-blue, #5b47e0); font-size: 16px;
+    background: var(--wk-blue-soft, #eaf1ff); color: var(--wk-blue, #2563eb); font-size: 16px;
 }
 .crm-modal-title h5 { margin: 0; font-size: 16px; font-weight: 700; }
 .crm-modal-title p { margin: 2px 0 0; font-size: 12.5px; color: var(--wk-ink-2, #667085); }

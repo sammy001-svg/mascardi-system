@@ -156,6 +156,12 @@ function wkNav(): array
         ['key' => 'invoices',      'label' => 'Invoices',         'icon' => 'fa-receipt',
          'url' => $b . '/modules/invoices/index.php',       'match' => '/modules/invoices/'],
 
+        /* Faults raised against a vehicle. Not a step of the workflow, but the
+           workshop's to clear, and since the admin portal now reaches the
+           workshop only through this menu, its one way in. */
+        ['key' => 'issues',        'label' => 'Issues',           'icon' => 'fa-triangle-exclamation',
+         'url' => $b . '/modules/issues/index.php',         'match' => '/modules/issues/'],
+
         /* The workshop's own reports: the four checks and its income, each
            downloadable. Not the company's report suite, which is the office's. */
         ['key' => 'reports',       'label' => 'Reports',          'icon' => 'fa-chart-column',

@@ -145,6 +145,15 @@ function ivpNav(): array
             ['label' => 'Drivers', 'icon' => 'fa-id-card', 'key' => 'drivers',
              'url' => $b . '/modules/drivers/index.php', 'match' => '/modules/drivers/'],
         ]],
+        // The stock reports, as the other portals carry theirs: how long the
+        // stock has stood, and how it is moving between showrooms.
+        ['group' => 'Reports', 'items' => [
+            ['label' => 'Stock Ageing', 'icon' => 'fa-chart-column', 'key' => 'reports',
+             'url' => $b . '/modules/reports/inventory_aging.php', 'match' => '/modules/reports/inventory_aging',
+             'children' => [
+                ['label' => 'Stock Rotation', 'url' => $b . '/modules/reports/stock_rotation.php', 'match' => '/modules/reports/stock_rotation'],
+             ]],
+        ]],
     ];
 }
 

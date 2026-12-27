@@ -105,15 +105,26 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
                || canAccess('inventory') || canAccess('suppliers')): ?>
         <div class="nav-section">Inventory</div>
 
-        <?php // The portal's front door, as the Workshop, Finance and Sales & CRM
-              // Dashboards are theirs. Offered on the admin portal. ?>
-        <?php if (ivpCanEnter()): ?>
+        <?php /* On the admin portal a section with a portal behind it is that
+                 portal's front door and its reports, nothing more: the
+                 dashboard opens the portal, whose own menu carries every page
+                 that used to be listed here. Every other role keeps the full
+                 list, having no portal to go through. The same holds for the
+                 Workshop, Sales & CRM and Finance sections below. */
+        if (!empty($__adm) && ivpCanEnter()): ?>
         <a href="<?= BASE_URL ?>/modules/inventory/dashboard.php"
            class="nav-item <?= isActive('/modules/inventory/dashboard') ?>"
            data-label="Inventory Dashboard">
             <i class="fa fa-chart-pie"></i><span>Inventory Dashboard</span>
         </a>
+        <?php if (canAccess('reports')): ?>
+        <a href="<?= BASE_URL ?>/modules/reports/inventory_aging.php"
+           class="nav-item <?= (isActive('/modules/reports/inventory_aging') || isActive('/modules/reports/stock_rotation')) ? 'active' : '' ?>"
+           data-label="Inventory Reports">
+            <i class="fa fa-chart-column"></i><span>Inventory Reports</span>
+        </a>
         <?php endif; ?>
+        <?php else: ?>
 
         <?php if (canAccess('cars')): ?>
         <a href="<?= BASE_URL ?>/modules/cars/index.php"
@@ -214,6 +225,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-truck-field"></i><span>Suppliers</span>
         </a>
         <?php endif; ?>
+        <?php endif; // the admin portal's two links, or the full list ?>
         <?php endif; ?>
 
         <!-- ══ IMPORTS ═══════════════════════════════════════════ -->
@@ -389,6 +401,21 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php if (canAccess('jobs') || canAccess('lpo') || canAccess('parts_requests') || canAccess('issues')): ?>
         <div class="nav-section">Workshop</div>
 
+        <?php if (!empty($__adm) && canAccess('jobs')): /* the admin portal: see Inventory above */ ?>
+        <a href="<?= BASE_URL ?>/modules/workshop/index.php"
+           class="nav-item <?= isActive('/modules/workshop/index') ?>"
+           data-label="Workshop Dashboard">
+            <i class="fa fa-chart-pie"></i><span>Workshop Dashboard</span>
+        </a>
+        <?php if (canAccess('reports')): ?>
+        <a href="<?= BASE_URL ?>/modules/workshop/reports.php"
+           class="nav-item <?= isActive('/modules/workshop/report') ?>"
+           data-label="Workshop Reports">
+            <i class="fa fa-chart-column"></i><span>Workshop Reports</span>
+        </a>
+        <?php endif; ?>
+        <?php else: ?>
+
         <?php // One workshop dashboard, not two. There used to be a second entry
               // here — "Workshop Floor" — pointing at a separate triage board,
               // which left the same room with two front doors and two answers to
@@ -437,6 +464,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-triangle-exclamation"></i><span>Issues</span>
         </a>
         <?php endif; ?>
+        <?php endif; // the admin portal's two links, or the full list ?>
         <?php endif; ?>
 
         <!-- ══ SALES & CRM ════════════════════════════════════════ -->
@@ -447,16 +475,18 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php if ($__hasSales): ?>
         <div class="nav-section">Sales &amp; CRM</div>
 
-        <?php // The portal's front door, as the Workshop Dashboard is the workshop's:
-              // opening it steps into Sales & CRM, menu and all, until "Back to the
-              // main system". Offered on the admin portal only. ?>
-        <?php if (crmCanEnter()): ?>
+        <?php if (!empty($__adm) && crmCanEnter()): /* the admin portal: see Inventory above */ ?>
         <a href="<?= BASE_URL ?>/modules/crm/my_dashboard.php"
            class="nav-item <?= isActive('/modules/crm/my_dashboard') ?>"
            data-label="Sales &amp; CRM Dashboard">
             <i class="fa fa-chart-pie"></i><span>Sales &amp; CRM Dashboard</span>
         </a>
-        <?php endif; ?>
+        <a href="<?= BASE_URL ?>/modules/crm/reports.php"
+           class="nav-item <?= isActive('/modules/crm/reports') ?>"
+           data-label="Sales &amp; CRM Reports">
+            <i class="fa fa-chart-column"></i><span>Sales &amp; CRM Reports</span>
+        </a>
+        <?php else: ?>
 
         <?php if (canAccess('clients')): ?>
         <a href="<?= BASE_URL ?>/modules/clients/index.php"
@@ -544,6 +574,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-external-link" style="font-size:10px;opacity:.4;margin-left:auto"></i>
         </a>
         <?php endif; ?>
+        <?php endif; // the admin portal's two links, or the full list ?>
         <?php endif; ?>
 
         <!-- ══ WHATSAPP ═══════════════════════════════════════════ -->
@@ -555,16 +586,20 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
                || canAccess('installments') || canAccess('car_costs') || canAccess('expenses')): ?>
         <div class="nav-section">Finance</div>
 
-        <?php // The Finance portal's front door, as the Workshop and Sales & CRM
-              // Dashboards are theirs: opening it steps into Finance, menu and all,
-              // until "Back to the main system". Offered on the admin portal. ?>
-        <?php if (finCanEnter()): ?>
+        <?php if (!empty($__adm) && finCanEnter()): /* the admin portal: see Inventory above */ ?>
         <a href="<?= BASE_URL ?>/modules/finance/index.php"
            class="nav-item <?= isActive('/modules/finance/index') ?>"
            data-label="Finance Dashboard">
             <i class="fa fa-chart-pie"></i><span>Finance Dashboard</span>
         </a>
+        <?php if (canAccess('reports')): ?>
+        <a href="<?= BASE_URL ?>/modules/finance/reports.php"
+           class="nav-item <?= isActive('/modules/finance/report') ?>"
+           data-label="Finance Reports">
+            <i class="fa fa-chart-column"></i><span>Finance Reports</span>
+        </a>
         <?php endif; ?>
+        <?php else: ?>
 
         <?php if (canAccess('sales')): ?>
         <a href="<?= BASE_URL ?>/modules/sales/index.php"
@@ -621,6 +656,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-receipt"></i><span>Expenses</span>
         </a>
         <?php endif; ?>
+        <?php endif; // the admin portal's two links, or the full list ?>
         <?php endif; ?>
 
         <!-- ══ HR ═════════════════════════════════════════════════ -->

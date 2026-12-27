@@ -5,134 +5,72 @@
    loaded after style.css and scoped under body.adm, so no other role and no
    other screen is touched. The workshop keeps its own interface.
 
-   One palette in two lights: a deep maroon brand, warm gold, and cream. Dark is
-   the default, as it is everywhere in the system; light is the same palette on
-   cream, chosen with the same moon/sun switch.
+   Colours: the pages wear the system's own colours, the same as every other
+   screen; only the navbar is the house maroon, and that maroon is shared with
+   every sidebar in the system (the --nav-* tokens at the end of style.css).
 
-   The system's own tokens (--brand, --surface, --text…) and Bootstrap's are
-   re-pointed at the palette below, so the hundreds of module pages built on
-   them change with it rather than having to be restyled one by one.
+   The --adm-* names below are aliases. The page ones point at the system's
+   tokens (--brand, --surface, --text…), so the admin dashboard and the module
+   pages behind it are one palette in both themes; the navbar ones point at
+   --nav-*. Nothing here re-points a system token, so a module page looks
+   exactly as it does for anybody else.
    ─────────────────────────────────────────────────────────────────────────── */
 
 body.adm {
-    /* Light: cream */
-    --adm-bg:          #f6f0e8;
-    --adm-surface:     #fffdf9;
-    --adm-surface-2:   #faf5ee;
-    --adm-line:        #ebe0d4;
-    --adm-line-soft:   #f2e9df;
-    --adm-ink:         #2a1b1e;
-    --adm-ink-2:       #6e5d59;
-    --adm-ink-3:       #a08f8a;
+    /* The page: the system's own colours */
+    --adm-bg:          var(--body-bg);
+    --adm-surface:     var(--surface);
+    --adm-surface-2:   var(--surface-alt);
+    --adm-line:        var(--border);
+    --adm-line-soft:   #edf1f6;
+    --adm-ink:         var(--text);
+    --adm-ink-2:       var(--text-2);
+    --adm-ink-3:       var(--text-3);
 
-    --adm-accent:      #7c1d31;   /* maroon as text, icons, bars */
-    --adm-solid:       #7c1d31;   /* maroon as a fill under white text */
-    --adm-solid-2:     #64172a;
-    --adm-soft:        #f4e6e5;
-    --adm-icon-bg:     #f6ece2;
-    --adm-gold:        #b88a3e;
-    --adm-gold-soft:   #f7ecd6;
-    --adm-gold-ink:    #7d5a1c;
+    --adm-accent:      var(--brand);
+    --adm-solid:       var(--brand);
+    --adm-solid-2:     var(--brand-dark);
+    --adm-soft:        var(--brand-soft);
+    --adm-icon-bg:     var(--brand-soft);
+    --adm-rgb:         37, 99, 235;
 
-    --adm-good:        #3e8a5c;  --adm-good-soft: #e6f2e9;  --adm-good-ink: #2a6b44;
-    --adm-cold:        #6d7fa3;  --adm-cold-soft: #e9edf6;  --adm-cold-ink: #46577c;
-    --adm-mute:        #9a8e88;  --adm-mute-soft: #efe9e4;  --adm-mute-ink: #675d58;
-    --adm-hot:         #c2483f;  --adm-hot-soft:  #fbe8e4;  --adm-hot-ink:  #9a2f27;
+    --adm-gold:        #d97706;  --adm-gold-soft: #fef3c7;  --adm-gold-ink: #92400e;
+    --adm-good:        #16a34a;  --adm-good-soft: #dcfce7;  --adm-good-ink: #166534;
+    --adm-cold:        #0891b2;  --adm-cold-soft: #cffafe;  --adm-cold-ink: #155e75;
+    --adm-mute:        #64748b;  --adm-mute-soft: #f1f5f9;  --adm-mute-ink: #475569;
+    --adm-hot:         #dc2626;  --adm-hot-soft:  #fee2e2;  --adm-hot-ink:  #991b1b;
 
-    --adm-side-1:      #7b1d30;
-    --adm-side-2:      #5d1423;
-    --adm-side-ink:    rgba(255, 241, 236, .88);
-    --adm-side-ink-2:  rgba(255, 241, 236, .58);
-    --adm-side-line:   rgba(255, 241, 236, .14);
-    --adm-side-hover:  rgba(255, 241, 236, .09);
-    --adm-cream:       #f8efe5;
+    /* The navbar: the house maroon, as in every portal */
+    --adm-side-1:      var(--nav-1);
+    --adm-side-2:      var(--nav-2);
+    --adm-side-ink:    var(--nav-ink);
+    --adm-side-ink-2:  var(--nav-ink-2);
+    --adm-side-line:   var(--nav-line);
+    --adm-side-hover:  var(--nav-hover);
+    --adm-cream:       var(--nav-cream);
 
-    --adm-shadow:      0 1px 2px rgba(74, 24, 32, .04), 0 6px 18px rgba(74, 24, 32, .05);
-    --adm-shadow-lg:   0 12px 34px rgba(74, 24, 32, .16);
+    --adm-shadow:      var(--sh-sm);
+    --adm-shadow-lg:   var(--sh-lg);
     --adm-r:           14px;
     --adm-serif:       "Cambria", "Charter", "Bitstream Charter", "Sitka Text", Georgia, "Times New Roman", serif;
-
-    /* The system's tokens, re-pointed */
-    --brand:        var(--adm-solid);
-    --brand-dark:   var(--adm-solid-2);
-    --brand-soft:   var(--adm-soft);
-    --brand-ring:   rgba(124, 29, 49, .18);
-    --sidebar-bg:   var(--adm-side-1);
-    --body-bg:      var(--adm-bg);
-    --surface:      var(--adm-surface);
-    --surface-alt:  var(--adm-surface-2);
-    --border:       var(--adm-line);
-    --text:         var(--adm-ink);
-    --text-2:       var(--adm-ink-2);
-    --text-3:       var(--adm-ink-3);
-
-    /* …and Bootstrap's */
-    --bs-primary: #7c1d31;
-    --bs-primary-rgb: 124, 29, 49;
-    --bs-link-color: var(--adm-accent);
-    --bs-link-color-rgb: 124, 29, 49;
-    --bs-link-hover-color-rgb: 100, 23, 42;
-    --bs-body-bg: var(--adm-bg);
-    --bs-body-color: var(--adm-ink);
-    --bs-border-color: var(--adm-line);
-    --bs-secondary-color: var(--adm-ink-2);
-    --bs-tertiary-bg: var(--adm-surface-2);
-    --bs-emphasis-color: var(--adm-ink);
-
-    background: var(--adm-bg);
-    color: var(--adm-ink);
 }
 
-/* Dark: the same palette at night. The default. */
+/* Dark: the system's dark surfaces come through the aliases above; only the
+   tints the system has no token for are set here. */
 [data-theme="dark"] body.adm {
-    --adm-bg:          #130d0f;
-    --adm-surface:     #1c1417;
-    --adm-surface-2:   #241a1d;
-    --adm-line:        #35262b;
-    --adm-line-soft:   #2b1f23;
-    --adm-ink:         #f4ebe6;
-    --adm-ink-2:       #bfaca7;
-    --adm-ink-3:       #86736e;
+    --adm-line-soft:   #1f2e4d;
+    --adm-accent:      #60a5fa;
+    --adm-rgb:         59, 130, 246;
 
-    --adm-accent:      #e07a8b;
-    --adm-solid:       #9b2b42;
-    --adm-solid-2:     #b33650;
-    --adm-soft:        rgba(224, 122, 139, .14);
-    --adm-icon-bg:     rgba(224, 122, 139, .12);
-    --adm-gold:        #ddb871;
-    --adm-gold-soft:   rgba(221, 184, 113, .14);
-    --adm-gold-ink:    #e8c98d;
-
-    --adm-good:        #6fc493;  --adm-good-soft: rgba(111, 196, 147, .14);  --adm-good-ink: #93d8ae;
-    --adm-cold:        #9cabcb;  --adm-cold-soft: rgba(156, 171, 203, .14);  --adm-cold-ink: #b8c4dd;
-    --adm-mute:        #a99d97;  --adm-mute-soft: rgba(169, 157, 151, .14);  --adm-mute-ink: #c9beb8;
-    --adm-hot:         #f0857a;  --adm-hot-soft:  rgba(240, 133, 122, .14);  --adm-hot-ink:  #f6a79f;
-
-    --adm-side-1:      #4c1220;
-    --adm-side-2:      #2b0911;
-    --adm-cream:       #f3e6db;
-
-    --adm-shadow:      0 1px 2px rgba(0, 0, 0, .35), 0 8px 22px rgba(0, 0, 0, .28);
-    --adm-shadow-lg:   0 16px 40px rgba(0, 0, 0, .55);
-
-    --brand-ring:   rgba(224, 122, 139, .22);
-    --bs-primary: #9b2b42;
-    --bs-primary-rgb: 155, 43, 66;
-    --bs-link-color-rgb: 224, 122, 139;
-    --bs-link-hover-color-rgb: 240, 150, 165;
-
-    background:
-        radial-gradient(ellipse 70% 45% at 15% -10%, rgba(155, 43, 66, .16), transparent),
-        radial-gradient(ellipse 50% 35% at 95% 105%, rgba(221, 184, 113, .06), transparent),
-        var(--adm-bg);
-    background-attachment: fixed;
+    --adm-gold:        #f59e0b;  --adm-gold-soft: rgba(245, 158, 11, .14);  --adm-gold-ink: #fbbf24;
+    --adm-good:        #22c55e;  --adm-good-soft: rgba(34, 197, 94, .14);   --adm-good-ink: #4ade80;
+    --adm-cold:        #38bdf8;  --adm-cold-soft: rgba(56, 189, 248, .14);  --adm-cold-ink: #7dd3fc;
+    --adm-mute:        #94a3b8;  --adm-mute-soft: rgba(148, 163, 184, .14); --adm-mute-ink: #cbd5e1;
+    --adm-hot:         #ef4444;  --adm-hot-soft:  rgba(239, 68, 68, .14);   --adm-hot-ink:  #f87171;
 }
 
 /* ── Frame ────────────────────────────────────────────────────────────────── */
-body.adm .main-wrap { background: transparent; }
 body.adm .page-body { padding: 22px 28px 40px; }
-body.adm a { color: var(--adm-accent); }
-body.adm ::selection { background: rgba(124, 29, 49, .22); }
 
 /* ── Sidebar ──────────────────────────────────────────────────────────────── */
 /* Slim: each section is a single row whose links open beside it (see the side
@@ -298,12 +236,12 @@ body.adm .app-sidebar.collapsed .nav-fly-count { position: absolute; top: 3px; r
 /* A gold hairline over the top, the house signature */
 .nav-fly::after {
     content: ''; position: absolute; left: 18px; right: 18px; top: -1px; height: 2px; border-radius: 2px;
-    background: linear-gradient(90deg, transparent, var(--adm-gold), transparent); opacity: .8;
+    background: linear-gradient(90deg, transparent, var(--nav-gold-line), transparent); opacity: .9;
 }
 .nav-fly-top { display: flex; align-items: center; gap: 11px; padding: 8px 8px 12px; margin-bottom: 6px; border-bottom: 1px solid var(--adm-line-soft); }
 .nav-fly-top .gi {
     width: 36px; height: 36px; flex: 0 0 36px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
-    background: var(--adm-icon-bg); color: var(--adm-accent); font-size: 15px;
+    background: var(--nav-accent-soft); color: var(--nav-accent); font-size: 15px;
 }
 .nav-fly-title { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .nav-fly-title b { font-family: var(--adm-serif); font-size: 16.5px; font-weight: 700; color: var(--adm-ink); }
@@ -320,17 +258,19 @@ body.adm .nav-fly .nav-item {
     margin: 0; padding: 9px 10px; border-radius: 10px; color: var(--adm-ink); font-size: 13px; gap: 11px;
     animation: none; box-shadow: none;
 }
+/* The panel is the navbar opened out, so it keeps the navbar's maroon for
+   what is hovered and what is current, on the page's own surface. */
 body.adm .nav-fly .nav-item i { width: 18px; color: var(--adm-ink-3); font-size: 13.5px; }
 body.adm .nav-fly .nav-item:hover,
-body.adm .nav-fly .nav-item:focus-visible { background: var(--adm-surface-2); color: var(--adm-accent); transform: translateX(2px); outline: 0; }
+body.adm .nav-fly .nav-item:focus-visible { background: var(--nav-accent-soft); color: var(--nav-accent); transform: translateX(2px); outline: 0; }
 body.adm .nav-fly .nav-item:hover i,
-body.adm .nav-fly .nav-item:focus-visible i { color: var(--adm-accent); transform: none; }
-body.adm .nav-fly .nav-item:focus-visible { box-shadow: inset 0 0 0 2px var(--brand-ring); }
-body.adm .nav-fly .nav-item.active { background: var(--adm-soft); color: var(--adm-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--adm-accent); }
-body.adm .nav-fly .nav-item.active i { color: var(--adm-accent); }
+body.adm .nav-fly .nav-item:focus-visible i { color: var(--nav-accent); transform: none; }
+body.adm .nav-fly .nav-item:focus-visible { box-shadow: inset 0 0 0 2px var(--nav-accent-soft); }
+body.adm .nav-fly .nav-item.active { background: var(--nav-accent-soft); color: var(--nav-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--nav-accent); }
+body.adm .nav-fly .nav-item.active i { color: var(--nav-accent); }
 body.adm .nav-fly .nav-badge,
-body.adm .nav-fly .nav-item [style*="border-radius:10px"][style*="position:absolute"] { background: var(--adm-solid) !important; color: #fff !important; }
-body.adm .nav-fly .nav-item.active .nav-badge { background: var(--adm-solid) !important; }
+body.adm .nav-fly .nav-item [style*="border-radius:10px"][style*="position:absolute"] { background: var(--nav-1) !important; color: #fff !important; }
+body.adm .nav-fly .nav-item.active .nav-badge { background: var(--nav-1) !important; }
 [data-theme="dark"] .nav-fly {
     border-color: rgba(221, 184, 113, .16);
     box-shadow: 0 22px 54px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .3), 0 0 36px rgba(155, 43, 66, .18);
@@ -371,7 +311,7 @@ body.adm .topbar-title {
     background: var(--adm-surface); border: 1px solid var(--adm-line); color: var(--adm-ink-3);
     font-size: 13.5px; text-align: left; transition: border-color .15s, box-shadow .15s;
 }
-.adm-search:hover { border-color: rgba(124, 29, 49, .35); }
+.adm-search:hover { border-color: rgba(var(--adm-rgb), .45); }
 .adm-search:focus-visible { outline: 0; box-shadow: 0 0 0 4px var(--brand-ring); }
 .adm-search i { color: var(--adm-ink-2); font-size: 14px; }
 .adm-search span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -391,7 +331,6 @@ body.adm .topbar-icon-btn {
     background: var(--adm-surface); border: 1px solid var(--adm-line); color: var(--adm-ink);
 }
 body.adm .topbar-icon-btn:hover { background: var(--adm-surface-2); color: var(--adm-accent); }
-body.adm .notif-badge { background: var(--adm-solid); border: 2px solid var(--adm-bg); }
 body.adm .topbar-alert {
     height: 44px; border-radius: 12px; padding: 0 14px;
     background: var(--adm-gold-soft); color: var(--adm-gold-ink); border: 1px solid transparent;
@@ -406,74 +345,13 @@ body.adm .topbar-userrole { color: var(--adm-ink-2); }
 body.adm .network-dot { display: none; }
 /* Karl, the assistant, in the house colours and as an icon, the way the rest of
    the bar's buttons are; her name is on the tooltip and in her panel. */
-body.adm .carl-btn {
-    width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 12px;
-    background: linear-gradient(135deg, #c59a4c, #9a7430) !important;
-    box-shadow: 0 2px 10px rgba(154, 116, 48, .35);
-}
-body.adm .carl-btn:hover { background: linear-gradient(135deg, #d1a95c, #a67d36) !important; }
+/* Karl as an icon, the way the rest of the bar's buttons are; her own colours,
+   her name on the tooltip and in her panel. */
+body.adm .carl-btn { width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 12px; }
 body.adm .carl-btn .carl-label { display: none; }
 
-/* ── What every module page is built from ─────────────────────────────────── */
-body.adm .card {
-    background: var(--adm-surface); border-color: var(--adm-line);
-    border-radius: var(--adm-r) !important; box-shadow: var(--adm-shadow);
-}
-[data-theme="dark"] body.adm .card { border-color: transparent; }
-body.adm .card-header {
-    background: var(--adm-surface) !important; border-color: var(--adm-line-soft) !important;
-    border-radius: var(--adm-r) var(--adm-r) 0 0 !important; color: var(--adm-ink);
-}
-body.adm .card-footer { background: var(--adm-surface-2); border-color: var(--adm-line-soft); }
-body.adm h5, body.adm .h5 { color: var(--adm-ink); }
-body.adm .table { --bs-table-bg: transparent; --bs-table-color: var(--adm-ink); color: var(--adm-ink); }
-body.adm .table > thead > tr > th {
-    background: var(--adm-surface-2) !important; color: var(--adm-ink-2) !important;
-    border-bottom: 1px solid var(--adm-line) !important; font-size: 10.5px !important;
-    letter-spacing: .08em !important;
-}
-body.adm .table > tbody > tr > td { border-color: var(--adm-line-soft) !important; color: var(--adm-ink); }
-body.adm .table-hover > tbody > tr:hover > * { --bs-table-hover-bg: var(--adm-surface-2); background-color: var(--adm-surface-2); }
-body.adm .btn { border-radius: 10px; }
-body.adm .btn-primary {
-    --bs-btn-bg: var(--adm-solid); --bs-btn-border-color: var(--adm-solid);
-    --bs-btn-hover-bg: var(--adm-solid-2); --bs-btn-hover-border-color: var(--adm-solid-2);
-    --bs-btn-active-bg: var(--adm-solid-2); --bs-btn-active-border-color: var(--adm-solid-2);
-    --bs-btn-disabled-bg: var(--adm-solid); --bs-btn-disabled-border-color: var(--adm-solid);
-    background: var(--adm-solid); border-color: var(--adm-solid); color: #fff;
-}
-body.adm .btn-primary:hover { background: var(--adm-solid-2); border-color: var(--adm-solid-2); box-shadow: 0 4px 14px rgba(124, 29, 49, .28); }
-[data-theme="dark"] body.adm .btn-primary,
-[data-theme="dark"] body.adm .btn-primary:hover { box-shadow: 0 4px 16px rgba(155, 43, 66, .35); }
-body.adm .btn-outline-primary {
-    --bs-btn-color: var(--adm-accent); --bs-btn-border-color: var(--adm-accent);
-    --bs-btn-hover-bg: var(--adm-solid); --bs-btn-hover-border-color: var(--adm-solid); --bs-btn-hover-color: #fff;
-    --bs-btn-active-bg: var(--adm-solid); --bs-btn-active-border-color: var(--adm-solid);
-}
-body.adm .text-primary { color: var(--adm-accent) !important; }
-body.adm .bg-primary { background-color: var(--adm-solid) !important; }
-body.adm .bg-primary-subtle { background-color: var(--adm-soft) !important; }
-body.adm .form-control, body.adm .form-select {
-    background-color: var(--adm-surface); border-color: var(--adm-line); color: var(--adm-ink); border-radius: 10px;
-}
-body.adm .form-control:focus, body.adm .form-select:focus {
-    border-color: var(--adm-accent); box-shadow: 0 0 0 3px var(--brand-ring);
-}
-body.adm .form-check-input:checked { background-color: var(--adm-solid); border-color: var(--adm-solid); }
-body.adm .nav-tabs .nav-link.active, [data-theme="dark"] body.adm .nav-tabs .nav-link.active {
-    color: var(--adm-accent); box-shadow: none;
-}
-body.adm .page-link { color: var(--adm-accent); }
-body.adm .pagination .active > .page-link,
-body.adm .dataTables_wrapper .dataTables_paginate .active .page-link {
-    background: var(--adm-solid) !important; border-color: var(--adm-solid) !important; color: #fff !important;
-}
-body.adm .dropdown-menu {
-    background: var(--adm-surface); border: 1px solid var(--adm-line); border-radius: 12px; box-shadow: var(--adm-shadow-lg);
-}
-body.adm .dropdown-item { color: var(--adm-ink); border-radius: 8px; }
-body.adm .dropdown-item:hover, body.adm .dropdown-item:focus { background: var(--adm-surface-2); color: var(--adm-accent); }
-body.adm .modal-content { background: var(--adm-surface); border-color: var(--adm-line); border-radius: 16px; }
+/* Module pages are left exactly as the system draws them: no colour rules
+   here, so an admin's pages look as everybody else's do. */
 
 /* ════════════════════════════════════════════════════════════════════════════
    The admin home
@@ -531,28 +409,28 @@ html:not([data-theme="dark"]) body.adm .adm-kpi:hover { transform: translateY(-3
 /* ── Welcome ──────────────────────────────────────────────────────────────────
    The office banner's words (who you are, today, three figures) in the
    workshop banner's frame: the yard's own stock sliding past behind a veil that
-   is solid where the words are and clears to the right. Maroon by day and by
-   night: it is the brand's own panel, as the sidebar is. */
+   is solid where the words are and clears to the right. In the original
+   welcome banner's colours: navy into the system blue. */
 .adm-hero {
-    --hero-rgb: 104, 24, 42;
+    --hero-rgb: 17, 30, 66;
     position: relative; overflow: hidden; isolation: isolate;
     display: flex; align-items: stretch; min-height: 188px;
-    border-radius: 20px; border: 1px solid rgba(221, 184, 113, .30);
+    border-radius: 20px; border: 1px solid rgba(147, 197, 253, .22);
     background:
-        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(221, 184, 113, .16), transparent 60%),
-        linear-gradient(115deg, #7b1d30 0%, #64172a 50%, #4a1020 100%);
-    color: #fbefe6;
-    box-shadow: 0 14px 36px rgba(74, 24, 32, .22);
+        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(96, 165, 250, .18), transparent 60%),
+        linear-gradient(120deg, #0f172a 0%, #1e3a8a 55%, #2563eb 100%);
+    color: #fff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, .18);
 }
 .adm-hero.has-reel { min-height: 214px; }
 [data-theme="dark"] .adm-hero {
-    --hero-rgb: 40, 10, 18;
+    --hero-rgb: 12, 20, 44;
     --neon-angle: 115deg;
     border-color: transparent;
     background:
-        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(221, 184, 113, .10), transparent 60%),
-        linear-gradient(115deg, #3a0e19 0%, #2a0a12 55%, #1d0710 100%);
-    box-shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 4px 24px rgba(155, 43, 66, .22);
+        radial-gradient(ellipse 55% 140% at 0% 0%, rgba(96, 165, 250, .12), transparent 60%),
+        linear-gradient(120deg, #0a1022 0%, #172a66 55%, #1d4ed8 100%);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .55), 0 4px 24px rgba(59, 130, 246, .22), 0 2px 16px rgba(34, 197, 94, .10);
 }
 /* The rim at night, as on the cards: steady, and running when the pointer rests. */
 [data-theme="dark"] body.adm .adm-hero::before { padding: 1.5px; opacity: .5; z-index: 4; }
@@ -579,24 +457,24 @@ html:not([data-theme="dark"]) body.adm .adm-kpi:hover { transform: translateY(-3
     position: absolute; right: 18px; bottom: 16px; z-index: 3;
     display: inline-flex; align-items: center; gap: 8px; max-width: 42%;
     padding: 6px 12px; border-radius: 999px;
-    background: rgba(20, 6, 10, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 241, 236, .16);
-    font-size: 12px; font-weight: 600; color: #fbefe6;
+    background: rgba(10, 16, 34, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, .16);
+    font-size: 12px; font-weight: 600; color: #fff;
     transition: opacity .45s ease, transform .45s ease;
 }
 .adm-hero-cap[hidden] { display: none; }
 .adm-hero-cap.swap { opacity: 0; transform: translateY(6px); }
 .adm-hero-cap span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.adm-hero-cap i { color: #f1d9a8; font-size: 11px; }
+.adm-hero-cap i { color: #bfdbfe; font-size: 11px; }
 .adm-hero-cap em {
     font-style: normal; font-size: 10.5px; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px; white-space: nowrap;
-    background: rgba(241, 217, 168, .16); color: #f1d9a8;
+    background: rgba(191, 219, 254, .16); color: #bfdbfe;
 }
 .adm-hero-cap em[hidden] { display: none; }
 .adm-hero-veil {
     position: absolute; inset: 0; z-index: 1; pointer-events: none;
     background:
-        radial-gradient(ellipse 50% 130% at 0% 0%, rgba(221, 184, 113, .14), transparent 62%),
+        radial-gradient(ellipse 50% 130% at 0% 0%, rgba(96, 165, 250, .16), transparent 62%),
         linear-gradient(98deg,
             rgb(var(--hero-rgb))         0,
             rgb(var(--hero-rgb))         max(34%, 480px),
@@ -610,53 +488,54 @@ html:not([data-theme="dark"]) body.adm .adm-kpi:hover { transform: translateY(-3
             rgba(var(--hero-rgb), 0)     66%,
             rgba(var(--hero-rgb), .32)   100%);
 }
-.adm-hero-art { position: absolute; right: 0; top: 0; bottom: 0; width: 46%; min-width: 280px; z-index: 0; color: #f1d9a8; opacity: .9; }
+.adm-hero-art { position: absolute; right: 0; top: 0; bottom: 0; width: 46%; min-width: 280px; z-index: 0; color: #bfdbfe; opacity: .9; }
 .adm-hero-art svg { width: 100%; height: 100%; display: block; }
 
 .adm-hero-text { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; padding: 24px 30px 24px; max-width: 640px; }
 .adm-hero-k {
     display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    font-size: 12.5px; font-weight: 600; letter-spacing: .02em; color: #f1d9a8;
+    font-size: 12.5px; font-weight: 600; letter-spacing: .02em; color: #bfdbfe;
 }
 .adm-hero-k i { font-size: 12px; }
-.adm-hero-k .sep { width: 4px; height: 4px; border-radius: 50%; background: rgba(241, 217, 168, .6); }
+.adm-hero-k .sep { width: 4px; height: 4px; border-radius: 50%; background: rgba(191, 219, 254, .6); }
 .adm-hero-text h2 {
     margin: 6px 0 8px; font-family: var(--adm-serif); font-size: 29px; font-weight: 700; line-height: 1.15;
-    letter-spacing: -.01em; color: #fff8f2; text-shadow: 0 2px 14px rgba(20, 4, 8, .35);
+    letter-spacing: -.01em; color: #fff; text-shadow: 0 2px 14px rgba(2, 6, 23, .35);
 }
 .adm-hero-text p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0; }
+/* The role as the old banner showed it: a white badge in the brand blue. */
 .adm-hero-role {
     display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
-    background: #f8efe5; color: #6a1828; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+    background: #fff; color: #1d4ed8; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
 }
-.adm-hero-role i { font-size: 10.5px; color: #9b2b42; }
-.adm-hero-note { font-size: 13px; color: rgba(255, 241, 236, .72); }
+.adm-hero-role i { font-size: 10.5px; color: #2563eb; }
+.adm-hero-note { font-size: 13px; color: rgba(255, 255, 255, .75); }
 .adm-hero-cta {
     display: inline-flex; align-items: center; gap: 8px; padding: 5px 13px; border-radius: 999px;
-    background: linear-gradient(135deg, #d9b268, #b88a3e); color: #3b0c17 !important;
+    background: #fff; color: #1d4ed8 !important;
     font-size: 12.5px; font-weight: 700; text-decoration: none !important;
-    box-shadow: 0 6px 16px rgba(184, 138, 62, .3); transition: transform .18s ease, box-shadow .18s ease;
+    box-shadow: 0 6px 16px rgba(2, 6, 23, .25); transition: transform .18s ease, box-shadow .18s ease;
 }
-.adm-hero-cta:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(184, 138, 62, .38); }
+.adm-hero-cta:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(2, 6, 23, .32); }
 .adm-hero-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .adm-hero-stat {
     display: flex; align-items: center; gap: 11px; padding: 9px 16px 9px 9px; border-radius: 14px;
-    background: rgba(255, 241, 236, .07); border: 1px solid rgba(255, 241, 236, .14);
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16);
     -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
     color: inherit !important; text-decoration: none !important;
     transition: background .2s, border-color .2s, transform .2s ease;
 }
-a.adm-hero-stat:hover { background: rgba(255, 241, 236, .12); border-color: rgba(241, 217, 168, .5); transform: translateY(-2px); }
+a.adm-hero-stat:hover { background: rgba(255, 255, 255, .13); border-color: rgba(191, 219, 254, .55); transform: translateY(-2px); }
 .adm-hero-stat .ico {
     width: 38px; height: 38px; flex: 0 0 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
-    background: rgba(241, 217, 168, .14); color: #f1d9a8; font-size: 15px;
+    background: rgba(191, 219, 254, .14); color: #bfdbfe; font-size: 15px;
 }
 .adm-hero-stat .txt { display: flex; flex-direction: column; line-height: 1.15; }
 .adm-hero-stat b {
     font-family: var(--adm-serif); font-size: 21px; font-weight: 700; color: #fff; white-space: nowrap;
     font-variant-numeric: lining-nums tabular-nums;
 }
-.adm-hero-stat .txt span { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 241, 236, .62); margin-top: 3px; }
+.adm-hero-stat .txt span { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .65); margin-top: 3px; }
 .adm-card-head {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
     padding: 18px 20px 12px;
@@ -737,7 +616,7 @@ a.adm-hero-stat:hover { background: rgba(255, 241, 236, .12); border-color: rgba
 .adm-delta.flat { background: var(--adm-mute-soft); color: var(--adm-mute-ink); }
 
 /* Needs attention */
-.adm-attn { padding: 14px 16px; border-radius: var(--adm-r); background: var(--adm-gold-soft); border: 1px solid rgba(184, 138, 62, .35); }
+.adm-attn { padding: 14px 16px; border-radius: var(--adm-r); background: var(--adm-gold-soft); border: 1px solid rgba(217, 119, 6, .35); }
 .adm-attn h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--adm-gold-ink); }
 .adm-attn-n { background: var(--adm-gold); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 8px; }
 .adm-attn-list { display: flex; flex-direction: column; gap: 8px; }
@@ -759,7 +638,7 @@ a.adm-hero-stat:hover { background: rgba(255, 241, 236, .12); border-color: rgba
     display: flex; gap: 16px; padding: 20px 20px 18px; color: inherit !important; text-decoration: none !important;
     transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
-.adm-kpi:hover { transform: translateY(-2px); box-shadow: var(--adm-shadow-lg); border-color: rgba(124, 29, 49, .25); }
+.adm-kpi:hover { transform: translateY(-2px); box-shadow: var(--adm-shadow-lg); border-color: rgba(var(--adm-rgb), .3); }
 .adm-kpi-ico {
     width: 52px; height: 52px; flex: 0 0 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
     background: var(--adm-icon-bg); color: var(--adm-accent); font-size: 21px;
@@ -790,7 +669,7 @@ a.adm-hero-stat:hover { background: rgba(255, 241, 236, .12); border-color: rgba
     border: 1px solid var(--adm-line); background: var(--adm-surface); color: inherit !important; text-decoration: none !important;
     transition: border-color .15s, box-shadow .15s, transform .15s;
 }
-.adm-lead:hover { border-color: rgba(124, 29, 49, .35); box-shadow: var(--adm-shadow); transform: translateY(-1px); }
+.adm-lead:hover { border-color: rgba(var(--adm-rgb), .4); box-shadow: var(--adm-shadow); transform: translateY(-1px); }
 .adm-lead-name { font-family: var(--adm-serif); font-size: 17px; font-weight: 700; color: var(--adm-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm-lead-sub { font-size: 13px; color: var(--adm-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm-lead-meta { display: flex; align-items: center; gap: 9px; margin-top: 6px; min-width: 0; }
@@ -843,7 +722,7 @@ body.adm .adm-day {
 }
 .adm-day.has { cursor: pointer; font-weight: 600; }
 .adm-day.has:hover, .adm-day.has:focus-visible { background: var(--adm-soft); outline: 0; }
-.adm-day.today { background: var(--adm-solid); color: #fff !important; font-weight: 700; box-shadow: 0 4px 12px rgba(124, 29, 49, .3); }
+.adm-day.today { background: var(--adm-solid); color: #fff !important; font-weight: 700; box-shadow: 0 4px 12px rgba(var(--adm-rgb), .32); }
 .adm-day.today .dot.booked { background: #fff; }
 .adm-day-n { line-height: 1; }
 .adm-day-dots { display: flex; gap: 3px; height: 6px; margin-top: 4px; }
@@ -924,7 +803,7 @@ body.adm .adm-day {
 .adm-veh-note { font-size: 11px; color: var(--adm-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Search palette ───────────────────────────────────────────────────────── */
-.adm-palette { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; background: rgba(20, 8, 11, .45); backdrop-filter: blur(3px); }
+.adm-palette { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; background: rgba(2, 6, 23, .5); backdrop-filter: blur(3px); }
 .adm-palette[hidden] { display: none; }
 .adm-palette-box {
     width: 100%; max-width: 580px; background: var(--adm-surface); border: 1px solid var(--adm-line);
