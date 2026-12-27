@@ -748,6 +748,14 @@ include __DIR__ . '/../../includes/header.php';
             are left alone. A lead is chased once and then rested, because a lead that stays
             quiet after that needs a person, not a second message.
         </div>
+        <?php if (getSetting('crm_auto_enabled', '0') === '1' && getSetting('crm_auto_checkin_on', '1') === '1'): ?>
+        <div class="alert alert-secondary py-2 small mb-3">
+            <i class="fa fa-robot me-1"></i>
+            Karl's <a href="<?= BASE_URL ?>/modules/crm/auto_messages.php">automatic messages</a> are on and already check in with
+            Hot, Lukewarm and Cold leads every fortnight, so this follow-up now covers only leads that have reserved or
+            ordered a car.
+        </div>
+        <?php endif; ?>
 
         <div class="form-check form-switch mb-3">
             <input class="form-check-input" type="checkbox" role="switch" value="1"
@@ -840,6 +848,16 @@ include __DIR__ . '/../../includes/header.php';
                     will be sent. Quotation and invoice links also need the record to be
                     attached to a client.
                 </div>
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-body py-3 small">
+                <div class="fw-semibold mb-1"><i class="fa fa-robot me-1 text-primary"></i>Automatic messages to leads</div>
+                <p class="text-muted mb-2">Karl's welcome a day after every new lead, and his check-in every 14 days while a lead is Hot,
+                    Lukewarm or Cold, are set up on their own page.</p>
+                <a href="<?= BASE_URL ?>/modules/crm/auto_messages.php" class="btn btn-sm btn-outline-primary">Automatic messages
+                    <span class="badge bg-<?= getSetting('crm_auto_enabled', '0') === '1' ? 'success' : 'secondary' ?> ms-1"><?= getSetting('crm_auto_enabled', '0') === '1' ? 'On' : 'Off' ?></span></a>
             </div>
         </div>
 

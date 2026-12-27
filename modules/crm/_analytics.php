@@ -159,7 +159,9 @@ function crmaReport(PDO $db, array $f): array
     $S   = crmcSettings();
     $ag  = (int)$f['agent'];
     $L   = $ag ? ' AND l.assigned_to = ' . $ag : '';
-    $A   = $ag ? ' AND a.created_by = ' . $ag : '';
+    // Activity is the team's: what the system logged by itself (Karl's automatic
+    // messages, website enquiries, the visitor book) has no person on it.
+    $A   = $ag ? ' AND a.created_by = ' . $ag : ' AND a.created_by IS NOT NULL';
     $dx  = crmaDeliveredExpr($db);
     $end = static fn(string $d) => date('Y-m-d', strtotime($d . ' +1 day')) . ' 00:00:00';
     $fromT = $f['from'] . ' 00:00:00';      $toT = $end($f['to']);
@@ -243,12 +245,12 @@ function crmaReport(PDO $db, array $f): array
 
     /* ── Discipline, as things stand ─────────────────────────────────────── */
     $d = $one("SELECT COUNT(*) open_n, SUM(l.follow_up_date IS NOT NULL) dated, SUM(l.follow_up_date < CURDATE()) overdue,
-                      AVG(DATEDIFF(CURDATE(), DATE(COALESCE((SELECT MAX(a.created_at) FROM crm_activities a WHERE a.lead_id = l.id), l.created_at)))) silent
+                      AVG(DATEDIFF(CURDATE(), DATE(COALESCE((SELECT MAX(a.created_at) FROM crm_activities a WHERE a.lead_id = l.id AND a.created_by IS NOT NULL), l.created_at)))) silent
                  FROM crm_leads l WHERE l.stage NOT IN ('lost','delivered') $L");
     $inactive = (int)($one("SELECT COUNT(*) n FROM crm_leads l
                              WHERE l.stage NOT IN ('lost','delivered') $L
                                AND l.created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
-                               AND NOT EXISTS (SELECT 1 FROM crm_activities a WHERE a.lead_id = l.id AND a.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY))",
+                               AND NOT EXISTS (SELECT 1 FROM crm_activities a WHERE a.lead_id = l.id AND a.created_by IS NOT NULL AND a.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY))",
                            [$S['inactive'], $S['inactive']])['n'] ?? 0);
     $R['discipline'] = [
         'open' => (int)($d['open_n'] ?? 0), 'dated' => (int)($d['dated'] ?? 0), 'overdue' => (int)($d['overdue'] ?? 0),

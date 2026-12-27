@@ -216,6 +216,9 @@ function crmNav(): array
              'children' => [
                 ['label' => 'Message Templates', 'url' => $b . '/modules/crm/wa_templates.php', 'match' => '/modules/crm/wa_templates'],
              ]],
+            // Karl's welcome and fortnightly check-in to every lead. See _automsg.php.
+            ['label' => 'Automatic Messages', 'icon' => 'fa-robot', 'allow' => $mgr,
+             'url' => $b . '/modules/crm/auto_messages.php', 'match' => '/modules/crm/auto_messages'],
             ['label' => 'Call Centre', 'icon' => 'fa-headset', 'key' => 'callcenter',
              'url' => $b . '/modules/callcenter/index.php', 'match' => '/modules/callcenter/index',
              'children' => [

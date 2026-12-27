@@ -47,7 +47,14 @@ function nudgeStages(): array
 {
     // The stages this system actually uses. 'lost' said no and 'delivered' is
     // already a client — neither wants asking how their purchase is going.
-    return ['hot', 'lukewarm', 'cold', 'reserved', 'import_order'];
+    $stages = ['hot', 'lukewarm', 'cold', 'reserved', 'import_order'];
+    // While Karl's regular check-in (_automsg.php) keeps Hot, Lukewarm and Cold
+    // leads in touch, this would be a second message to the same people; it is
+    // left to the buyers who have reserved a car or ordered one.
+    if (getSetting('crm_auto_enabled', '0') === '1' && getSetting('crm_auto_checkin_on', '1') === '1') {
+        $stages = array_values(array_diff($stages, ['hot', 'lukewarm', 'cold']));
+    }
+    return $stages;
 }
 
 /** The message, as the yard wrote it. */

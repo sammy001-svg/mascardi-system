@@ -534,6 +534,11 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            data-label="CR Compliance">
             <i class="fa fa-user-check"></i><span>CR Compliance</span>
         </a>
+        <a href="<?= BASE_URL ?>/modules/crm/auto_messages.php"
+           class="nav-item <?= isActive('/modules/crm/auto_messages') ?>"
+           data-label="Automatic Messages">
+            <i class="fa fa-robot"></i><span>Automatic Messages</span>
+        </a>
         <?php else: ?>
 
         <?php if (canAccess('clients')): ?>
@@ -593,6 +598,11 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            class="nav-item <?= isActive('/modules/crm/compliance') ?>"
            data-label="CR Compliance">
             <i class="fa fa-user-check"></i><span>CR Compliance</span>
+        </a>
+        <a href="<?= BASE_URL ?>/modules/crm/auto_messages.php"
+           class="nav-item <?= isActive('/modules/crm/auto_messages') ?>"
+           data-label="Automatic Messages">
+            <i class="fa fa-robot"></i><span>Automatic Messages</span>
         </a>
         <?php endif; ?>
         <?php endif; ?>

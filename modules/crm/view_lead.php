@@ -170,6 +170,18 @@ $delBlockers    = $canDeleteLeads ? leadDeleteBlockers($db, $id) : [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
+    // Karl's automatic messages to this lead (_automsg.php), stopped or started again.
+    if ($action === 'auto_msg_toggle') {
+        require_once __DIR__ . '/_automsg.php';
+        if (canWrite('crm')) {
+            $stop = ($_POST['to'] ?? '') === 'stop';
+            amOptOut($db, $id, $stop, (string)($me['name'] ?? 'a member of staff'));
+            logActivity('update', 'crm_leads', $id, $stop ? 'Automatic messages to the lead stopped' : 'Automatic messages to the lead started again');
+            setFlash('success', $stop ? 'Karl will not message this lead again.' : 'Automatic messages to this lead are on again.');
+        }
+        redirect(BASE_URL . '/modules/crm/view_lead.php?id=' . $id);
+    }
+
     if ($action === 'delete_lead') {
         verifyCsrf();
         if (!leadDeleteAllowed($me)) {
@@ -1611,6 +1623,9 @@ document.getElementById('deleteLeadBtn').addEventListener('click', function () {
                 </dl>
             </div>
         </div>
+
+        <!-- Karl's automatic messages -->
+        <?php include __DIR__ . '/_automsg_card.php'; ?>
 
         <!-- Linked Vehicle -->
         <?php

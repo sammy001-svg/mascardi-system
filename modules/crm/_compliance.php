@@ -279,7 +279,8 @@ function crmcNowStats(PDO $db, array $ids, int $inactiveDays): array
                              WHERE l.assigned_to IN ($in) AND l.stage NOT IN ('lost','delivered')
                                AND l.created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
                                AND NOT EXISTS (SELECT 1 FROM crm_activities a
-                                                WHERE a.lead_id = l.id AND a.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY))
+                                                WHERE a.lead_id = l.id AND a.created_by IS NOT NULL
+                                                  AND a.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY))
                           GROUP BY l.assigned_to");
         $st->execute([$inactiveDays, $inactiveDays]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $out[(int)$r['assigned_to']]['inactive'] = (int)$r['n'];
@@ -298,12 +299,13 @@ function crmcInactiveLeads(PDO $db, int $uid, int $inactiveDays, int $limit = 8)
 {
     try {
         $st = $db->prepare("SELECT l.id, l.name, l.stage, l.phone,
-                                   DATEDIFF(CURDATE(), DATE(COALESCE((SELECT MAX(a.created_at) FROM crm_activities a WHERE a.lead_id = l.id), l.created_at))) AS silent_days
+                                   DATEDIFF(CURDATE(), DATE(COALESCE((SELECT MAX(a.created_at) FROM crm_activities a WHERE a.lead_id = l.id AND a.created_by IS NOT NULL), l.created_at))) AS silent_days
                               FROM crm_leads l
                              WHERE l.assigned_to = ? AND l.stage NOT IN ('lost','delivered')
                                AND l.created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
                                AND NOT EXISTS (SELECT 1 FROM crm_activities a
-                                                WHERE a.lead_id = l.id AND a.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY))
+                                                WHERE a.lead_id = l.id AND a.created_by IS NOT NULL
+                                                  AND a.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY))
                           ORDER BY silent_days DESC, l.id ASC
                              LIMIT " . max(1, min(50, $limit)));
         $st->execute([$uid, $inactiveDays, $inactiveDays]);

@@ -201,7 +201,7 @@ function crarAgent(PDO $db, array $agent, int $weeks = 8, int $days = 14): array
     // 2. Their follow-ups that have passed
     $R['overdue'] = $all("SELECT l.id, l.name, l.phone, l.stage, l.interested_in, l.follow_up_date,
                                  DATEDIFF(CURDATE(), l.follow_up_date) AS days,
-                                 (SELECT MAX(a.created_at) FROM crm_activities a WHERE a.lead_id = l.id) AS last_contact
+                                 (SELECT MAX(a.created_at) FROM crm_activities a WHERE a.lead_id = l.id AND a.created_by IS NOT NULL) AS last_contact
                             FROM crm_leads l
                            WHERE l.assigned_to = ? AND l.stage NOT IN ('lost','delivered') AND l.follow_up_date < CURDATE()
                         ORDER BY l.follow_up_date ASC, l.id ASC LIMIT 60", [$uid]);

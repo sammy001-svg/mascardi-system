@@ -1,0 +1,105 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Automatic messages to leads (modules/crm/auto_messages.php).
+   Built on leads.css (.ld-*) and crm_analytics.css (.ca-*); this adds the
+   on/off state, the notices, the two message cards with a WhatsApp preview,
+   the sending rules, and the queue and log tables.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.am-state { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 11px;
+    font-size: 13px; font-weight: 700; border: 1px solid var(--border); background: var(--surface); color: var(--text-3); }
+.am-state .dot { width: 9px; height: 9px; border-radius: 50%; background: #9ca3af; }
+.am-state.on { color: #0a6b52; border-color: rgba(18, 163, 127, .35); background: rgba(18, 163, 127, .08); }
+.am-state.on .dot { background: #12a37f; box-shadow: 0 0 0 4px rgba(18, 163, 127, .18); }
+[data-theme="dark"] .am-state.on { color: #5fe0b5; }
+
+/* Notices */
+.am-alerts { display: grid; gap: 8px; margin: 0 0 16px; }
+.am-alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2); }
+.am-alert > i { margin-top: 3px; flex: 0 0 auto; }
+.am-alert b { color: var(--text); }
+.am-alert a { font-weight: 700; }
+.am-alert.warn { background: rgba(214, 140, 18, .08); border-color: rgba(214, 140, 18, .32); }
+.am-alert.warn > i { color: #c27c0e; }
+.am-alert.bad  { background: rgba(220, 38, 38, .07); border-color: rgba(220, 38, 38, .3); }
+.am-alert.bad > i { color: #dc2626; }
+.am-alert.info { background: rgba(53, 99, 217, .07); border-color: rgba(53, 99, 217, .25); }
+.am-alert.info > i { color: #3563d9; }
+
+/* The two messages */
+.am-msgs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+.am-msg .ca-panel-h .form-switch { margin: 0 0 0 auto; padding-left: 2.6em; }
+.am-msg .ca-panel-h .form-switch .form-check-input { width: 2.6em; height: 1.35em; cursor: pointer; }
+.am-when { font-size: 12.5px; color: var(--text-2); margin: 0 0 12px; }
+.am-when b { color: var(--text); }
+
+.am-chat { border-radius: 14px; padding: 14px 14px 12px; margin-bottom: 14px; background: #efe7dd;
+    background-image: radial-gradient(rgba(0, 0, 0, .035) 1px, transparent 1px); background-size: 14px 14px; }
+[data-theme="dark"] .am-chat { background-color: #0b141a; background-image: radial-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px); }
+.am-chat-h { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; color: #54656f; margin-bottom: 8px; }
+.am-chat-h i { color: #25d366; font-size: 14px; }
+[data-theme="dark"] .am-chat-h { color: #8696a0; }
+.am-bubble { position: relative; margin-left: auto; max-width: 94%; width: fit-content; padding: 8px 10px 20px; border-radius: 10px 0 10px 10px;
+    background: #d9fdd3; color: #111b21; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; word-wrap: break-word;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, .1); }
+.am-bubble::after { content: ''; position: absolute; top: 0; right: -7px; border-width: 0 0 9px 8px; border-style: solid;
+    border-color: transparent transparent transparent #d9fdd3; }
+[data-theme="dark"] .am-bubble { background: #005c4b; color: #e9edef; }
+[data-theme="dark"] .am-bubble::after { border-left-color: #005c4b; }
+.am-bubble time { position: absolute; right: 8px; bottom: 4px; font-size: 10.5px; color: #667781; }
+[data-theme="dark"] .am-bubble time { color: rgba(233, 237, 239, .6); }
+.am-bubble time i { color: #53bdeb; margin-left: 3px; }
+.am-bubble .opt { display: block; margin-top: 8px; color: #54656f; font-size: 12.5px; }
+[data-theme="dark"] .am-bubble .opt { color: rgba(233, 237, 239, .7); }
+
+.am-field { margin-bottom: 12px; }
+.am-field > label, .am-rule > label { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--text-3); margin-bottom: 5px; }
+.am-field textarea { min-height: 128px; font-size: 13.5px; line-height: 1.5; border-radius: 11px; }
+.am-field .form-control, .am-rule .form-control, .am-rule .form-select { border-radius: 10px; }
+.am-field .hint, .am-rule .hint { font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+.am-field code { font-size: 11.5px; }
+.am-stages { display: flex; gap: 6px; flex-wrap: wrap; }
+.am-stages span { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: rgba(var(--c), .12); color: rgb(var(--c)); }
+
+/* Sending rules */
+.am-rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 18px; }
+.am-rule.wide { grid-column: span 2; }
+.am-rule .form-check { margin: 4px 0 0; }
+.am-rule .form-check-label { font-size: 13px; color: var(--text); }
+.am-ch { display: flex; align-items: center; gap: 6px; font-size: 11.5px; margin-top: 3px; color: var(--text-3); }
+.am-ch.ok { color: #0a7a5a; } .am-ch.bad { color: #b8281f; }
+.am-master { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; margin-bottom: 16px;
+    background: var(--surface-alt); border: 1px solid var(--border); }
+.am-master .form-switch { margin: 0; padding-left: 3.2em; }
+.am-master .form-switch .form-check-input { width: 3.2em; height: 1.65em; margin-left: -3.2em; cursor: pointer; }
+.am-master b { display: block; font-size: 14.5px; color: var(--text); }
+.am-master span { font-size: 12.5px; color: var(--text-3); }
+.am-save { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.am-save span { margin-right: auto; font-size: 12px; color: var(--text-3); }
+
+/* Queue, log, opted out */
+.am-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.am-table th { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3);
+    padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.am-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text); }
+.am-table tr:last-child td { border-bottom: 0; }
+.am-table td small { display: block; color: var(--text-3); font-size: 11.5px; }
+.am-table a { color: var(--text); font-weight: 700; text-decoration: none; }
+.am-table a:hover { color: var(--brand); }
+.am-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap;
+    background: var(--surface-alt); color: var(--text-3); }
+.am-chip.ok   { background: rgba(18, 163, 127, .12); color: #0a6b52; }
+.am-chip.bad  { background: rgba(220, 38, 38, .12); color: #b91c1c; }
+.am-chip.warn { background: rgba(214, 140, 18, .14); color: #8a5a12; }
+.am-chip.info { background: rgba(53, 99, 217, .12); color: #1c3f9c; }
+[data-theme="dark"] .am-chip.ok { color: #5fe0b5; } [data-theme="dark"] .am-chip.bad { color: #ff8a80; }
+[data-theme="dark"] .am-chip.warn { color: #f5c46b; } [data-theme="dark"] .am-chip.info { color: #9db8ff; }
+.am-reach { display: inline-flex; gap: 8px; color: var(--text-3); }
+.am-reach .on { color: #25a35a; }
+.am-err { color: #b8281f; font-size: 12px; }
+.am-scroll { max-height: 460px; overflow: auto; }
+
+@media (max-width: 1199px) { .am-rules { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 991px)  { .am-msgs { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 575px)  { .am-rules { grid-template-columns: minmax(0, 1fr); } .am-rule.wide { grid-column: auto; } }

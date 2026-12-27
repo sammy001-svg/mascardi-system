@@ -44,6 +44,7 @@ const LEAD_OWNED_TABLES = [
     // opens that page. leadTableExists() covers both cases.
     'crm_test_drives',
     'crm_lead_nudges',
+    'crm_auto_messages',
     'crm_lead_documents',
     'crm_kyc_requests',
     'crm_lead_deposits',

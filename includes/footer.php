@@ -130,6 +130,26 @@ img[loading="lazy"].img-loaded{background:none;animation:none}
     } catch (e) {}
 }());
 </script>
+<?php if (getSetting('crm_auto_enabled', '0') === '1'): ?>
+<script>
+/* Karl's automatic messages to leads go out a few at a time through the day
+   (modules/crm/_automsg.php). An open page asks every ten minutes; the server
+   sends at most every eight minutes, one pass at a time, however many ask. */
+(function () {
+    var url = <?= json_encode(BASE_URL . '/modules/crm/api/auto_messages_tick.php') ?>, k = 'msc_am_tick';
+    function tick() {
+        try {
+            var now = Date.now(), last = +(localStorage.getItem(k) || 0);
+            if (now - last < 600000) return;
+            localStorage.setItem(k, String(now));
+            fetch(url, { method: 'POST', credentials: 'same-origin', keepalive: true });
+        } catch (e) {}
+    }
+    tick();
+    setInterval(tick, 600000);
+}());
+</script>
+<?php endif; ?>
 <?php
     // Time on the system, for those whose working day the reports look at.
     require_once __DIR__ . '/presence.php';
