@@ -56,6 +56,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $newId = (int)$db->lastInsertId();
             logActivity('create','crm_leads',$newId,"New lead: $name");
+            // Who typed it in: what the Customer Relations lead target counts.
+            require_once __DIR__ . '/_compliance.php';
+            crmcStampCreatedBy($db, $newId);
 
             require_once __DIR__ . '/../../includes/notifications.php';
 

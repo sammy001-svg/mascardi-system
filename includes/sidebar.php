@@ -524,6 +524,11 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            data-label="Sales &amp; CRM Reports">
             <i class="fa fa-chart-column"></i><span>Sales &amp; CRM Reports</span>
         </a>
+        <a href="<?= BASE_URL ?>/modules/crm/compliance.php"
+           class="nav-item <?= isActive('/modules/crm/compliance') ?>"
+           data-label="CR Compliance">
+            <i class="fa fa-user-check"></i><span>CR Compliance</span>
+        </a>
         <?php else: ?>
 
         <?php if (canAccess('clients')): ?>
@@ -571,6 +576,11 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            class="nav-item <?= isActive('/modules/crm/targets') ?>"
            data-label="CRM Targets">
             <i class="fa fa-bullseye"></i><span>CRM Targets</span>
+        </a>
+        <a href="<?= BASE_URL ?>/modules/crm/compliance.php"
+           class="nav-item <?= isActive('/modules/crm/compliance') ?>"
+           data-label="CR Compliance">
+            <i class="fa fa-user-check"></i><span>CR Compliance</span>
         </a>
         <?php endif; ?>
         <?php endif; ?>

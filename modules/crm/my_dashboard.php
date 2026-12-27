@@ -135,6 +135,29 @@ $quick = array_values(array_filter([
 ]));
 $quick = array_slice($quick, 0, 6);
 
+/* ── The lead target (_compliance.php) ───────────────────────────────────── */
+/* An agent sees their own week first thing; the general manager and the
+   administrators see every agent's, with the ones behind in red. */
+require_once __DIR__ . '/_compliance.php';
+$cmp = null; $cmpList = []; $cmpTeam = null;
+try {
+    if ($role === 'customer_relations') {
+        crmcEnsureSchema($db);
+        $agentRow = ['id' => $uid, 'name' => (string)$me['name'], 'created_at' => null];
+        try {
+            $st = $db->prepare("SELECT created_at FROM users WHERE id = ?");
+            $st->execute([$uid]);
+            $agentRow['created_at'] = $st->fetchColumn() ?: null;
+        } catch (\Throwable $e) {}
+        $cmp     = crmcAgentStatus($db, $agentRow);
+        $cmpList = $cmp['inactive'] > 0 ? crmcInactiveLeads($db, $uid, $cmp['inactive_days'], 8) : [];
+    } elseif (crmcCanView()) {
+        $cmpTeam = crmcWeekReport($db, crmcClock($db)['monday']);
+    }
+} catch (\Throwable $e) {
+    error_log('dashboard compliance: ' . $e->getMessage());
+}
+
 $hour     = (int)$D['now']->format('G');
 $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
 $first    = trim(explode(' ', trim((string)$me['name']))[0] ?? '') ?: 'there';
@@ -205,6 +228,89 @@ include __DIR__ . '/../../includes/header.php';
     </div>
     <?php endif; ?>
 </section>
+
+<?php if ($cmp):
+    $cBehind = $cmp['behind'];
+    $cPct    = $cmp['target7'] > 0 ? min(100, (int)round($cmp['added7'] / $cmp['target7'] * 100)) : 100;
+    $lw      = $cmp['lastWeek'];
+?>
+<!-- ── The agent's week: the lead target ───────────────────────────────── -->
+<section class="wk-card cmp-card<?= $cBehind ? ' is-red' : '' ?>" id="cmp">
+    <div class="cmp-card-head">
+        <h2><i class="fa fa-bullseye" aria-hidden="true"></i>Your week</h2>
+        <span class="text-muted small">At least <?= (int)$cmp['target_weekly'] ?> new leads a week, and every lead contacted within <?= (int)$cmp['inactive_days'] ?> days</span>
+        <span class="cmp-status">
+            <i class="fa <?= $cmp['onLeave'] ? 'fa-umbrella-beach' : ($cBehind ? 'fa-triangle-exclamation' : 'fa-circle-check') ?>" aria-hidden="true"></i>
+            <?= $cmp['onLeave'] ? 'On leave' : ($cBehind ? 'Behind' : 'On target') ?>
+        </span>
+    </div>
+    <div class="cmp-card-body">
+        <div class="cmp-ring" style="--p:<?= $cPct ?>" role="img" aria-label="<?= (int)$cmp['added7'] ?> of <?= (int)$cmp['target7'] ?> leads in the last 7 days">
+            <b><?= (int)$cmp['added7'] ?></b><span>of <?= (int)$cmp['target7'] ?> leads</span>
+        </div>
+        <div class="cmp-facts">
+            <div class="cmp-fact<?= $cmp['short7'] > 0 ? ' bad' : '' ?>">
+                <b><?= $cmp['short7'] > 0 ? (int)$cmp['short7'] : '<i class="fa fa-check" aria-hidden="true"></i>' ?></b>
+                <span><?= $cmp['short7'] > 0 ? 'more leads needed for the last 7 days' : 'lead target met for the last 7 days' ?></span>
+            </div>
+            <div class="cmp-fact">
+                <b><?= (int)$cmp['weekAdded'] ?> / <?= (int)$cmp['weekTarget'] ?></b>
+                <span>this week so far, <?= (int)$cmp['daysLeft'] ?> working day<?= $cmp['daysLeft'] === 1 ? '' : 's' ?> left</span>
+            </div>
+            <div class="cmp-fact">
+                <b><?= (int)$cmp['activities7'] ?></b>
+                <span>calls, messages and notes logged in 7 days</span>
+            </div>
+            <div class="cmp-fact<?= $cmp['inactive'] > 0 ? ' bad' : '' ?>">
+                <b><?= (int)$cmp['inactive'] ?></b>
+                <span>lead<?= $cmp['inactive'] === 1 ? '' : 's' ?> with no contact for <?= (int)$cmp['inactive_days'] ?>+ days</span>
+            </div>
+            <div class="cmp-fact<?= $cmp['overdue'] > 0 ? ' bad' : '' ?>">
+                <b><?= (int)$cmp['overdue'] ?></b>
+                <span>overdue follow-up<?= $cmp['overdue'] === 1 ? '' : 's' ?></span>
+            </div>
+        </div>
+    </div>
+    <?php if ($cmpList): ?>
+    <div class="cmp-quiet">
+        <div class="cmp-quiet-k">Gone quiet: call these and log it on the lead</div>
+        <div class="cmp-quiet-list">
+            <?php foreach ($cmpList as $q): ?>
+            <a href="<?= $b ?>/modules/crm/view_lead.php?id=<?= (int)$q['id'] ?>"><span><?= e($q['name']) ?></span><em><?= (int)$q['silent_days'] ?> days</em></a>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+    <div class="cmp-card-foot">
+        <?php if ($lw): ?>
+        <span class="cmp-last <?= (int)$lw['met'] ? 'ok' : 'bad' ?>">
+            Last week: <?= (int)$lw['leads_added'] ?> of <?= (int)$lw['target'] ?> leads<?= (int)$lw['met'] ? ', target met' : ', reported to management' ?>
+        </span>
+        <?php else: ?>
+        <span class="text-muted small">Your weekly result is reported to management every Monday.</span>
+        <?php endif; ?>
+        <?php if (canWrite('crm')): ?>
+        <a class="cmp-btn<?= $cBehind ? '' : ' ghost' ?>" href="<?= $b ?>/modules/crm/add_lead.php"><i class="fa fa-user-plus" aria-hidden="true"></i>Add a lead</a>
+        <?php endif; ?>
+    </div>
+</section>
+<?php endif; ?>
+
+<?php if ($cmpTeam && $cmpTeam['rows']): ?>
+<!-- ── Every agent's week, for management ──────────────────────────────── -->
+<section class="wk-card cmp-team">
+    <h2><i class="fa fa-user-check" aria-hidden="true"></i>Customer Relations this week</h2>
+    <span class="text-muted small"><?= (int)$cmpTeam['totals']['met'] ?> of <?= (int)$cmpTeam['totals']['agents'] ?> on target so far</span>
+    <div class="names">
+        <?php foreach (array_slice($cmpTeam['rows'], 0, 10) as $r): ?>
+        <span class="cmp-name <?= $r['met'] ? 'ok' : 'bad' ?>" title="<?= (int)$r['activities'] ?> activities, <?= (int)$r['inactive'] ?> inactive leads">
+            <?= e(strtok($r['name'], ' ')) ?> <?= (int)$r['added'] ?>/<?= (int)$r['target'] ?>
+        </span>
+        <?php endforeach; ?>
+    </div>
+    <a class="wk-link" href="<?= $b ?>/modules/crm/compliance.php">Full report <i class="fa fa-arrow-right" aria-hidden="true"></i></a>
+</section>
+<?php endif; ?>
 
 <!-- ── The four figures ────────────────────────────────────────────────── -->
 <div class="wk-grid wk-stats">

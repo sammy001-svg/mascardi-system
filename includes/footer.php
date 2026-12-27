@@ -115,6 +115,22 @@ img[loading="lazy"].img-loaded{background:none;animation:none}
 <?php endif; ?>
 <?php /* Forms open in a pop-up over the page; see the notes at the top of it. */ ?>
 <script src="<?= BASE_URL ?>/assets/js/modal-forms.js?v=<?= (int) @filemtime(BASE_PATH . '/assets/js/modal-forms.js') ?>"></script>
+<?php if (empty($__modal) && isLoggedIn()): ?>
+<script>
+/* Starts the day's Customer Relations compliance run in the background, once a
+   day from this browser (modules/crm/_compliance.php). The server runs each day
+   and week once, however many browsers ask. */
+(function () {
+    try {
+        var d = new Date(), k = 'msc_cmp_tick',
+            day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+        if (localStorage.getItem(k) === day) return;
+        localStorage.setItem(k, day);
+        fetch(<?= json_encode(BASE_URL . '/modules/crm/api/compliance_tick.php') ?>, { method: 'POST', credentials: 'same-origin', keepalive: true });
+    } catch (e) {}
+}());
+</script>
+<?php endif; ?>
 <?php if (isset($extraJs)) echo $extraJs; ?>
 <?php if (isset($extraModal)) echo $extraModal; ?>
 <?php if (!empty($__modal)): /* a page shown in a pop-up has no install prompt or service worker of its own */ ?>

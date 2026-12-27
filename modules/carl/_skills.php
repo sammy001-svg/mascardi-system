@@ -1200,6 +1200,10 @@ function carlCreateLead(PDO $db, array $user, array $got): array
            ->execute([$got['name'], $got['phone'], $owner ?: null,
                       'Added by ' . CARL_NAME . ' for ' . $user['name'] . ' on ' . date('j M Y') . '.']);
         $leadId = (int)$db->lastInsertId();
+        // Asked for by a person: it counts as that person's entry towards
+        // the Customer Relations lead target.
+        require_once BASE_PATH . '/modules/crm/_compliance.php';
+        crmcStampCreatedBy($db, $leadId);
     } catch (\Throwable $e) {
         error_log('carlCreateLead: ' . $e->getMessage());
         return ['skill' => 'add_lead', 'done' => true,

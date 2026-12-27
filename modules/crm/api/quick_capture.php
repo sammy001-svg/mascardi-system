@@ -58,6 +58,9 @@ try {
 
     $leadId = (int)$db->lastInsertId();
     logActivity('create', 'crm_leads', $leadId, "Walk-in quick capture: {$name}");
+    // Who typed it in: what the Customer Relations lead target counts.
+    require_once __DIR__ . '/../_compliance.php';
+    crmcStampCreatedBy($db, $leadId);
 
     echo json_encode([
         'success' => true,

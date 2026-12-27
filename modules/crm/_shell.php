@@ -240,6 +240,9 @@ function crmNav(): array
              'url' => $b . '/modules/crm/team_performance.php', 'match' => '/modules/crm/team_performance'],
             ['label' => 'Targets', 'icon' => 'fa-bullseye', 'allow' => $mgr,
              'url' => $b . '/modules/crm/targets.php', 'match' => '/modules/crm/targets'],
+            // Who is entering leads and working them; the red list. See _compliance.php.
+            ['label' => 'CR Compliance', 'icon' => 'fa-user-check', 'allow' => $mgr,
+             'url' => $b . '/modules/crm/compliance.php', 'match' => '/modules/crm/compliance'],
             ['label' => 'My Settings', 'icon' => 'fa-user-gear', 'key' => 'crm',
              'url' => $b . '/modules/crm/settings.php', 'match' => '/modules/crm/settings'],
         ]],

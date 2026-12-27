@@ -166,6 +166,7 @@ if ($step === 3) {
     }
 
     require_once __DIR__ . '/_dupes.php';
+    require_once __DIR__ . '/_compliance.php';
     $seenPhones = $seenEmails = [];
     $batch     = uniqid('imp_', true);
     $imported  = 0;
@@ -225,6 +226,10 @@ if ($step === 3) {
                 $name, $phone, $email, $source, $interestedIn,
                 $budget, $notes, $assignTo, $batch, $now, $now,
             ]);
+            // Credited to whoever imported the file: an agent importing their
+            // own list has entered those leads; a manager importing for the
+            // team has not entered them for anybody.
+            crmcStampCreatedBy($db, (int)$db->lastInsertId());
             $imported++;
         } catch (\Throwable $ex) {
             $failed[] = ['row' => $rowNum + 2, 'name' => $name, 'reason' => $ex->getMessage()];

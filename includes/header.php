@@ -992,5 +992,14 @@ if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
 </div>
 <?php endif; ?>
 
+<?php /* A Customer Relations agent who is behind on the weekly lead target, or
+         has leads gone quiet, sees it on every page of the portal, and gets a
+         pop-up to acknowledge on the first page of a day they have a warning.
+         See modules/crm/_compliance_banner.php. */
+if (!$__modal && $__crm && authRole() === 'customer_relations') {
+    require_once BASE_PATH . '/modules/crm/_compliance_banner.php';
+    crmcBanner();
+} ?>
+
 <!-- ── Page Content ───────────────────────────────────── -->
 <div class="page-body">
