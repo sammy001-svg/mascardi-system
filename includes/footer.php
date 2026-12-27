@@ -130,7 +130,11 @@ img[loading="lazy"].img-loaded{background:none;animation:none}
     } catch (e) {}
 }());
 </script>
-<?php endif; ?>
+<?php
+    // Time on the system, for those whose working day the reports look at.
+    require_once __DIR__ . '/presence.php';
+    if (presenceTracked()) echo presenceScript();
+endif; ?>
 <?php if (isset($extraJs)) echo $extraJs; ?>
 <?php if (isset($extraModal)) echo $extraModal; ?>
 <?php if (!empty($__modal)): /* a page shown in a pop-up has no install prompt or service worker of its own */ ?>

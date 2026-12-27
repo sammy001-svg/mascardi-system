@@ -236,6 +236,9 @@ function crmNav(): array
         ['group' => 'Performance', 'icon' => 'fa-chart-line', 'items' => [
             ['label' => $home ? 'My Reports' : 'CRM Reports', 'icon' => 'fa-chart-line', 'key' => 'crm',
              'url' => $b . '/modules/crm/reports.php', 'match' => '/modules/crm/reports'],
+            // One agent at a time: activity, follow-ups, leads per week, time on the system. See _agent_report.php.
+            ['label' => $home ? 'My CR Report' : 'CR Reports', 'icon' => 'fa-id-card', 'key' => 'crm', 'allow' => $home || $mgr,
+             'url' => $b . '/modules/crm/agent_reports.php', 'match' => '/modules/crm/agent_report'],
             ['label' => 'Team Performance', 'icon' => 'fa-chart-column', 'allow' => $mgr,
              'url' => $b . '/modules/crm/team_performance.php', 'match' => '/modules/crm/team_performance'],
             ['label' => 'Targets', 'icon' => 'fa-bullseye', 'allow' => $mgr,

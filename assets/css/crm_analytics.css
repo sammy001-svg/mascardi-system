@@ -1,0 +1,148 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   CRM analytics (modules/crm/reports.php).
+
+   Loaded with leads.css, whose header, buttons, figures and tabs it shares, so
+   the analytics read as part of the same Sales & CRM pages. This sheet adds the
+   panels, the team table, the activity bars, the heatmap of when the team
+   works, the discipline tiles and the activity feed. Colours from theme.css;
+   panels frost with the glass interface like every other card.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.ca { --ca-r: 18px; }
+.ca .s-all { --t-rgb: var(--brand-rgb); --t-ink: var(--brand); }
+
+.ca-periods { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.ca-periods .ld-tabs { flex: 1; min-width: 0; margin-bottom: 0; }
+.ca-periods > .dropdown { flex: 0 0 auto; padding-top: 2px; }
+.ca-periods > .dropdown .ld-tab { cursor: pointer; font-family: inherit; }
+.ca-who { height: 38px; border-radius: 11px; min-width: 200px; font-size: 13px; }
+
+.ca-delta { display: inline-flex !important; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px !important; font-weight: 700; white-space: nowrap; }
+.ca-delta.up   { color: #0a8a65 !important; }
+.ca-delta.down { color: #c8352b !important; }
+.ca-delta.flat { color: var(--text-3) !important; }
+[data-theme="dark"] .ca-delta.up   { color: #4fd8a8 !important; }
+[data-theme="dark"] .ca-delta.down { color: #ff8f86 !important; }
+
+/* Panels */
+.ca-row { display: grid; gap: 16px; margin-bottom: 16px; }
+.ca-row.a { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.ca-row.b { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ca-row.c { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); }
+.ca-panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--ca-r); box-shadow: var(--sh-sm);
+    display: flex; flex-direction: column; min-width: 0; margin-bottom: 0;
+}
+.ca-panel.full { margin-bottom: 16px; }
+.ca-panel-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 16px 10px; }
+.ca-panel-h h2 { margin: 0; font-size: 14.5px; font-weight: 800; color: var(--text); display: flex; align-items: center; gap: 9px; }
+.ca-panel-h h2 .ic { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 12.5px;
+    background: rgba(var(--t-rgb, var(--brand-rgb)), .12); color: rgb(var(--t-rgb, var(--brand-rgb))); }
+.ca-panel-h .aside { margin-left: auto; font-size: 12px; color: var(--text-3); }
+.ca-panel-b { padding: 4px 16px 16px; flex: 1; min-width: 0; }
+.ca-plot { position: relative; height: 280px; }
+.ca-key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+.ca-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ca-key i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.ca-key i.line { height: 3px; border-radius: 2px; }
+.ca-none { padding: 26px 10px; text-align: center; color: var(--text-3); font-size: 13px; }
+
+/* Horizontal bars: the pipeline, the activity mix, the lost reasons */
+.ca-bars { display: grid; gap: 9px; }
+.ca-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: 13px; }
+.ca-bar b { color: var(--text); font-weight: 600; display: flex; align-items: center; gap: 7px; min-width: 0; }
+.ca-bar b i.fa { width: 14px; text-align: center; color: var(--c, var(--brand)); }
+.ca-bar b span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ca-bar em { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--text); white-space: nowrap; text-align: right; }
+.ca-bar em small { font-weight: 500; color: var(--text-3); margin-left: 4px; }
+.ca-track { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; }
+.ca-track i { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--brand)); }
+.ca-pipe-total { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text-2); }
+.ca-pipe-total b { color: var(--text); }
+
+/* The team */
+.ca-team { margin: 0; font-size: 13px; }
+.ca-team > thead > tr > th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; vertical-align: bottom; }
+.ca-team > tbody > tr > td { vertical-align: middle; padding-top: 11px; padding-bottom: 11px; border-color: var(--border); }
+.ca-team tr.is-red > td { background: rgba(220, 38, 38, .05) !important; }
+.ca-team tr.is-red > td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+.ca-person { display: flex; align-items: center; gap: 10px; min-width: 170px; }
+.ca-av { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; color: #fff;
+    background: linear-gradient(135deg, var(--brand), #d9ab55); }
+.ca-person b { display: block; color: var(--text); font-weight: 700; white-space: nowrap; }
+.ca-role { display: inline-block; margin-top: 1px; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--surface-alt); color: var(--text-2); }
+.ca-role.cr { background: rgba(var(--brand-rgb), .12); color: var(--brand); }
+[data-theme="dark"] .ca-role.cr { color: #f08aa6; }
+.ca-target { min-width: 120px; }
+.ca-target .v { font-weight: 800; color: var(--text); }
+.ca-target .v.bad { color: #c8352b; }
+.ca-target .v.ok { color: #0a8a65; }
+[data-theme="dark"] .ca-target .v.bad { color: #ff8f86; }
+[data-theme="dark"] .ca-target .v.ok { color: #4fd8a8; }
+.ca-meter { height: 6px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; margin-top: 5px; }
+.ca-meter i { display: block; height: 100%; border-radius: inherit; background: var(--c, #12a37f); }
+.ca-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 3px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.ca-acts span { display: inline-flex; align-items: center; gap: 3px; }
+.ca-num { font-weight: 800; color: var(--text); }
+.ca-bad { color: #c8352b; font-weight: 800; }
+[data-theme="dark"] .ca-bad { color: #ff8f86; }
+.ca-muted { color: var(--text-3); }
+
+/* When the team works */
+.ca-heat { display: grid; grid-template-columns: 34px repeat(14, minmax(0, 1fr)); gap: 3px; font-size: 10px; }
+.ca-heat .hl { color: var(--text-3); text-align: center; padding-bottom: 2px; }
+.ca-heat .dl { color: var(--text-2); font-weight: 600; display: flex; align-items: center; }
+.ca-heat .c { aspect-ratio: 1.3 / 1; border-radius: 4px; background: rgba(var(--brand-rgb), calc(.06 + var(--v, 0) * .9)); }
+.ca-heat-key { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11px; color: var(--text-3); }
+.ca-heat-key i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+
+/* Discipline */
+.ca-disc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ca-tile { padding: 12px; border-radius: 13px; background: var(--surface-alt); border: 1px solid var(--border); }
+.ca-tile b { display: block; font-size: 20px; font-weight: 800; color: var(--text); line-height: 1.1; }
+.ca-tile span { display: block; font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+.ca-tile.bad { border-color: rgba(220, 38, 38, .3); background: rgba(220, 38, 38, .06); }
+.ca-tile.bad b { color: #c8352b; }
+.ca-tile.ok b { color: #0a8a65; }
+[data-theme="dark"] .ca-tile.bad b { color: #ff8f86; }
+[data-theme="dark"] .ca-tile.ok b { color: #4fd8a8; }
+
+/* Sources */
+.ca-src { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ca-src th { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); padding: 6px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ca-src td { padding: 8px 6px; border-bottom: 1px solid var(--border); color: var(--text); }
+.ca-src tr:last-child td { border-bottom: 0; }
+.ca-conv { display: inline-block; min-width: 46px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    background: rgba(18, 163, 127, .12); color: #0a6b52; }
+[data-theme="dark"] .ca-conv { color: #8be3c9; }
+
+/* Test drives and the feed */
+.ca-td { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ca-feed { display: grid; gap: 2px; max-height: 360px; overflow-y: auto; }
+.ca-feed a, .ca-feed div.row0 { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 6px; border-radius: 10px;
+    text-decoration: none !important; color: var(--text) !important; }
+.ca-feed a:hover { background: var(--surface-alt); }
+.ca-feed .ic { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 12px;
+    background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); }
+.ca-feed .tx { min-width: 0; font-size: 12.5px; line-height: 1.35; }
+.ca-feed .tx b { font-weight: 700; }
+.ca-feed .tx span { display: block; color: var(--text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ca-feed time { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+
+/* The report pop-up */
+.ca-opts { display: grid; gap: 10px; }
+.ca-opt { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; margin: 0; }
+.ca-opt input { margin-top: 3px; accent-color: var(--brand); width: 16px; height: 16px; }
+.ca-opt b { display: block; font-size: 13.5px; color: var(--text); }
+.ca-opt span { font-size: 12px; color: var(--text-2); }
+.ca-scope { padding: 12px 14px; border-radius: 13px; background: var(--brand-soft); color: var(--text); font-size: 13px; margin-bottom: 14px; }
+.ca-scope b { color: var(--brand); }
+[data-theme="dark"] .ca-scope b { color: #f08aa6; }
+
+@media (max-width: 1199.98px) {
+    .ca-row.a, .ca-row.b, .ca-row.c { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 575.98px) {
+    .ca-td, .ca-disc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ca-heat { grid-template-columns: 28px repeat(14, minmax(0, 1fr)); gap: 2px; }
+}

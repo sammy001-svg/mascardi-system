@@ -182,8 +182,10 @@ function crmcWorkingDays(string $from, string $to): array
  * to the working days they were there for. 0 means none at all (on leave the
  * whole time, or not yet with us).
  */
-function crmcTargetFor(PDO $db, array $agent, string $from, string $to, int $weekly): array
+function crmcTargetFor(PDO $db, array $agent, string $from, string $to, int $weekly, bool $capWeek = true): array
 {
+    // $capWeek false: a longer stretch (a month, a quarter) is held to the
+    // weekly target for every six working days in it, not to one week's.
     $days = crmcWorkingDays($from, $to);
     $base = count($days);
     if ($base === 0) return ['target' => 0, 'leave' => 0];
@@ -205,7 +207,7 @@ function crmcTargetFor(PDO $db, array $agent, string $from, string $to, int $wee
         $there++;
     }
     // The full week is six working days; the rolling seven days are six too.
-    return ['target' => $there <= 0 ? 0 : (int)ceil($weekly * min($there, 6) / 6), 'leave' => count($leave)];
+    return ['target' => $there <= 0 ? 0 : (int)ceil($weekly * ($capWeek ? min($there, 6) : $there) / 6), 'leave' => count($leave)];
 }
 
 /**
@@ -452,6 +454,9 @@ function crmcDailyRun(PDO $db): ?array
     }
     $sum = count($agents) . ' agents checked; ' . $volume . ' behind on leads, ' . $inactive . ' with inactive leads, '
          . $overdue . ' with overdue follow-ups.';
+    // Housekeeping while we are here: time-on-system sessions past keeping.
+    require_once BASE_PATH . '/includes/presence.php';
+    presencePrune($db);
     try { $db->prepare("UPDATE crm_compliance_runs SET summary = ? WHERE job = 'daily' AND period_key = ?")->execute([$sum, $C['today']]); } catch (\Throwable $e) {}
     return ['agents' => count($agents), 'volume' => $volume, 'inactive' => $inactive, 'overdue' => $overdue];
 }

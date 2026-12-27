@@ -524,6 +524,11 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            data-label="Sales &amp; CRM Reports">
             <i class="fa fa-chart-column"></i><span>Sales &amp; CRM Reports</span>
         </a>
+        <a href="<?= BASE_URL ?>/modules/crm/agent_reports.php"
+           class="nav-item <?= isActive('/modules/crm/agent_report') ?>"
+           data-label="CR Reports">
+            <i class="fa fa-id-card"></i><span>CR Reports</span>
+        </a>
         <a href="<?= BASE_URL ?>/modules/crm/compliance.php"
            class="nav-item <?= isActive('/modules/crm/compliance') ?>"
            data-label="CR Compliance">
@@ -566,6 +571,13 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
            data-label="Leads">
             <i class="fa fa-user-plus"></i><span>Leads</span>
         </a>
+        <?php if (hasRole(['admin','general_manager','sales_manager','customer_relations'])): ?>
+        <a href="<?= BASE_URL ?>/modules/crm/agent_reports.php"
+           class="nav-item <?= isActive('/modules/crm/agent_report') ?>"
+           data-label="<?= authRole() === 'customer_relations' ? 'My CR Report' : 'CR Reports' ?>">
+            <i class="fa fa-id-card"></i><span><?= authRole() === 'customer_relations' ? 'My CR Report' : 'CR Reports' ?></span>
+        </a>
+        <?php endif; ?>
         <?php if (hasRole(['admin','general_manager','sales_manager'])): ?>
         <a href="<?= BASE_URL ?>/modules/crm/team_performance.php"
            class="nav-item <?= isActive('/modules/crm/team_performance') ?>"

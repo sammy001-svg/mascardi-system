@@ -148,12 +148,24 @@ $recentClosed = $q("SELECT l.id, l.name, l.stage, l.budget, l.lost_reason, u.nam
 $agents = [];
 if (!$isAgent) {
     try {
-        $agents = $db->query("SELECT DISTINCT u.id, u.name FROM users u JOIN crm_leads l ON l.assigned_to = u.id
+        $agents = $db->query("SELECT DISTINCT u.id, u.name, u.role FROM users u JOIN crm_leads l ON l.assigned_to = u.id
                                WHERE l.stage NOT IN ('lost','delivered') ORDER BY u.name")->fetchAll(PDO::FETCH_ASSOC);
     } catch (\Throwable $e) { $agents = []; }
 }
 $agentName = '';
-foreach ($agents as $a) if ((int)$a['id'] === $agentF) $agentName = (string)$a['name'];
+$agentIsCr = false;
+foreach ($agents as $a) {
+    if ((int)$a['id'] !== $agentF) continue;
+    $agentName = (string)$a['name'];
+    $agentIsCr = ($a['role'] ?? '') === 'customer_relations';
+}
+// The individual Customer Relations reports (agent_reports.php): an agent's own, or the managers' view of everyone.
+$crReportUrl = null;
+if ($isAgent) {
+    $crReportUrl = $b . '/modules/crm/agent_reports.php';
+} elseif (hasRole(['general_manager', 'sales_manager'])) {
+    $crReportUrl = $b . '/modules/crm/agent_reports.php' . ($agentIsCr ? '?agent=' . $agentF : '');
+}
 
 /* ── Small helpers for the cards ─────────────────────────────────────────── */
 $short = static function (float $v): string {
@@ -209,6 +221,9 @@ include __DIR__ . '/../../includes/header.php';
     </div>
     <div class="pl-head-actions">
         <a class="pl-btn" href="<?= $b ?>/modules/crm/leads.php"><i class="fa fa-list" aria-hidden="true"></i>List view</a>
+        <?php if ($crReportUrl): ?>
+        <a class="pl-btn" href="<?= e($crReportUrl) ?>"><i class="fa fa-id-card" aria-hidden="true"></i><?= $isAgent ? 'My report' : ($agentIsCr ? e($agentName) . '’s report' : 'CR reports') ?></a>
+        <?php endif; ?>
         <?php if ($canEdit): ?>
         <a class="pl-btn primary" href="<?= $b ?>/modules/crm/add_lead.php"><i class="fa fa-plus" aria-hidden="true"></i>New lead</a>
         <?php endif; ?>
