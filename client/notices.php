@@ -10,7 +10,8 @@ $cl  = clientAuth();
 $cid = (int)$cl['id'];
 $db  = getDB();
 
-$msgs = cpRows($db, "SELECT n.*, u.name AS sender FROM client_notices n LEFT JOIN users u ON u.id = n.sent_by
+// sent_by is the sender's name as written when the message was sent.
+$msgs = cpRows($db, "SELECT n.*, n.sent_by AS sender FROM client_notices n
                       WHERE n.client_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT 200", [$cid]);
 $wa   = cpWhatsApp();
 

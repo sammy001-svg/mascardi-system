@@ -156,6 +156,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
             $settings[$key] = isset($_POST[$key]) ? '1' : '0';
         }
     }
+    // Which other channels the customer's messages go on (includes/client_notify.php).
+    foreach (['portal', 'email', 'sms'] as $ch) {
+        $key = 'client_channel_' . $ch;
+        $uStmt->execute([$key, isset($_POST[$key]) ? '1' : '0']);
+        $settings[$key] = isset($_POST[$key]) ? '1' : '0';
+    }
     setFlash('success', 'Notification settings saved.');
     redirect(BASE_URL . '/modules/settings/messaging.php?tab=notify');
 }
@@ -718,6 +724,24 @@ include __DIR__ . '/../../includes/header.php';
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
+                <?php /* The customer's other channels. The switches above decide
+                         whether the customer hears about an event at all; these
+                         decide where, besides WhatsApp. Only for numbers that
+                         belong to a client on file, and every message is recorded
+                         on their account (Clients › their account › Notifications). */
+                      require_once __DIR__ . '/../../includes/client_notify.php'; ?>
+                <div class="px-3 py-3" style="border-top:1px solid #eef0f7;background:#fafbff">
+                    <div class="fw-semibold mb-1"><i class="fa fa-satellite-dish me-1 text-primary"></i>Where else the customer hears it</div>
+                    <div class="text-muted small mb-2">For a customer on file (matched by phone), each message above also goes to:</div>
+                    <div class="d-flex flex-wrap gap-4">
+                        <?php foreach (['portal' => ['Their client portal inbox', 'fa-bell'], 'email' => ['E-mail', 'fa-envelope'], 'sms' => ['SMS (charged per message)', 'fa-comment-sms']] as $__ch => [$__lbl, $__ic]): ?>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="cc_<?= $__ch ?>" name="client_channel_<?= $__ch ?>" <?= cnAutoOn($__ch) ? 'checked' : '' ?>>
+                            <label class="form-check-label small" for="cc_<?= $__ch ?>"><i class="fa <?= $__ic ?> me-1"></i><?= e($__lbl) ?></label>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
             </div>
             <div class="card-footer bg-white d-flex align-items-center justify-content-between">

@@ -51,10 +51,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'test_
         // Deliberately the same call the real events make, so a pass here means
         // the real thing works rather than that a test harness works.
         $co = getSetting('company_name', 'Mascardi');
+        // WhatsApp only (the last argument): a test must not drop a "this is a
+        // test" message into a real client's portal inbox and e-mail.
         $ok = dispatchToClient($phone, $event,
             "This is a test message from {$co}.\n\n"
             . "If you can read this, WhatsApp notifications are working. "
-            . "No action is needed.");
+            . "No action is needed.", '', false);
 
         if ($ok) {
             $testResult = ['ok' => true, 'why' => 'Sent. It should arrive on ' . e($phone)

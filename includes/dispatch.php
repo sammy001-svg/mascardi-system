@@ -205,25 +205,41 @@ function dispatchToRoles(array $roles, string $event, array $n): void
  * @param string $link   an optional document link, appended on its own line
  * @return bool          whether it went
  */
-function dispatchToClient(string $phone, string $event, string $text, string $link = ''): bool
+function dispatchToClient(string $phone, string $event, string $text, string $link = '', bool $everyChannel = true): bool
 {
     if (!dispatchOn($event, 'client')) return false;
     if (trim($phone) === '' || trim($text) === '') return false;
 
+    $ok = false; $err = ''; $tried = false;
     try {
         require_once __DIR__ . '/whatsapp.php';
-        if (!whatsappEnabled()) return false;
-
-        $msg = rtrim($text);
-        if ($link !== '') $msg .= "\n\n" . $link;
-
-        $r = sendWhatsApp($phone, $msg, $event, 0);
-        if (!$r['ok']) error_log('dispatchToClient: ' . ($r['error'] ?? 'failed'));
-        return (bool)$r['ok'];
+        if (whatsappEnabled()) {
+            $tried = true;
+            $msg = rtrim($text);
+            if ($link !== '') $msg .= "\n\n" . $link;
+            $r   = sendWhatsApp($phone, $msg, $event, 0);
+            $ok  = (bool)$r['ok'];
+            $err = (string)($r['error'] ?? '');
+            if (!$ok) error_log('dispatchToClient: ' . ($err ?: 'failed'));
+        }
     } catch (\Throwable $e) {
         error_log('dispatchToClient: ' . $e->getMessage());
-        return false;
+        $err = $e->getMessage();
     }
+
+    // The client's other channels: a copy in their portal inbox, an e-mail and
+    // (when switched on) an SMS, all recorded on their account. Only when the
+    // number belongs to a client on file. See includes/client_notify.php.
+    if ($everyChannel) {
+        try {
+            require_once __DIR__ . '/client_notify.php';
+            cnAutoEvent($phone, $event, $text, $link, $tried ? $ok : null, $err);
+        } catch (\Throwable $e) {
+            error_log('dispatchToClient (other channels): ' . $e->getMessage());
+        }
+    }
+    // Whether the WhatsApp went, as before: callers word their message on it.
+    return $ok;
 }
 
 /**
