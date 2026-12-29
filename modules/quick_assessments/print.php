@@ -23,6 +23,15 @@ $stmt->execute([$id]);
 $a = $stmt->fetch();
 if (!$a) die('Assessment not found.');
 
+// Signed-in staff, or the customer whose car it is (client portal): the same
+// reports the portal lists for them. It used to open for anybody with the
+// address. See includes/doc_access.php.
+require_once __DIR__ . '/../../includes/doc_access.php';
+docAccessGuard(static function (int $cid) use ($db, $id): bool {
+    require_once __DIR__ . '/../../client/includes/portal.php';
+    return in_array($id, array_map(static fn($r) => (int)$r['id'], cpAssessments($db, $cid)), true);
+});
+
 $company = [
     'name'    => getSetting('company_name', 'Mascardi Showroom'),
     'address' => getSetting('company_address', 'Nairobi, Kenya'),

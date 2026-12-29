@@ -1,78 +1,136 @@
-<!DOCTYPE html>
+<?php
+/**
+ * The client portal's shell, top half: the sidebar, the top bar and the page
+ * head. Pages set, before including this:
+ *   $pageTitle  the page's name          $pageSub  a line under it (optional)
+ *   $cpNav      which menu item is lit   (dashboard, garage, purchase, finance,
+ *               bookings, history, assessments, billing, quotes, documents,
+ *               notices, profile)
+ * The look is assets/css/client_portal.css; the data client/includes/portal.php.
+ */
+require_once __DIR__ . '/portal.php';
+requireClientLogin();
+$__cl   = clientAuth();
+$__cid  = (int)$__cl['id'];
+$__db   = getDB();
+$__co   = getSetting('company_name', 'Mascardi');
+$__nav  = $cpNav ?? '';
+
+// What the menu needs: counts, and which sections this customer has at all.
+$__unread   = cpUnreadNotices($__db, $__cid);
+$__active   = (int)cpVal($__db, "SELECT COUNT(*) FROM service_bookings WHERE client_id = ? AND status NOT IN ('completed','cancelled')", [$__cid], 0);
+$__hasBuy   = (int)cpVal($__db, "SELECT COUNT(*) FROM crm_leads WHERE client_id = ? AND stage IN ('reserved','import_order','delivered')", [$__cid], 0) > 0
+           || (int)cpVal($__db, "SELECT COUNT(*) FROM consignments WHERE client_id = ?", [$__cid], 0) > 0;
+$__hasCred  = (int)cpVal($__db, "SELECT COUNT(*) FROM credit_agreements WHERE client_id = ? OR lead_id IN (SELECT id FROM crm_leads WHERE client_id = ?)", [$__cid, $__cid], 0) > 0;
+$__mgr      = cpManager($__db, $__cid);
+$__wa       = cpWhatsApp();
+
+$__groups = [
+    'Overview' => [
+        ['dashboard', 'Dashboard', 'fa-house', 'indigo', '/client/index.php', 0],
+    ],
+    'My cars' => array_values(array_filter([
+        ['garage', 'My garage', 'fa-car-side', 'sky', '/client/garage.php', 0],
+        $__hasBuy  ? ['purchase', 'My purchase', 'fa-key', 'violet', '/client/purchase.php', 0] : null,
+        $__hasCred ? ['finance', 'Finance plan', 'fa-hand-holding-dollar', 'teal', '/client/finance.php', 0] : null,
+    ])),
+    'Service' => [
+        ['bookings', 'Bookings', 'fa-calendar-check', 'orange', '/client/bookings.php', $__active],
+        ['history', 'Service history', 'fa-screwdriver-wrench', 'sky', '/client/service_history.php', 0],
+        ['assessments', 'Inspections', 'fa-clipboard-check', 'teal', '/client/assessments.php', 0],
+    ],
+    'Money' => [
+        ['billing', 'Payments & invoices', 'fa-receipt', 'emerald', '/client/invoices.php', 0],
+        ['quotes', 'Quotations', 'fa-file-lines', 'amber', '/client/quotations.php', 0],
+    ],
+    'Account' => [
+        ['documents', 'Documents', 'fa-folder-open', 'pink', '/client/documents.php', 0],
+        ['notices', 'Messages', 'fa-envelope', 'rose', '/client/notices.php', $__unread],
+        ['profile', 'My profile', 'fa-user', 'slate', '/client/profile.php', 0],
+    ],
+];
+?><!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title><?= isset($pageTitle) ? e($pageTitle) . ' — ' : '' ?><?= e(getSetting('company_name', 'Mascardi System')) ?> Client Portal</title>
-<?php /* Served from this site rather than a CDN. Two third-party origins each
-         cost a DNS lookup, a TLS handshake and a fetch before the browser is
-         allowed to paint anything at all -- which is why the page sat blank
-         and then appeared all at once. From here they are compressed and
-         cached for a year by the rules in .htaccess. */ ?>
-<?php /* The typeface, from this site. style.css used to @import it from
-         Google, which is a blocking round trip the browser cannot even
-         begin until style.css itself has arrived. */ ?>
-<link rel="preload" as="font" type="font/woff2" crossorigin
-      href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#151a36">
+<meta name="robots" content="noindex,nofollow">
+<title><?= isset($pageTitle) ? e($pageTitle) . ' · ' : '' ?><?= e($__co) ?> Client Portal</title>
+<link rel="preload" as="font" type="font/woff2" crossorigin href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
 <link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/vendor/bootstrap/bootstrap.min.css?v=5.3.3" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/vendor/fontawesome/css/all.min.css?v=6.5.0" rel="stylesheet">
-<style>
-*, body { font-family: 'Inter', sans-serif; }
-body { background: #f1f5f9; min-height: 100vh; }
-.cp-navbar { background: #1e3a5f; color: #fff; padding: 0 24px; height: 60px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 8px rgba(0,0,0,.2); position: sticky; top: 0; z-index: 100; }
-.cp-brand { font-size: 16px; font-weight: 700; color: #fff; text-decoration: none; display: flex; align-items: center; gap: 10px; }
-.cp-brand .logo-dot { width: 32px; height: 32px; background: #2563eb; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-.cp-nav a { color: rgba(255,255,255,.75); text-decoration: none; padding: 6px 12px; border-radius: 6px; font-size: 13px; transition: all .2s; }
-.cp-nav a:hover, .cp-nav a.active { color: #fff; background: rgba(255,255,255,.12); }
-.cp-main { max-width: 1100px; margin: 32px auto; padding: 0 16px; }
-.cp-welcome { background: linear-gradient(135deg, #2563eb 0%, #1e3a5f 100%); color: #fff; border-radius: 16px; padding: 28px 32px; margin-bottom: 28px; }
-.stat-card { background: #fff; border-radius: 12px; padding: 20px; display: flex; align-items: center; gap: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
-.stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
-.stat-label { font-size: 12px; color: #64748b; }
-.stat-value { font-size: 22px; font-weight: 700; color: #1e293b; }
-.card { border-radius: 12px; border: none; box-shadow: 0 1px 4px rgba(0,0,0,.07); }
-.card-header { background: #fff; border-bottom: 1px solid #f1f5f9; font-weight: 600; font-size: 13.5px; padding: 14px 20px; border-radius: 12px 12px 0 0 !important; }
-.cp-badge-unread { background: #ef4444; color: #fff; border-radius: 99px; font-size: 10px; padding: 1px 6px; font-weight: 700; }
-</style>
+<link href="<?= BASE_URL ?>/assets/css/client_portal.css?v=<?= (int)@filemtime(BASE_PATH . '/assets/css/client_portal.css') ?>" rel="stylesheet">
 </head>
-<body>
-<?php requireClientLogin(); $__cl = clientAuth(); ?>
-<nav class="cp-navbar">
-    <a href="<?= BASE_URL ?>/client/index.php" class="cp-brand">
-        <div class="logo-dot"><i class="fa fa-car-side" style="font-size:14px"></i></div>
-        <?= e(getSetting('company_name', 'Mascardi')) ?> <span style="font-weight:400;opacity:.7;margin-left:4px">Portal</span>
+<body class="cp-body">
+<div class="cp-shell" id="cpShell">
+
+<aside class="cp-side" aria-label="Portal menu">
+    <a class="cp-brand" href="<?= BASE_URL ?>/client/index.php">
+        <span class="cp-brand-mark"><i class="fa fa-car-side"></i></span>
+        <span class="nm"><b><?= e($__co) ?></b><small>Client portal</small></span>
     </a>
-    <div class="cp-nav d-flex align-items-center gap-1">
-        <?php
-        $uri = $_SERVER['REQUEST_URI'];
-        function cpActive(string $p): string { global $uri; return str_contains($uri, $p) ? 'active' : ''; }
-        ?>
-        <a href="<?= BASE_URL ?>/client/index.php"       class="<?= cpActive('client/index') ?>"><i class="fa fa-gauge me-1"></i>Dashboard</a>
-        <a href="<?= BASE_URL ?>/client/bookings.php"    class="<?= cpActive('bookings') ?>"><i class="fa fa-calendar me-1"></i>Bookings</a>
-        <a href="<?= BASE_URL ?>/client/assessments.php"     class="<?= cpActive('assessments') ?>"><i class="fa fa-list-check me-1"></i>Assessments</a>
-        <a href="<?= BASE_URL ?>/client/service_history.php" class="<?= cpActive('service_history') ?>"><i class="fa fa-wrench me-1"></i>Service</a>
-        <a href="<?= BASE_URL ?>/client/invoices.php"    class="<?= cpActive('invoices') ?>"><i class="fa fa-file-invoice me-1"></i>Invoices</a>
-        <a href="<?= BASE_URL ?>/client/documents.php"   class="<?= cpActive('documents') ?>"><i class="fa fa-folder-open me-1"></i>Documents</a>
-        <a href="<?= BASE_URL ?>/client/quotations.php"  class="<?= cpActive('quotations') ?>"><i class="fa fa-file-lines me-1"></i>Quotes</a>
-        <a href="<?= BASE_URL ?>/client/notices.php"     class="<?= cpActive('notices') ?>">
-            <i class="fa fa-bell me-1"></i>Notices
-            <?php
-            $unread = 0;
-            try { $db=getDB(); $r=$db->prepare("SELECT COUNT(*) FROM client_notices WHERE client_id=? AND is_read=0"); $r->execute([$__cl['id']]); $unread=(int)$r->fetchColumn(); } catch(\Throwable $e){}
-            if ($unread): ?><span class="cp-badge-unread"><?= $unread ?></span><?php endif; ?>
+    <nav class="cp-nav">
+        <?php foreach ($__groups as $__g => $__items): ?>
+        <div class="cp-nav-h"><?= e($__g) ?></div>
+        <?php foreach ($__items as [$__k, $__lbl, $__ic, $__tone, $__href, $__n]): ?>
+        <a href="<?= BASE_URL . $__href ?>" class="t-<?= $__tone ?><?= $__nav === $__k ? ' on' : '' ?>"<?= $__nav === $__k ? ' aria-current="page"' : '' ?>>
+            <span class="ic"><i class="fa <?= $__ic ?>"></i></span><?= e($__lbl) ?>
+            <?php if ($__n > 0): ?><span class="n"><?= $__n > 99 ? '99+' : $__n ?></span><?php endif; ?>
         </a>
-        <span style="color:rgba(255,255,255,.3);padding:0 4px">|</span>
-        <span style="color:rgba(255,255,255,.7);font-size:13px"><?= e($__cl['name']) ?></span>
-        <a href="<?= BASE_URL ?>/client/logout.php" style="color:rgba(255,255,255,.6)"><i class="fa fa-right-from-bracket"></i></a>
+        <?php endforeach; ?>
+        <?php endforeach; ?>
+    </nav>
+    <div class="cp-side-foot">
+        <div class="cp-help">
+            <small><?= $__mgr ? 'Your account manager' : 'Need a hand?' ?></small>
+            <b><?= e($__mgr ? $__mgr['name'] : 'We are here to help') ?></b>
+            <?php if ($__wa !== ''): ?>
+            <a class="cp-btn wa sm" target="_blank" rel="noopener"
+               href="https://wa.me/<?= e($__wa) ?>?text=<?= rawurlencode('Hello ' . $__co . ', this is ' . $__cl['name'] . ' from the client portal.') ?>">
+                <i class="fab fa-whatsapp"></i>Chat on WhatsApp</a>
+            <?php endif; ?>
+        </div>
+        <a href="<?= BASE_URL ?>/client/logout.php" class="cp-nav" style="display:block;margin-top:10px">
+            <span style="display:flex;align-items:center;gap:12px;padding:9px 10px;color:#94a3b8;font-size:13px;font-weight:600">
+                <i class="fa fa-right-from-bracket" style="width:32px;text-align:center"></i>Sign out</span>
+        </a>
     </div>
-</nav>
-<?php $flash = getFlash(); if ($flash): ?>
-<div class="container-fluid" style="max-width:1100px;margin:0 auto;padding:12px 16px 0">
-    <div class="alert alert-<?= $flash['type']==='error'?'danger':$flash['type'] ?> alert-dismissible py-2">
-        <?= e($flash['message']) ?>
-        <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert"></button>
+</aside>
+<div class="cp-scrim" id="cpScrim"></div>
+
+<main class="cp-main">
+    <header class="cp-top">
+        <button type="button" class="cp-icon-btn cp-burger" id="cpBurger" aria-label="Open the menu"><i class="fa fa-bars"></i></button>
+        <div style="min-width:0">
+            <h1><?= e($pageTitle ?? 'Client portal') ?></h1>
+            <?php if (!empty($pageSub)): ?><div class="sub"><?= e($pageSub) ?></div><?php endif; ?>
+        </div>
+        <div class="cp-top-acts">
+            <a href="<?= BASE_URL ?>/client/bookings.php?new=1#book" class="cp-btn primary sm d-none d-md-inline-flex"><i class="fa fa-calendar-plus"></i>Book a service</a>
+            <a href="<?= BASE_URL ?>/client/notices.php" class="cp-icon-btn" aria-label="Messages">
+                <i class="fa fa-bell"></i><?php if ($__unread): ?><span class="dot"><?= $__unread > 9 ? '9+' : $__unread ?></span><?php endif; ?>
+            </a>
+            <div class="dropdown">
+                <a class="cp-me" data-bs-toggle="dropdown" aria-expanded="false" role="button">
+                    <span class="av"><?= e(cpInitials((string)$__cl['name'])) ?></span><b><?= e(cpFirstName((string)$__cl['name'])) ?></b>
+                    <i class="fa fa-chevron-down" style="font-size:10px;color:#94a3b8"></i>
+                </a>
+                <ul class="dropdown-menu dropdown-menu-end" style="border-radius:14px;border-color:#e8ebf4;box-shadow:0 14px 40px rgba(15,23,42,.12)">
+                    <li><a class="dropdown-item" href="<?= BASE_URL ?>/client/profile.php"><i class="fa fa-user me-2"></i>My profile</a></li>
+                    <li><a class="dropdown-item" href="<?= BASE_URL ?>/client/documents.php"><i class="fa fa-folder-open me-2"></i>Documents</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item text-danger" href="<?= BASE_URL ?>/client/logout.php"><i class="fa fa-right-from-bracket me-2"></i>Sign out</a></li>
+                </ul>
+            </div>
+        </div>
+    </header>
+
+    <?php $__f = getFlash(); if ($__f):
+        $__fc = match ($__f['type']) { 'success' => 'ok', 'warning' => 'warn', 'info' => 'ok', default => 'bad' }; ?>
+    <div class="cp-flash <?= $__fc ?>" role="status">
+        <i class="fa <?= $__fc === 'ok' ? 'fa-circle-check' : ($__fc === 'warn' ? 'fa-triangle-exclamation' : 'fa-circle-exclamation') ?>" style="margin-top:2px"></i>
+        <div><?= e($__f['message']) ?></div>
     </div>
-</div>
-<?php endif; ?>
-<div class="cp-main">
+    <?php endif; ?>

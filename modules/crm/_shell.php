@@ -133,7 +133,6 @@ function crmNav(): array
         $resNow = reservationsCount(getDB(), $home ? $uid : null);
     } catch (\Throwable $e) { $resNow = 0; }
     $inquiries = crmBadge("SELECT COUNT(*) FROM showroom_inquiries WHERE status = 'new'");
-    $messages  = crmBadge("SELECT COUNT(*) FROM contact_messages WHERE status = 'new'");
     $transfers = canAccess('showroom_transfers') ? crmBadge("SELECT COUNT(*) FROM showroom_transfers WHERE status = 'pending'") : 0;
     $importsLate = crmBadge("SELECT COUNT(*) FROM crm_leads WHERE stage = 'import_order'
                               AND expected_arrival_date IS NOT NULL AND expected_arrival_date < CURDATE()");
@@ -162,15 +161,12 @@ function crmNav(): array
             ['label' => 'Reservations', 'icon' => 'fa-bookmark', 'key' => 'crm',
              'url' => $b . '/modules/reservations/index.php', 'match' => '/modules/reservations/',
              'badge' => $resNow, 'tone' => 'info'],
-            // Where new enquiries come in: the website, its messages, the visitor book.
+            // Where new enquiries come in: the website and the visitor book. The
+            // website's contact form is not here: it goes to the e-mail inbox.
             ['label' => 'Website Inquiries', 'icon' => 'fa-inbox',
              'allow' => canAccess('showroom') || hasRole(['general_manager', 'sales_manager', 'customer_relations']),
              'url' => $b . '/modules/showroom/index.php', 'match' => '/modules/showroom/index',
              'badge' => $inquiries, 'tone' => 'bad'],
-            ['label' => 'Messages', 'icon' => 'fa-envelope-open-text',
-             'allow' => !$home && (canAccess('showroom') || hasRole(['general_manager', 'sales_manager'])),
-             'url' => $b . '/modules/showroom/messages.php', 'match' => '/modules/showroom/messages',
-             'badge' => $messages, 'tone' => 'bad'],
             ['label' => 'Visitors', 'icon' => 'fa-book-open-reader', 'key' => 'visitors',
              'url' => $b . '/modules/visitors/index.php', 'match' => '/modules/visitors/'],
             ['label' => 'Import Leads', 'icon' => 'fa-file-import', 'allow' => canWrite('crm'),

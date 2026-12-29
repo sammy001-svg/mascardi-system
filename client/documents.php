@@ -1,197 +1,122 @@
 <?php
-require_once __DIR__ . '/../config/app.php';
-require_once __DIR__ . '/../config/database.php';
+/**
+ * Client portal: Documents. Everything with the customer's name on it, in one
+ * place: the paperwork on their purchase, the documents kept for their cars,
+ * their invoices, quotations and inspection reports.
+ */
 require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/includes/auth.php';
-$pageTitle = 'My Documents';
+require_once __DIR__ . '/includes/portal.php';
 requireClientLogin();
 $cl  = clientAuth();
+$cid = (int)$cl['id'];
 $db  = getDB();
-$cid = $cl['id'];
 
-// Invoices
-$invoices = $db->prepare("
-    SELECT i.*, c.make, c.model, c.year
-    FROM invoices i
-    LEFT JOIN cars c ON c.id = i.car_id
-    WHERE i.client_id = ? AND i.status != 'cancelled'
-    ORDER BY i.created_at DESC
-");
-$invoices->execute([$cid]); $invoices = $invoices->fetchAll();
+// Paperwork on their purchases: filed against them, or against their leads.
+$leadDocs = cpRows($db, "SELECT d.id, d.doc_type, d.title, d.file_name, d.file_size, d.created_at, d.context
+                           FROM crm_lead_documents d
+                          WHERE d.client_id = ? OR d.lead_id IN (SELECT id FROM crm_leads WHERE client_id = ?)
+                       ORDER BY d.created_at DESC, d.id DESC", [$cid, $cid]);
+$carIds  = cpCarIds($db, $cid);
+$carDocs = $carIds ? cpRows($db, "SELECT d.id, d.doc_type, d.title, d.file_name, d.expiry_date, d.created_at, c.make, c.model, c.year
+                                    FROM car_documents d JOIN cars c ON c.id = d.car_id
+                                   WHERE d.car_id IN (" . cpIn($carIds) . ") ORDER BY d.created_at DESC", $carIds) : [];
+$invoices = cpInvoices($db, $cid);
+$quotes   = cpQuotations($db, $cid);
+$reports  = cpAssessments($db, $cid);
+$types    = [];
+try { require_once __DIR__ . '/../modules/crm/_documents.php'; $types = leadDocTypes(); } catch (\Throwable $_) {}
 
-// Quotations
-$quotes = $db->prepare("
-    SELECT q.*, c.make, c.model, c.year
-    FROM quotations q
-    LEFT JOIN cars c ON c.id = q.car_id
-    WHERE q.client_id = ?
-    ORDER BY q.created_at DESC
-");
-$quotes->execute([$cid]); $quotes = $quotes->fetchAll();
+$tab = in_array($_GET['tab'] ?? '', ['all', 'purchase', 'cars', 'invoices', 'quotes', 'reports'], true) ? $_GET['tab'] : 'all';
+$sections = [
+    'purchase' => ['Purchase paperwork', 'fa-file-signature', 'violet', count($leadDocs)],
+    'cars'     => ['Car documents', 'fa-car', 'sky', count($carDocs)],
+    'invoices' => ['Invoices', 'fa-file-invoice', 'emerald', count($invoices)],
+    'quotes'   => ['Quotations', 'fa-file-lines', 'amber', count($quotes)],
+    'reports'  => ['Inspection reports', 'fa-clipboard-check', 'teal', count($reports)],
+];
+$total = array_sum(array_column($sections, 3));
+$show  = static fn(string $k): bool => $tab === 'all' || $tab === $k;
 
-// Sale contracts — car purchased from yard
-$sales = [];
-try {
-    $salesStmt = $db->prepare("
-        SELECT cs.*, c.make, c.model, c.year, c.registration_number
-        FROM car_sales cs
-        JOIN cars c ON c.id = cs.car_id
-        WHERE c.client_id = ?
-        ORDER BY cs.sale_date DESC
-    ");
-    $salesStmt->execute([$cid]); $sales = $salesStmt->fetchAll();
-} catch (\Throwable $e) {}
-
-// Quick assessments reports
-$assessments = $db->prepare("
-    SELECT qa.*, c.make, c.model, c.year
-    FROM quick_assessments qa
-    JOIN cars c ON c.id = qa.car_id
-    WHERE c.client_id = ?
-    ORDER BY qa.created_at DESC
-");
-$assessments->execute([$cid]); $assessments = $assessments->fetchAll();
-
-$totalDocs = count($invoices) + count($quotes) + count($sales) + count($assessments);
-
+$pageTitle = 'Documents';
+$pageSub   = $total . ' document' . ($total === 1 ? '' : 's') . ' with your name on them.';
+$cpNav     = 'documents';
 include __DIR__ . '/includes/header.php';
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-    <div>
-        <h5 class="fw-700 mb-1"><i class="fa fa-folder-open me-2 text-primary"></i>My Documents</h5>
-        <p class="text-muted mb-0" style="font-size:13px"><?= $totalDocs ?> document<?= $totalDocs !== 1 ? 's' : '' ?> available to download</p>
-    </div>
-</div>
+<nav class="cp-tabs">
+    <a href="?tab=all" class="<?= $tab === 'all' ? 'on' : '' ?>"><i class="fa fa-layer-group"></i>All<span class="n"><?= $total ?></span></a>
+    <?php foreach ($sections as $k => [$lbl, $ic, $tone, $n]): if (!$n) continue; ?>
+    <a href="?tab=<?= $k ?>" class="<?= $tab === $k ? 'on' : '' ?>"><i class="fa <?= $ic ?>"></i><?= e($lbl) ?><span class="n"><?= $n ?></span></a>
+    <?php endforeach; ?>
+</nav>
 
-<?php if ($totalDocs === 0): ?>
-<div class="card text-center py-5">
-    <i class="fa fa-folder-open fa-2x mb-3 d-block" style="color:#cbd5e1"></i>
-    <p class="text-muted mb-0">No documents available yet.</p>
-</div>
-<?php else: ?>
-
-<!-- Sale Contracts -->
-<?php if ($sales): ?>
-<div class="card mb-4">
-    <div class="card-header"><i class="fa fa-file-contract me-2 text-success"></i>Purchase Agreements (<?= count($sales) ?>)</div>
-    <div class="card-body p-0">
-        <?php foreach ($sales as $s): ?>
-        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <div>
-                <div class="fw-semibold" style="font-size:13px">
-                    <?= e($s['make'] . ' ' . $s['model'] . ' ' . $s['year']) ?>
-                    <?php if ($s['registration_number']): ?><span class="badge bg-dark ms-2"><?= e($s['registration_number']) ?></span><?php endif; ?>
-                </div>
-                <div class="text-muted" style="font-size:12px">
-                    Sale Ref: <?= e($s['sale_number']) ?> &middot; <?= fmtDate($s['sale_date']) ?> &middot; <?= money((float)$s['sale_price']) ?>
-                </div>
-            </div>
-            <div class="d-flex gap-2">
-                <a href="<?= BASE_URL ?>/modules/sales/contract.php?id=<?= $s['id'] ?>" target="_blank"
-                   class="btn btn-sm btn-outline-success">
-                    <i class="fa fa-file-contract me-1"></i>Purchase Agreement
-                </a>
-                <?php if ($s['delivered_at']): ?>
-                <a href="<?= BASE_URL ?>/modules/sales/handover.php?id=<?= $s['id'] ?>" target="_blank"
-                   class="btn btn-sm btn-outline-info">
-                    <i class="fa fa-clipboard-check me-1"></i>Handover Certificate
-                </a>
-                <?php endif; ?>
-            </div>
-        </div>
-        <?php endforeach; ?>
-    </div>
-</div>
+<?php if ($total === 0): ?>
+<section class="cp-card"><div class="cp-empty t-pink" style="padding:56px 20px"><div class="ic"><i class="fa fa-folder-open"></i></div>
+    <h4>No documents yet</h4><p>Invoices, quotations, reports and the paperwork on your purchase will be kept here for you.</p></div></section>
 <?php endif; ?>
 
-<!-- Invoices -->
-<?php if ($invoices): ?>
-<div class="card mb-4">
-    <div class="card-header"><i class="fa fa-file-invoice-dollar me-2 text-primary"></i>Invoices (<?= count($invoices) ?>)</div>
-    <div class="card-body p-0">
-        <?php foreach ($invoices as $inv): ?>
-        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <div>
-                <div class="fw-semibold" style="font-size:13px"><?= e($inv['invoice_number']) ?></div>
-                <div class="text-muted" style="font-size:12px">
-                    <?php if ($inv['make']): ?>
-                    <?= e($inv['make'] . ' ' . $inv['model'] . ' ' . $inv['year']) ?> &middot;
-                    <?php endif; ?>
-                    <?= fmtDate($inv['date'] ?? $inv['created_at']) ?> &middot; <strong><?= money((float)$inv['total']) ?></strong>
-                </div>
-            </div>
-            <div class="d-flex gap-2 align-items-center">
-                <?= statusBadge($inv['status']) ?>
-                <a href="<?= BASE_URL ?>/modules/invoices/print.php?id=<?= $inv['id'] ?>" target="_blank"
-                   class="btn btn-sm btn-outline-primary">
-                    <i class="fa fa-download me-1"></i>Download PDF
-                </a>
-            </div>
-        </div>
-        <?php endforeach; ?>
-    </div>
-</div>
+<div class="cp-grid even">
+<?php if ($show('purchase') && $leadDocs): ?>
+<section class="cp-card"><div class="cp-card-h t-violet"><span class="ic"><i class="fa fa-file-signature"></i></span><div><h3>Purchase paperwork</h3><p>Agreements, receipts and forms</p></div></div>
+    <div class="cp-card-b flush">
+    <?php foreach ($leadDocs as $d): ?>
+        <a class="cp-row t-violet" href="<?= BASE_URL ?>/client/download.php?t=lead&id=<?= (int)$d['id'] ?>&view=1" target="_blank" rel="noopener">
+            <span class="ic"><i class="fa fa-file-pdf"></i></span>
+            <div class="b"><b><?= e($d['title'] ?: ($types[$d['doc_type']] ?? ucwords(str_replace('_', ' ', (string)$d['doc_type'])))) ?></b>
+                <span><?= e(cpDate($d['created_at'])) ?> · <?= e($d['file_name'] ?: '') ?></span></div>
+            <i class="fa fa-download" style="color:#cbd5e1"></i></a>
+    <?php endforeach; ?>
+    </div></section>
 <?php endif; ?>
 
-<!-- Quotations -->
-<?php if ($quotes): ?>
-<div class="card mb-4">
-    <div class="card-header"><i class="fa fa-file-lines me-2 text-secondary"></i>Quotations (<?= count($quotes) ?>)</div>
-    <div class="card-body p-0">
-        <?php foreach ($quotes as $q): ?>
-        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <div>
-                <div class="fw-semibold" style="font-size:13px"><?= e($q['quotation_number']) ?></div>
-                <div class="text-muted" style="font-size:12px">
-                    <?php if ($q['make']): ?>
-                    <?= e($q['make'] . ' ' . $q['model'] . ' ' . $q['year']) ?> &middot;
-                    <?php endif; ?>
-                    <?= fmtDate($q['date'] ?? $q['created_at']) ?> &middot; <strong><?= money((float)$q['total']) ?></strong>
-                </div>
-            </div>
-            <div class="d-flex gap-2 align-items-center">
-                <?= statusBadge($q['status']) ?>
-                <a href="<?= BASE_URL ?>/modules/quotations/print.php?id=<?= $q['id'] ?>" target="_blank"
-                   class="btn btn-sm btn-outline-secondary">
-                    <i class="fa fa-download me-1"></i>Download PDF
-                </a>
-            </div>
-        </div>
-        <?php endforeach; ?>
-    </div>
-</div>
+<?php if ($show('cars') && $carDocs): ?>
+<section class="cp-card"><div class="cp-card-h t-sky"><span class="ic"><i class="fa fa-car"></i></span><div><h3>Car documents</h3><p>Kept by us for your cars</p></div></div>
+    <div class="cp-card-b flush">
+    <?php foreach ($carDocs as $d): ?>
+        <a class="cp-row t-sky" href="<?= BASE_URL ?>/client/download.php?t=car&id=<?= (int)$d['id'] ?>&view=1" target="_blank" rel="noopener">
+            <span class="ic"><i class="fa fa-file-arrow-down"></i></span>
+            <div class="b"><b><?= e($d['title'] ?: ucwords(str_replace('_', ' ', (string)$d['doc_type']))) ?></b>
+                <span><?= e(cpCarName($d)) ?> · <?= e(cpDate($d['created_at'])) ?><?= $d['expiry_date'] ? ' · expires ' . e(cpDate($d['expiry_date'])) : '' ?></span></div>
+            <i class="fa fa-download" style="color:#cbd5e1"></i></a>
+    <?php endforeach; ?>
+    </div></section>
 <?php endif; ?>
 
-<!-- Assessment Reports -->
-<?php if ($assessments): ?>
-<div class="card mb-4">
-    <div class="card-header"><i class="fa fa-list-check me-2 text-info"></i>Assessment Reports (<?= count($assessments) ?>)</div>
-    <div class="card-body p-0">
-        <?php foreach ($assessments as $qa): ?>
-        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <div>
-                <div class="fw-semibold" style="font-size:13px"><?= e($qa['reference_number'] ?? ('Assessment #' . $qa['id'])) ?></div>
-                <div class="text-muted" style="font-size:12px">
-                    <?php if ($qa['make']): ?>
-                    <?= e($qa['make'] . ' ' . $qa['model'] . ' ' . $qa['year']) ?> &middot;
-                    <?php endif; ?>
-                    <?= fmtDate($qa['created_at']) ?>
-                </div>
-            </div>
-            <div class="d-flex gap-2 align-items-center">
-                <?= statusBadge($qa['status'] ?? 'pending') ?>
-                <a href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= $qa['id'] ?>" target="_blank"
-                   class="btn btn-sm btn-outline-info">
-                    <i class="fa fa-download me-1"></i>View Report
-                </a>
-            </div>
-        </div>
-        <?php endforeach; ?>
-    </div>
-</div>
+<?php if ($show('invoices') && $invoices): ?>
+<section class="cp-card"><div class="cp-card-h t-emerald"><span class="ic"><i class="fa fa-file-invoice"></i></span><div><h3>Invoices</h3><p>Open to view or print</p></div></div>
+    <div class="cp-card-b flush">
+    <?php foreach ($invoices as $i): ?>
+        <a class="cp-row t-emerald" href="<?= BASE_URL ?>/modules/invoices/print.php?id=<?= (int)$i['id'] ?>" target="_blank" rel="noopener">
+            <span class="ic"><i class="fa fa-file-invoice"></i></span>
+            <div class="b"><b><?= e($i['invoice_number']) ?></b><span><?= e(cpDate($i['date'])) ?><?= cpCarName($i) !== '' ? ' · ' . e(cpCarName($i)) : '' ?></span></div>
+            <div class="e"><b><?= e(cpMoney($i['total'])) ?></b></div></a>
+    <?php endforeach; ?>
+    </div></section>
 <?php endif; ?>
 
-<?php endif; // totalDocs ?>
+<?php if ($show('quotes') && $quotes): ?>
+<section class="cp-card"><div class="cp-card-h t-amber"><span class="ic"><i class="fa fa-file-lines"></i></span><div><h3>Quotations</h3></div></div>
+    <div class="cp-card-b flush">
+    <?php foreach ($quotes as $q): ?>
+        <a class="cp-row t-amber" href="<?= BASE_URL ?>/modules/quotations/print.php?id=<?= (int)$q['id'] ?>" target="_blank" rel="noopener">
+            <span class="ic"><i class="fa fa-file-lines"></i></span>
+            <div class="b"><b><?= e($q['quotation_number']) ?></b><span><?= e(cpDate($q['date'])) ?><?= cpCarName($q) !== '' ? ' · ' . e(cpCarName($q)) : '' ?></span></div>
+            <div class="e"><b><?= e(cpMoney($q['total'])) ?></b></div></a>
+    <?php endforeach; ?>
+    </div></section>
+<?php endif; ?>
+
+<?php if ($show('reports') && $reports): ?>
+<section class="cp-card"><div class="cp-card-h t-teal"><span class="ic"><i class="fa fa-clipboard-check"></i></span><div><h3>Inspection reports</h3></div></div>
+    <div class="cp-card-b flush">
+    <?php foreach ($reports as $a): ?>
+        <a class="cp-row t-teal" href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$a['id'] ?>" target="_blank" rel="noopener">
+            <span class="ic"><i class="fa fa-clipboard-check"></i></span>
+            <div class="b"><b><?= e($a['assessment_number']) ?></b><span><?= e(cpDate($a['assessment_date'] ?: $a['created_at'])) ?> · <?= e(cpCarName($a) ?: trim((string)($a['car_make'] . ' ' . $a['car_model']))) ?></span></div>
+            <i class="fa fa-arrow-up-right-from-square" style="color:#cbd5e1"></i></a>
+    <?php endforeach; ?>
+    </div></section>
+<?php endif; ?>
+</div>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>

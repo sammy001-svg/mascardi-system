@@ -215,7 +215,6 @@ include __DIR__ . '/../../includes/header.php';
         </div>
     </div>
     <div class="iq-head-acts">
-        <a href="<?= BASE_URL ?>/modules/showroom/messages.php" class="iq-btn"><i class="fa fa-envelope"></i>Contact messages</a>
         <a href="<?= BASE_URL ?>/showroom/" target="_blank" rel="noopener" class="iq-btn"><i class="fa fa-arrow-up-right-from-square"></i>View website</a>
     </div>
 </header>

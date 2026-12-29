@@ -31,10 +31,10 @@ $stmt->execute([$id]); $inv=$stmt->fetch();
 if(!$inv) die('Not found');
 $items=$db->prepare("SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id"); $items->execute([$id]); $items=$items->fetchAll();
 $company=['name'=>getSetting('company_name','Mascardi Showroom'),'address'=>getSetting('company_address','Nairobi, Kenya'),'phone'=>getSetting('company_phone',''),'email'=>getSetting('company_email',''),'pin'=>getSetting('company_pin','')];
-$isClient = (bool)($_SESSION['_client'] ?? false);
-if ($isClient && $inv['client_id'] !== $_SESSION['_client']['id']) {
-    die('Unauthorized access.');
-}
+// Signed-in staff, or the customer the invoice is addressed to (client portal).
+// It used to open for anybody with the address. See includes/doc_access.php.
+require_once __DIR__ . '/../../includes/doc_access.php';
+docAccessGuard(static fn(int $cid): bool => (int)($inv['client_id'] ?? 0) === $cid);
 ?>
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><title>Invoice <?= e($inv['invoice_number']) ?></title>

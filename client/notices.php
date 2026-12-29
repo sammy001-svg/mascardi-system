@@ -1,41 +1,46 @@
 <?php
-require_once __DIR__ . '/../config/app.php';
-require_once __DIR__ . '/../config/database.php';
+/**
+ * Client portal: Messages. What the team has sent the customer through the
+ * system, newest first. Opening the page marks them read.
+ */
 require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/includes/auth.php';
-$pageTitle = 'Notices';
+require_once __DIR__ . '/includes/portal.php';
 requireClientLogin();
-$cl = clientAuth();
-$db = getDB();
+$cl  = clientAuth();
+$cid = (int)$cl['id'];
+$db  = getDB();
 
-$notices = $db->prepare("SELECT * FROM client_notices WHERE client_id=? ORDER BY created_at DESC");
-$notices->execute([$cl['id']]); $notices = $notices->fetchAll();
+$msgs = cpRows($db, "SELECT n.*, u.name AS sender FROM client_notices n LEFT JOIN users u ON u.id = n.sent_by
+                      WHERE n.client_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT 200", [$cid]);
+$wa   = cpWhatsApp();
 
-// Mark all as read
-$db->prepare("UPDATE client_notices SET is_read=1 WHERE client_id=? AND is_read=0")->execute([$cl['id']]);
-
+$pageTitle = 'Messages';
+$pageSub   = 'Updates and notes from our team.';
+$cpNav     = 'notices';
 include __DIR__ . '/includes/header.php';
 ?>
-<h5 class="fw-700 mb-4"><i class="fa fa-bell me-2 text-primary"></i>Notices from <?= e(getSetting('company_name','the Workshop')) ?></h5>
 
-<?php if ($notices): ?>
-<div class="d-flex flex-column gap-3">
-<?php foreach ($notices as $n): ?>
-<div class="card p-4">
-    <div class="d-flex justify-content-between align-items-start mb-2">
-        <h6 class="fw-700 mb-0"><?= e($n['subject']) ?></h6>
-        <small class="text-muted ms-3 text-nowrap"><?= fmtDate($n['created_at'], 'd M Y, H:i') ?></small>
-    </div>
-    <div style="font-size:13.5px;color:#334155;line-height:1.75"><?= nl2br(e($n['message'])) ?></div>
-    <div class="mt-2 text-muted" style="font-size:12px">— <?= e($n['sent_by']) ?></div>
-</div>
-<?php endforeach; ?>
-</div>
+<?php if (!$msgs): ?>
+<section class="cp-card"><div class="cp-empty t-rose" style="padding:56px 20px"><div class="ic"><i class="fa fa-envelope-open"></i></div>
+    <h4>No messages</h4><p>When our team sends you an update, it appears here.</p>
+    <?php if ($wa !== ''): ?><a class="cp-btn wa" target="_blank" rel="noopener" href="https://wa.me/<?= e($wa) ?>"><i class="fab fa-whatsapp"></i>Message us on WhatsApp</a><?php endif; ?>
+</div></section>
 <?php else: ?>
-<div class="card text-center py-5">
-    <i class="fa fa-bell-slash fa-2x mb-3 d-block" style="color:#cbd5e1"></i>
-    <p class="text-muted mb-0">No notices yet.</p>
+<div class="cp-stack">
+    <?php foreach ($msgs as $m): $new = (int)$m['is_read'] === 0; ?>
+    <section class="cp-card" style="<?= $new ? 'border-color:#fbcfe8;box-shadow:0 8px 24px rgba(219,39,119,.1)' : '' ?>">
+        <div class="cp-card-h t-<?= $new ? 'pink' : 'slate' ?>">
+            <span class="ic"><i class="fa <?= $new ? 'fa-envelope' : 'fa-envelope-open' ?>"></i></span>
+            <div><h3><?= e($m['subject'] ?: 'Message') ?></h3><p><?= e($m['sender'] ?: getSetting('company_name', 'Our team')) ?> · <?= e(cpDate($m['created_at'], 'D j M Y, g:ia')) ?></p></div>
+            <?php if ($new): ?><span class="more"><span class="cp-chip solid t-pink">New</span></span><?php endif; ?>
+        </div>
+        <div class="cp-card-b" style="font-size:14px;line-height:1.7;color:#334155"><?= nl2br(e((string)$m['message'])) ?></div>
+    </section>
+    <?php endforeach; ?>
 </div>
 <?php endif; ?>
 
-<?php include __DIR__ . '/includes/footer.php'; ?>
+<?php
+// Read now that they have been shown.
+try { $db->prepare("UPDATE client_notices SET is_read = 1 WHERE client_id = ? AND is_read = 0")->execute([$cid]); } catch (\Throwable $_) {}
+include __DIR__ . '/includes/footer.php';

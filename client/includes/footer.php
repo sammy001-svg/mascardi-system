@@ -1,11 +1,35 @@
-</div><!-- /cp-main -->
-<div style="text-align:center;padding:24px 0 40px;font-size:12px;color:#94a3b8">
-    <?= e(getSetting('company_name','Mascardi System')) ?> &nbsp;·&nbsp;
-    <?= e(getSetting('company_phone','')) ?> &nbsp;·&nbsp;
-    <?= e(getSetting('company_email','')) ?> &nbsp;·&nbsp;
-    Client Portal v<?= APP_VERSION ?>
-</div>
+    <footer class="cp-foot">
+        <?= e(getSetting('company_name', 'Mascardi')) ?>
+        <?php $__ph = trim((string)(companyContact()['phone'] ?? '')); if ($__ph !== ''): ?> · <a href="tel:<?= e(preg_replace('/[^\d+]/', '', $__ph)) ?>"><?= e($__ph) ?></a><?php endif; ?>
+        <?php $__em = trim((string)(companyContact()['email'] ?? '')); if ($__em !== ''): ?> · <a href="mailto:<?= e($__em) ?>"><?= e($__em) ?></a><?php endif; ?>
+        · Client portal
+    </footer>
+</main>
+</div><!-- /.cp-shell -->
+
+<?php /* The phone's tab bar: the four places people go most, and the menu. */ ?>
+<nav class="cp-tabbar" aria-label="Quick navigation">
+    <a href="<?= BASE_URL ?>/client/index.php" class="<?= ($cpNav ?? '') === 'dashboard' ? 'on' : '' ?>"><i class="fa fa-house"></i>Home</a>
+    <a href="<?= BASE_URL ?>/client/garage.php" class="<?= in_array($cpNav ?? '', ['garage', 'purchase', 'finance'], true) ? 'on' : '' ?>"><i class="fa fa-car-side"></i>Garage</a>
+    <a href="<?= BASE_URL ?>/client/bookings.php" class="<?= in_array($cpNav ?? '', ['bookings', 'history', 'assessments'], true) ? 'on' : '' ?>"><i class="fa fa-calendar-check"></i>Service</a>
+    <a href="<?= BASE_URL ?>/client/invoices.php" class="<?= in_array($cpNav ?? '', ['billing', 'quotes'], true) ? 'on' : '' ?>"><i class="fa fa-receipt"></i>Payments</a>
+    <button type="button" id="cpTabMenu" class="<?= in_array($cpNav ?? '', ['documents', 'notices', 'profile'], true) ? 'on' : '' ?>"><i class="fa fa-bars"></i>Menu</button>
+</nav>
+
 <script src="<?= BASE_URL ?>/assets/vendor/bootstrap/bootstrap.bundle.min.js?v=5.3.3"></script>
+<script>
+(function () {
+    var shell = document.getElementById('cpShell');
+    function toggle(open) { document.body.classList.toggle('cp-open', open); }
+    ['cpBurger', 'cpTabMenu'].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (b) b.addEventListener('click', function () { toggle(!document.body.classList.contains('cp-open')); });
+    });
+    var scrim = document.getElementById('cpScrim');
+    if (scrim) scrim.addEventListener('click', function () { toggle(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
+}());
+</script>
 <?php if (isset($extraJs)) echo $extraJs; ?>
 </body>
 </html>

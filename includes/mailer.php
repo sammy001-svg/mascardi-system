@@ -4,7 +4,12 @@
  * Configure via Settings → Email in the admin panel.
  */
 
-function sendMail(string $toEmail, string $toName, string $subject, string $htmlBody, string $refType = '', int $refId = 0): array {
+/**
+ * @param array $opts optional: 'reply_to' => e-mail address, 'reply_to_name' => name.
+ *                    The website contact form uses it so that pressing Reply in
+ *                    the inbox answers the customer rather than the system.
+ */
+function sendMail(string $toEmail, string $toName, string $subject, string $htmlBody, string $refType = '', int $refId = 0, array $opts = []): array {
     $host     = getSetting('smtp_host', '');
     $port     = (int)(getSetting('smtp_port', '587') ?: 587);
     $user     = getSetting('smtp_user', '');
@@ -86,6 +91,13 @@ function sendMail(string $toEmail, string $toName, string $subject, string $html
         $msg  = "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <{$from}>\r\n";
         $msg .= "To: =?UTF-8?B?" . base64_encode($toName) . "?= <{$toEmail}>\r\n";
         $msg .= "Subject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\n";
+        // Only a real address, and never anything that could carry a second
+        // header: the address comes from a stranger on the website.
+        $replyTo = trim((string)($opts['reply_to'] ?? ''));
+        if ($replyTo !== '' && !preg_match('/[\r\n]/', $replyTo) && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
+            $rtName = preg_replace('/[\r\n]+/', ' ', trim((string)($opts['reply_to_name'] ?? '')));
+            $msg .= "Reply-To: " . ($rtName !== '' ? "=?UTF-8?B?" . base64_encode($rtName) . "?= " : '') . "<{$replyTo}>\r\n";
+        }
         $msg .= "MIME-Version: 1.0\r\n";
         $msg .= "Content-Type: text/html; charset=UTF-8\r\n";
         $msg .= "Content-Transfer-Encoding: base64\r\n";
@@ -173,6 +185,13 @@ function _logEmail(string $to, string $toName, string $subject, string $status, 
            (This covers the password-reset code too, which had the same hole.) */
         if (in_array($refType, ['otp', 'staff_reset', 'client_portal'], true)) {
             $body = '[code removed — see the activity log for the send]';
+        }
+        /* Website contact-form messages go to the company inbox and are not
+           kept in the system: the log says only that one was sent, and when,
+           not who wrote it or what they said. */
+        if ($refType === 'contact_form') {
+            $subject = 'Website contact form message';
+            $body    = '[not kept: website contact messages go to the e-mail inbox only]';
         }
         $auth = function_exists('authUser') ? authUser() : null;
         $by   = $auth ? $auth['name'] : 'system';

@@ -1,238 +1,132 @@
 <?php
-require_once __DIR__ . '/../config/app.php';
-require_once __DIR__ . '/../config/database.php';
+/**
+ * Client portal: one car. Its details, everything done to it with us
+ * (bookings, inspections, invoices) and its documents. Only a car that is the
+ * customer's opens: the id is checked against their own list.
+ */
 require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/includes/auth.php';
-require_once __DIR__ . '/../includes/workflow.php';
+require_once __DIR__ . '/includes/portal.php';
 requireClientLogin();
 $cl  = clientAuth();
+$cid = (int)$cl['id'];
 $db  = getDB();
-wfJobAssessmentMigrate($db);
-$cid = $cl['id'];
 
 $carId = (int)($_GET['id'] ?? 0);
-if (!$carId) { setFlash('error', 'Vehicle not found.'); header('Location: ' . BASE_URL . '/client/index.php'); exit; }
+$car = null;
+foreach (cpCars($db, $cid) as $c) { if ((int)$c['id'] === $carId) { $car = $c; break; } }
+if (!$car) {
+    setFlash('error', 'That car is not on your account.');
+    header('Location: ' . BASE_URL . '/client/garage.php');
+    exit;
+}
+[$role, $tone, $roleIc] = cpCarRole((string)$car['role']);
 
-$car = $db->prepare("SELECT * FROM cars WHERE id=? AND client_id=?");
-$car->execute([$carId, $cid]); $car = $car->fetch();
-if (!$car) { setFlash('error', 'Vehicle not found.'); header('Location: ' . BASE_URL . '/client/index.php'); exit; }
+$bookings    = cpBookings($db, $cid, $carId);
+$assessments = array_values(array_filter(cpAssessments($db, $cid), static fn($a) => (int)$a['car_id'] === $carId));
+$invoices    = array_values(array_filter(cpInvoices($db, $cid), static fn($i) => (int)$i['car_id'] === $carId));
+$docs        = cpRows($db, "SELECT id, doc_type, title, file_name, expiry_date, created_at FROM car_documents WHERE car_id = ? ORDER BY created_at DESC", [$carId]);
 
-$pageTitle = $car['make'] . ' ' . $car['model'];
+$specs = array_filter([
+    'Make' => $car['make'] ?? '', 'Model' => $car['model'] ?? '', 'Year' => $car['year'] ?? '',
+    'Colour' => $car['color'] ?? '', 'Body' => ucfirst((string)($car['body_type'] ?? '')),
+    'Fuel' => ucfirst((string)($car['fuel_type'] ?? '')), 'Transmission' => ucfirst((string)($car['transmission'] ?? '')),
+    'Engine' => !empty($car['engine_cc']) ? number_format((float)$car['engine_cc']) . ' cc' : '',
+    'Registration' => $car['registration_number'] ?? '', 'Chassis / VIN' => $car['chassis_number'] ?? '',
+    'Engine no.' => $car['engine_number'] ?? '',
+], static fn($v) => trim((string)$v) !== '');
 
-// Service bookings for this car
-$bookings = $db->prepare("
-    SELECT sb.*, wj.job_number
-    FROM service_bookings sb
-    LEFT JOIN quick_assessments qa ON qa.service_booking_id = sb.id
-    LEFT JOIN workshop_jobs wj     ON wj.quick_assessment_id = qa.id
-    WHERE sb.car_id = ? AND sb.client_id = ?
-    ORDER BY sb.created_at DESC
-");
-$bookings->execute([$carId, $cid]); $bookings = $bookings->fetchAll();
-
-// Assessments for this car
-$assessments = $db->prepare("
-    SELECT qa.*
-    FROM quick_assessments qa
-    WHERE qa.car_id = ?
-    ORDER BY qa.created_at DESC
-");
-$assessments->execute([$carId]); $assessments = $assessments->fetchAll();
-
-// Invoices for this car
-$invoices = $db->prepare("
-    SELECT * FROM invoices
-    WHERE car_id = ? AND client_id = ? AND status != 'cancelled'
-    ORDER BY created_at DESC
-");
-$invoices->execute([$carId, $cid]); $invoices = $invoices->fetchAll();
-
-// Sale record for this car
-$sale = null;
-try {
-    $saleStmt = $db->prepare("SELECT * FROM car_sales WHERE car_id = ? ORDER BY id DESC LIMIT 1");
-    $saleStmt->execute([$carId]); $sale = $saleStmt->fetch();
-} catch (\Throwable $e) {}
-
-$statusColors = [
-    'pending'     => 'warning',
-    'confirmed'   => 'info',
-    'in_progress' => 'primary',
-    'completed'   => 'success',
-    'cancelled'   => 'danger',
-];
-
+$pageTitle = cpCarName($car);
+$pageSub   = $role . (!empty($car['registration_number']) ? ' · ' . $car['registration_number'] : '');
+$cpNav     = 'garage';
 include __DIR__ . '/includes/header.php';
 ?>
 
-<!-- Vehicle Header -->
-<div class="cp-welcome mb-4" style="padding:24px 28px">
-    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
-        <div>
-            <div style="font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px">Vehicle Detail</div>
-            <h4 class="fw-700 mb-1"><?= e($car['make'] . ' ' . $car['model'] . ' ' . $car['year']) ?></h4>
-            <div style="opacity:.8;font-size:13px">
-                <?php if ($car['chassis_number']): ?><span>VIN: <?= e($car['chassis_number']) ?></span><?php endif; ?>
-                <?php if ($car['registration_number']): ?><span class="ms-3">Reg: <strong><?= e($car['registration_number']) ?></strong></span><?php endif; ?>
+<section class="cp-hero sky" style="padding:0;overflow:hidden">
+    <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0;align-items:stretch" class="cp-carhero">
+        <div style="padding:28px 30px">
+            <div class="cp-hero-kick"><i class="fa <?= $roleIc ?> me-1"></i><?= e($role) ?></div>
+            <h2><?= e(cpCarName($car)) ?></h2>
+            <p><?= e(implode(' · ', array_filter([$car['color'] ?? '', ucfirst((string)($car['fuel_type'] ?? '')), ucfirst((string)($car['transmission'] ?? ''))]))) ?></p>
+            <div class="cp-hero-acts">
+                <a class="cp-btn light" href="<?= BASE_URL ?>/client/bookings.php?new=1&car=<?= $carId ?>#book"><i class="fa fa-calendar-plus"></i>Book a service</a>
+                <a class="cp-btn light" href="<?= BASE_URL ?>/client/garage.php"><i class="fa fa-arrow-left"></i>My garage</a>
             </div>
         </div>
-        <a href="<?= BASE_URL ?>/client/index.php" class="btn btn-light btn-sm"><i class="fa fa-arrow-left me-1"></i>Dashboard</a>
+        <div style="min-height:220px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">
+            <?php if ($car['photo']): ?><img src="<?= e(cpPhotoUrl($car['photo'])) ?>" alt="" style="width:100%;height:100%;object-fit:cover"><?php else: ?><i class="fa fa-car-side" style="font-size:64px;opacity:.6"></i><?php endif; ?>
+        </div>
     </div>
-</div>
+</section>
+<style>@media (max-width: 767.98px) { .cp-carhero { grid-template-columns: minmax(0,1fr) !important; } }</style>
 
-<div class="row g-4">
-    <!-- Left: Car details -->
-    <div class="col-md-4">
-        <div class="card mb-4">
-            <div class="card-header"><i class="fa fa-car me-2"></i>Vehicle Info</div>
-            <div class="card-body" style="font-size:13px">
-                <?php
-                $fields = [
-                    'Make'         => $car['make'],
-                    'Model'        => $car['model'],
-                    'Year'         => $car['year'],
-                    'Color'        => $car['color'],
-                    'Body Type'    => ucfirst($car['body_type'] ?? ''),
-                    'Fuel Type'    => ucfirst($car['fuel_type'] ?? ''),
-                    'Transmission' => ucfirst($car['transmission'] ?? ''),
-                    'Chassis/VIN'  => $car['chassis_number'],
-                    'Engine No.'   => $car['engine_number'] ?? null,
-                    'Reg. No.'     => $car['registration_number'],
-                ];
-                foreach ($fields as $label => $value):
-                    if (!$value) continue;
-                ?>
-                <div class="d-flex mb-1">
-                    <span class="text-muted me-2" style="width:110px;flex-shrink:0"><?= $label ?></span>
-                    <span class="fw-semibold"><?= e($value) ?></span>
-                </div>
-                <?php endforeach; ?>
-                <?php if ($car['status']): ?>
-                <div class="d-flex mb-1">
-                    <span class="text-muted me-2" style="width:110px;flex-shrink:0">Status</span>
-                    <span><?= statusBadge($car['status']) ?></span>
-                </div>
-                <?php endif; ?>
-            </div>
-        </div>
-
-        <?php if ($sale): ?>
-        <div class="card mb-4">
-            <div class="card-header"><i class="fa fa-tag me-2 text-success"></i>Purchase</div>
-            <div class="card-body" style="font-size:13px">
-                <div class="d-flex mb-1">
-                    <span class="text-muted me-2" style="width:110px;flex-shrink:0">Purchase Date</span>
-                    <span class="fw-semibold"><?= fmtDate($sale['sale_date']) ?></span>
-                </div>
-                <div class="d-flex mb-1">
-                    <span class="text-muted me-2" style="width:110px;flex-shrink:0">Sale No.</span>
-                    <span class="fw-semibold"><?= e($sale['sale_number']) ?></span>
-                </div>
-                <?php if ($sale['delivered_at']): ?>
-                <div class="d-flex mb-1">
-                    <span class="text-muted me-2" style="width:110px;flex-shrink:0">Delivered</span>
-                    <span class="fw-semibold"><?= fmtDate($sale['delivered_at']) ?></span>
-                </div>
-                <?php endif; ?>
-                <div class="mt-3 d-flex flex-wrap gap-2">
-                    <a href="<?= BASE_URL ?>/modules/sales/contract.php?id=<?= $sale['id'] ?>" target="_blank"
-                       class="btn btn-sm btn-outline-success">
-                        <i class="fa fa-file-contract me-1"></i>Purchase Agreement
-                    </a>
-                    <?php if ($sale['delivered_at']): ?>
-                    <a href="<?= BASE_URL ?>/modules/sales/handover.php?id=<?= $sale['id'] ?>" target="_blank"
-                       class="btn btn-sm btn-outline-info">
-                        <i class="fa fa-clipboard-check me-1"></i>Handover Cert
-                    </a>
-                    <?php endif; ?>
-                </div>
-            </div>
-        </div>
-        <?php endif; ?>
-    </div>
-
-    <!-- Right: History -->
-    <div class="col-md-8">
-        <!-- Service Bookings -->
-        <div class="card mb-4">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <span><i class="fa fa-wrench me-2"></i>Service History (<?= count($bookings) ?>)</span>
-                <a href="<?= BASE_URL ?>/client/bookings.php?new=1" class="btn btn-xs btn-outline-primary">+ New Booking</a>
-            </div>
-            <div class="card-body p-0">
-                <?php if ($bookings): ?>
-                <?php foreach ($bookings as $b): ?>
-                <div class="px-4 py-3 border-bottom">
-                    <div class="d-flex justify-content-between align-items-start">
-                        <div>
-                            <div class="fw-semibold" style="font-size:13px"><?= e($b['booking_number']) ?></div>
-                            <div class="text-muted" style="font-size:12px">
-                                <?= e($b['service_type'] ?? 'Service') ?>
-                                <?= $b['preferred_date'] ? ' · ' . fmtDate($b['preferred_date']) : '' ?>
-                            </div>
-                            <?php if ($b['job_number']): ?>
-                            <div class="text-muted" style="font-size:11px"><i class="fa fa-toolbox me-1"></i>Job: <?= e($b['job_number']) ?></div>
-                            <?php endif; ?>
-                        </div>
-                        <span class="badge bg-<?= $statusColors[$b['status']] ?? 'secondary' ?>">
-                            <?= ucwords(str_replace('_', ' ', $b['status'])) ?>
-                        </span>
-                    </div>
-                    <?php if ($b['admin_notes']): ?>
-                    <div class="mt-2 p-2 rounded border-start border-primary border-2" style="background:#eff6ff;font-size:12px;color:#1e40af">
-                        <?= nl2br(e($b['admin_notes'])) ?>
-                    </div>
-                    <?php endif; ?>
-                </div>
-                <?php endforeach; ?>
+<div class="cp-grid">
+    <div class="cp-stack">
+        <section class="cp-card">
+            <div class="cp-card-h t-orange"><span class="ic"><i class="fa fa-screwdriver-wrench"></i></span>
+                <div><h3>Service record</h3><p>Every visit to our workshop</p></div></div>
+            <div class="cp-card-b">
+                <?php if (!$bookings): ?>
+                <div class="cp-empty t-orange"><div class="ic"><i class="fa fa-screwdriver-wrench"></i></div><h4>No visits yet</h4>
+                    <p>When this car comes in for service, each visit is recorded here.</p>
+                    <a class="cp-btn primary sm" href="<?= BASE_URL ?>/client/bookings.php?new=1&car=<?= $carId ?>#book"><i class="fa fa-calendar-plus"></i>Book its first service</a></div>
                 <?php else: ?>
-                <p class="text-muted p-4 mb-0 small">No service bookings for this vehicle.</p>
+                <ul class="cp-tl">
+                    <?php foreach ($bookings as $b): [, $lbl, $t] = cpBookingStage($b); ?>
+                    <li class="t-<?= $t ?>"><span class="ic"><i class="fa fa-wrench"></i></span>
+                        <div class="b"><b><?= e($b['service_type'] ?: 'Service') ?> · <?= e($b['booking_number']) ?></b>
+                            <span><?= e($lbl) ?><?= !empty($b['description']) ? ' · ' . e(mb_strimwidth((string)$b['description'], 0, 90, '…')) : '' ?></span>
+                            <time><?= e(cpDate($b['preferred_date'] ?: $b['booking_date'])) ?></time></div></li>
+                    <?php endforeach; ?>
+                </ul>
                 <?php endif; ?>
             </div>
-        </div>
+        </section>
 
-        <!-- Assessments -->
-        <?php if ($assessments): ?>
-        <div class="card mb-4">
-            <div class="card-header"><i class="fa fa-list-check me-2"></i>Assessments (<?= count($assessments) ?>)</div>
-            <div class="card-body p-0">
-                <?php foreach ($assessments as $qa): ?>
-                <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
-                    <div>
-                        <div class="fw-semibold" style="font-size:13px"><?= e($qa['reference_number'] ?? 'Assessment') ?></div>
-                        <div class="text-muted" style="font-size:12px"><?= fmtDate($qa['created_at']) ?></div>
-                    </div>
-                    <?= statusBadge($qa['status'] ?? 'pending') ?>
-                </div>
+        <?php if ($assessments || $invoices): ?>
+        <section class="cp-card">
+            <div class="cp-card-h t-emerald"><span class="ic"><i class="fa fa-file-lines"></i></span>
+                <div><h3>Reports and invoices</h3><p>For this car</p></div></div>
+            <div class="cp-card-b flush">
+                <?php foreach ($assessments as $a): ?>
+                <a class="cp-row t-teal" href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$a['id'] ?>" target="_blank" rel="noopener">
+                    <span class="ic"><i class="fa fa-clipboard-check"></i></span>
+                    <div class="b"><b>Inspection <?= e($a['assessment_number']) ?></b><span><?= e(cpDate($a['assessment_date'] ?: $a['created_at'])) ?><?= $a['overall_condition'] ? ' · ' . e(ucfirst((string)$a['overall_condition'])) . ' condition' : '' ?></span></div>
+                    <i class="fa fa-arrow-up-right-from-square" style="color:#cbd5e1"></i></a>
+                <?php endforeach; ?>
+                <?php foreach ($invoices as $i): ?>
+                <a class="cp-row t-emerald" href="<?= BASE_URL ?>/modules/invoices/print.php?id=<?= (int)$i['id'] ?>" target="_blank" rel="noopener">
+                    <span class="ic"><i class="fa fa-file-invoice"></i></span>
+                    <div class="b"><b>Invoice <?= e($i['invoice_number']) ?></b><span><?= e(cpDate($i['date'])) ?></span></div>
+                    <div class="e"><b><?= e(cpMoney($i['total'])) ?></b><?= cpChip((string)$i['status']) ?></div></a>
                 <?php endforeach; ?>
             </div>
-        </div>
+        </section>
         <?php endif; ?>
+    </div>
 
-        <!-- Invoices -->
-        <?php if ($invoices): ?>
-        <div class="card">
-            <div class="card-header"><i class="fa fa-file-invoice me-2"></i>Invoices (<?= count($invoices) ?>)</div>
-            <div class="card-body p-0">
-                <?php foreach ($invoices as $inv): ?>
-                <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
-                    <div>
-                        <div class="fw-semibold" style="font-size:13px"><?= e($inv['invoice_number']) ?></div>
-                        <div class="text-muted" style="font-size:12px"><?= fmtDate($inv['date'] ?? $inv['created_at']) ?></div>
-                    </div>
-                    <div class="text-end">
-                        <div class="fw-bold" style="font-size:13px"><?= money((float)$inv['total']) ?></div>
-                        <div class="d-flex gap-1 justify-content-end align-items-center mt-1">
-                            <?= statusBadge($inv['status']) ?>
-                            <a href="<?= BASE_URL ?>/modules/invoices/print.php?id=<?= $inv['id'] ?>" target="_blank"
-                               class="btn btn-xs btn-outline-primary"><i class="fa fa-download"></i></a>
-                        </div>
-                    </div>
+    <div class="cp-stack">
+        <section class="cp-card">
+            <div class="cp-card-h t-sky"><span class="ic"><i class="fa fa-circle-info"></i></span><div><h3>Details</h3></div></div>
+            <div class="cp-card-b">
+                <div class="cp-kv">
+                    <?php foreach ($specs as $k => $v): ?><div><small><?= e($k) ?></small><b title="<?= e((string)$v) ?>"><?= e((string)$v) ?></b></div><?php endforeach; ?>
                 </div>
+            </div>
+        </section>
+
+        <section class="cp-card">
+            <div class="cp-card-h t-pink"><span class="ic"><i class="fa fa-folder-open"></i></span><div><h3>Car documents</h3><p>Kept by us for this car</p></div></div>
+            <div class="cp-card-b flush">
+                <?php if (!$docs): ?><div class="cp-empty t-pink" style="padding:22px"><p style="margin:0">No documents for this car yet.</p></div><?php endif; ?>
+                <?php foreach ($docs as $d): ?>
+                <a class="cp-row t-pink" href="<?= BASE_URL ?>/client/download.php?t=car&id=<?= (int)$d['id'] ?>">
+                    <span class="ic"><i class="fa fa-file-arrow-down"></i></span>
+                    <div class="b"><b><?= e($d['title'] ?: ucwords(str_replace('_', ' ', (string)$d['doc_type']))) ?></b>
+                        <span><?= e(cpDate($d['created_at'])) ?><?= $d['expiry_date'] ? ' · expires ' . e(cpDate($d['expiry_date'])) : '' ?></span></div>
+                    <i class="fa fa-download" style="color:#cbd5e1"></i></a>
                 <?php endforeach; ?>
             </div>
-        </div>
-        <?php endif; ?>
+        </section>
     </div>
 </div>
 

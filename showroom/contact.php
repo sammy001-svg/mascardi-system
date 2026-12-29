@@ -1,6 +1,15 @@
 <?php
 /**
  * Public contact page — no auth required.
+ *
+ * A message sent from this form goes to the company's e-mail inbox and
+ * nowhere else: it is not stored in the system, makes no CRM lead and raises
+ * no notification. The e-mail carries the sender's address as Reply-To, so
+ * answering it is one press of Reply, with WhatsApp and call links beside it.
+ * The e-mail log records only that a contact message was sent (mailer.php).
+ *
+ * Vehicle enquiries and viewing requests are different: they are made on a
+ * car's page and land in Website Inquiries (inquiry.php, viewing.php).
  */
 require_once __DIR__ . '/../includes/functions.php';
 
@@ -25,8 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     require_once __DIR__ . '/../includes/sms.php';
     if (!$d['name'])    $errors[] = 'Your name is required.';
-    /* A number, same as the vehicle enquiry: this message becomes a lead in
-       the CRM and somebody has to be able to ring back. */
+    /* A number, same as the vehicle enquiry: somebody has to be able to ring
+       back from the e-mail. */
     if (!$d['phone'])   $errors[] = 'A phone number is required so we can call you back.';
     elseif (!smsNormalizePhone($d['phone'])) {
         $errors[] = 'That phone number does not look right. Please check it.';
@@ -36,78 +45,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Please enter a valid email address.';
     }
 
-    if (empty($errors)) {
-        // Persist first, and treat failure as a real error. Previously this was
-        // wrapped in an empty catch against a table that was never created, so
-        // every message was discarded while the visitor was told it was sent.
-        $saved = false;
-        try {
-            require_once __DIR__ . '/_leads_bootstrap.php';
-            showroomLeadsMigrate($db);
+    // Spam: a field people never see (bots fill it in), and no more than three
+    // messages from one visitor in ten minutes. Kept in the visitor's session,
+    // so nothing about them is written to the system.
+    $isBot   = trim((string)($_POST['website'] ?? '')) !== '';
+    $recent  = array_values(array_filter((array)($_SESSION['contact_sent'] ?? []), static fn($t) => $t > time() - 600));
+    if (!$isBot && empty($errors) && count($recent) >= 3) {
+        $errors[] = 'You have sent a few messages already. Please give us a moment to reply, or call or WhatsApp us.';
+    }
 
-            $db->prepare("
-                INSERT INTO contact_messages (name, phone, email, subject, message, created_at)
-                VALUES (?,?,?,?,?,NOW())
-            ")->execute([$d['name'], $d['phone'] ?: null, $d['email'] ?: null, $d['subject'] ?: null, $d['message']]);
-            $msgId = (int)$db->lastInsertId();
-            $saved = true;
+    if ($isBot) {
+        // Look sent, send nothing.
+        $success = true;
+    } elseif (empty($errors)) {
+        // The company inbox: the address set for it, else the company's own.
+        $inbox = trim((string)getSetting('admin_email', ''));
+        if (!filter_var($inbox, FILTER_VALIDATE_EMAIL)) $inbox = trim((string)getSetting('company_email', ''));
+        if (!filter_var($inbox, FILTER_VALIDATE_EMAIL)) $inbox = trim((string)(companyContact()['email'] ?? ''));
 
-            // Route into the CRM so contact enquiries are actually worked.
-            $leadId = showroomCreateLead(
-                $db, $d['name'], $d['phone'] ?: null, $d['email'] ?: null,
-                $d['subject'] ?: 'General enquiry',
-                'Website contact form'
-                    . ($d['subject'] ? " — {$d['subject']}" : '')
-                    . ($d['message'] ? ': ' . $d['message'] : '')
-            );
-            if ($leadId) {
-                try { $db->prepare("UPDATE contact_messages SET lead_id=? WHERE id=?")->execute([$leadId, $msgId]); }
-                catch (\Throwable $_) {}
+        $sent = false;
+        if (filter_var($inbox, FILTER_VALIDATE_EMAIL)) {
+            try {
+                require_once __DIR__ . '/../includes/mailer.php';
+                $first   = explode(' ', $d['name'])[0];
+                $digits  = smsNormalizePhone($d['phone']);
+                $row     = static fn(string $k, string $v): string =>
+                    "<tr><td style='padding:7px 18px 7px 0;color:#64748b;font-weight:600;white-space:nowrap;vertical-align:top'>{$k}</td><td style='padding:7px 0'>{$v}</td></tr>";
+                $btn     = static fn(string $href, string $label, string $bg): string =>
+                    "<a href='" . e($href) . "' style='display:inline-block;margin:0 8px 8px 0;padding:10px 18px;border-radius:8px;"
+                    . "background:{$bg};color:#fff;font-weight:700;font-size:13px;text-decoration:none'>{$label}</a>";
+
+                $body  = "<p><strong>" . e($d['name']) . "</strong> sent a message from the website's contact page.</p>";
+                $body .= "<table style='font-size:14px;border-collapse:collapse;width:100%'>"
+                       . $row('Name', e($d['name']))
+                       . $row('Phone', "<a href='tel:" . e($d['phone']) . "'>" . e($d['phone']) . "</a>")
+                       . ($d['email']   ? $row('E-mail', "<a href='mailto:" . e($d['email']) . "'>" . e($d['email']) . "</a>") : '')
+                       . ($d['subject'] ? $row('Subject', e($d['subject'])) : '')
+                       . $row('Message', nl2br(e($d['message'])))
+                       . "</table>";
+                $body .= "<p style='margin-top:22px'>"
+                       . ($d['email'] ? $btn('mailto:' . $d['email'] . '?subject=' . rawurlencode('Re: ' . ($d['subject'] ?: 'Your message to ' . $__companyName)), 'REPLY BY E-MAIL', '#2563eb') : '')
+                       . ($digits ? $btn('https://wa.me/' . $digits . '?text=' . rawurlencode("Hello {$first}, thank you for your message to {$__companyName}. "), 'WHATSAPP', '#16a34a') : '')
+                       . $btn('tel:' . preg_replace('/[^\d+]/', '', $d['phone']), 'CALL', '#0f172a')
+                       . "</p>";
+                $body .= "<p style='font-size:12px;color:#94a3b8'>This message is not stored in the system. "
+                       . ($d['email'] ? 'Replying to this e-mail answers ' . e($first) . ' directly.' : 'No e-mail address was given, so call or WhatsApp.') . "</p>";
+
+                $subj = 'Website message' . ($d['subject'] ? ': ' . $d['subject'] : '') . ' — ' . $d['name'];
+                $r = sendMail($inbox, $__companyName, $subj, mailTemplate('New message from the website', $body),
+                              'contact_form', 0, $d['email'] ? ['reply_to' => $d['email'], 'reply_to_name' => $d['name']] : []);
+                $sent = !empty($r['ok']);
+                if (!$sent) error_log('contact.php: the message e-mail did not go: ' . ($r['error'] ?? 'unknown'));
+            } catch (\Throwable $e) {
+                error_log('contact.php: ' . $e->getMessage());
             }
-
-            showroomNotifyNewLead(
-                'New Contact Message',
-                $d['name'] . ($d['subject'] ? " — {$d['subject']}" : '')
-                    . ($d['phone'] ? " · {$d['phone']}" : ''),
-                $leadId
-                    ? BASE_URL . '/modules/crm/view_lead.php?id=' . $leadId
-                    : BASE_URL . '/modules/showroom/messages.php'
-            );
-        } catch (\Throwable $e) {
-            error_log('contact.php: could not save message: ' . $e->getMessage());
+        } else {
+            error_log('contact.php: no company e-mail address is set, so the message could not be sent.');
         }
 
-        if (!$saved) {
-            // Never claim delivery we did not achieve — give them a way through.
+        if ($sent) {
+            $recent[] = time();
+            $_SESSION['contact_sent'] = $recent;
+            $success = true;
+        } else {
+            // Never claim delivery that did not happen: give them a way through.
             $errors[] = 'Sorry, we could not send your message right now. '
                       . 'Please call or WhatsApp us and we will assist you straight away.';
         }
-
-        // Notify admin via email
-        try {
-            require_once __DIR__ . '/../includes/mailer.php';
-            $adminEmail = getSetting('admin_email', getSetting('company_email', ''));
-            if ($adminEmail) {
-                $subj = "New Contact Message" . ($d['subject'] ? ": {$d['subject']}" : '') . " — {$d['name']}";
-                $body = "<p>A new contact message was received from <strong>" . e($d['name']) . "</strong>.</p>
-                         <table style='font-family:sans-serif;font-size:14px;border-collapse:collapse'>
-                             <tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Name</td><td>" . e($d['name']) . "</td></tr>"
-                       /* Escaped, and the phone line always drawn: both were
-                          pasted in raw, and a missing number showed as nothing
-                          at all rather than as something missing. */
-                       . "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Phone</td><td>"
-                       . ($d['phone'] !== '' ? "<a href='tel:" . e($d['phone']) . "'>" . e($d['phone']) . "</a>"
-                                             : "<span style='color:#b45309'>not given</span>") . "</td></tr>"
-                       . ($d['email']   ? "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Email</td><td><a href='mailto:" . e($d['email']) . "'>" . e($d['email']) . "</a></td></tr>" : "")
-                       . ($d['subject'] ? "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600'>Subject</td><td>" . e($d['subject']) . "</td></tr>" : "")
-                       . "<tr><td style='padding:6px 20px 6px 0;color:#64748b;font-weight:600;vertical-align:top'>Message</td><td>" . nl2br(e($d['message'])) . "</td></tr>
-                         </table>";
-                sendMail($adminEmail, $__companyName, $subj, $body);
-            }
-        } catch (\Throwable $e) {}
-
-        // Only confirm success when the message was actually recorded.
-        $success = $saved;
     }
 }
 
@@ -326,7 +330,11 @@ include __DIR__ . '/header.php';
                     </div>
                     <?php endif; ?>
 
-                    <form method="POST" style="padding:28px 32px;display:grid;gap:20px">
+                    <form method="POST" style="padding:28px 32px;display:grid;gap:20px;position:relative">
+                        <?php /* Left empty by people, who never see it; filled in by bots. */ ?>
+                        <div style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden" aria-hidden="true">
+                            <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+                        </div>
 
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
                             <div>

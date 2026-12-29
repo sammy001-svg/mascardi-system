@@ -122,12 +122,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                the people who have to answer for it and not to the sales floor. */
             try {
                 require_once __DIR__ . '/../includes/notifications.php';
+                // Opens the WhatsApp conversation for the number, which is
+                // what has to be deleted; the full request is in the e-mail.
+                // (It used to open the contact Messages page, which is gone.)
                 notifyRoles(
                     ['super_admin', 'admin', 'general_manager', 'customer_relations'],
                     'warning',
                     'Data deletion request — ' . $ref,
-                    $d['name'] . ' · ' . $phone . ' — ' . DEL_SCOPES[$d['scope']],
-                    BASE_URL . '/modules/showroom/messages.php?id=' . $id
+                    $d['name'] . ' · ' . $phone . ' — ' . DEL_SCOPES[$d['scope']] . '. Full details are in the e-mail.',
+                    BASE_URL . '/modules/whatsapp/index.php?' . http_build_query(['phone' => preg_replace('/\D+/', '', $phone)])
                 );
             } catch (\Throwable $e) { error_log('data-deletion notify: ' . $e->getMessage()); }
 
