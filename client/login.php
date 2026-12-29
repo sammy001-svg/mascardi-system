@@ -113,12 +113,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
    explaining it, which is six sentences nobody reads on the way to a password
    box. A label and an icon say the same thing in a glance. */
 $services = [
-    ['fa-car-side',             'Your cars',            'indigo'],
+    ['fa-car-side',             'Your cars',            'blue'],
     ['fa-calendar-check',       'Book a service',       'sky'],
     ['fa-file-invoice-dollar',  'Invoices & payments',  'emerald'],
     ['fa-hand-holding-dollar',  'Finance & statements', 'amber'],
-    ['fa-folder-open',          'Documents',            'violet'],
-    ['fa-bell',                 'Messages from us',     'pink'],
+    ['fa-folder-open',          'Documents',            'cyan'],
+    ['fa-bell',                 'Messages from us',     'rose'],
 ];
 // Paying online, when M-Pesa is set up.
 if (getSetting('mpesa_consumer_key', '') !== '' && getSetting('mpesa_shortcode', '') !== '' && getSetting('mpesa_callback_url', '') !== '') {
@@ -213,10 +213,10 @@ a{color:inherit}
 .cl-show{
     position:relative;overflow:hidden;display:flex;flex-direction:column;padding:44px 48px 38px;color:#e2e8f0;
     background:
-        radial-gradient(760px 460px at 0% 0%, rgba(124,58,237,.50), transparent 65%),
+        radial-gradient(760px 460px at 0% 0%, rgba(37,99,235,.50), transparent 65%),
         radial-gradient(640px 520px at 105% 105%, rgba(14,165,233,.30), transparent 62%),
-        radial-gradient(500px 300px at 80% 20%, rgba(219,39,119,.16), transparent 70%),
-        linear-gradient(165deg,#0c0f22 0%,#141938 55%,#101530 100%);
+        radial-gradient(500px 300px at 80% 20%, rgba(56,189,248,.12), transparent 70%),
+        linear-gradient(165deg,#0a1224 0%,#0f1d3a 55%,#0b162e 100%);
 }
 .cl-show::before{
     content:'';position:absolute;inset:0;pointer-events:none;opacity:.35;
@@ -230,12 +230,12 @@ a{color:inherit}
 .cl-lead{margin-top:auto;padding:0 0 26px;max-width:540px}
 .cl-eyebrow{
     display:inline-flex;align-items:center;gap:9px;padding:6px 12px 6px 9px;border-radius:999px;margin-bottom:20px;
-    font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#c7d2fe;
+    font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#bfdbfe;
     background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);
 }
-.cl-eyebrow::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(124,58,237,.9)}
+.cl-eyebrow::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(56,189,248,.9)}
 .cl-lead h1{font-size:clamp(32px,3.3vw,50px);font-weight:800;line-height:1.06;letter-spacing:-.03em;color:#fff}
-.cl-lead h1 span{background:linear-gradient(90deg,#a5b4fc,#c4b5fd 45%,#f9a8d4);-webkit-background-clip:text;background-clip:text;color:transparent}
+.cl-lead h1 span{background:linear-gradient(90deg,#93c5fd,#7dd3fc 50%,#a5f3fc);-webkit-background-clip:text;background-clip:text;color:transparent}
 
 .cl-services{display:flex;flex-wrap:wrap;gap:9px;padding:0 0 34px;max-width:580px;margin-bottom:auto}
 .cl-svc{
@@ -244,14 +244,14 @@ a{color:inherit}
     font-size:12.5px;font-weight:600;color:#e2e8f0;
     transition:border-color .3s var(--ease),background .3s var(--ease),transform .3s var(--ease);
 }
-.cl-svc i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;color:rgb(var(--t,165,180,252));background:rgba(var(--t,165,180,252),.16)}
-.cl-svc:hover{border-color:rgba(var(--t,165,180,252),.5);background:rgba(var(--t,165,180,252),.1);transform:translateY(-1px)}
+.cl-svc i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;color:rgb(var(--t,147,197,253));background:rgba(var(--t,147,197,253),.16)}
+.cl-svc:hover{border-color:rgba(var(--t,147,197,253),.5);background:rgba(var(--t,147,197,253),.1);transform:translateY(-1px)}
 
-/* ── The carousel: cards standing in a room, lit in violet ─────────────────── */
+/* ── The carousel: cards standing in a room, lit in blue ───────────────────── */
 .cl-carousel{margin-top:auto}
 .cl-car-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px}
 .cl-car-head .h{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#94a3b8}
-.cl-car-head a{font-size:12.5px;font-weight:600;color:#c7d2fe;text-decoration:none;transition:color .25s}
+.cl-car-head a{font-size:12.5px;font-weight:600;color:#bfdbfe;text-decoration:none;transition:color .25s}
 .cl-car-head a:hover{color:#fff}
 .cl-vp{overflow:hidden;perspective:1500px;perspective-origin:50% 50%;padding:14px 0 4px}
 .cl-track{display:flex;gap:18px;transform-style:preserve-3d;transition:transform .8s var(--ease);will-change:transform}
@@ -263,40 +263,50 @@ a{color:inherit}
     transition:transform .8s var(--ease),box-shadow .45s var(--ease),border-color .45s var(--ease),opacity .6s var(--ease);
     box-shadow:0 14px 34px rgba(2,6,23,.5);opacity:var(--op,1);
 }
-.cl-slide.lit{border-color:rgba(167,139,250,.38);box-shadow:0 0 0 1px rgba(167,139,250,.18),0 0 28px rgba(124,58,237,.28),0 18px 44px rgba(2,6,23,.55)}
-.cl-slide:hover{border-color:rgba(196,181,253,.7);box-shadow:0 0 0 1px rgba(196,181,253,.4),0 0 40px rgba(124,58,237,.45),0 22px 52px rgba(2,6,23,.6)}
-.cl-slide::after{content:'';position:absolute;top:0;left:12%;right:12%;height:1px;background:linear-gradient(90deg,transparent,#c4b5fd,transparent);opacity:0;transition:opacity .45s var(--ease)}
+.cl-slide.lit{border-color:rgba(96,165,250,.38);box-shadow:0 0 0 1px rgba(96,165,250,.18),0 0 28px rgba(37,99,235,.3),0 18px 44px rgba(2,6,23,.55)}
+.cl-slide:hover{border-color:rgba(147,197,253,.7);box-shadow:0 0 0 1px rgba(147,197,253,.4),0 0 40px rgba(37,99,235,.45),0 22px 52px rgba(2,6,23,.6)}
+.cl-slide::after{content:'';position:absolute;top:0;left:12%;right:12%;height:1px;background:linear-gradient(90deg,transparent,#93c5fd,transparent);opacity:0;transition:opacity .45s var(--ease)}
 .cl-slide.lit::after{opacity:.6}
 .cl-slide .ph{position:relative;aspect-ratio:16/10;overflow:hidden;background:#0b1020}
 .cl-slide .ph img{width:100%;height:100%;object-fit:cover;transition:transform 1s var(--ease)}
 .cl-slide:hover .ph img{transform:scale(1.06)}
-.cl-slide .ph::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,transparent 50%,rgba(12,15,34,.85))}
+.cl-slide .ph::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,transparent 50%,rgba(10,18,36,.85))}
 .cl-slide .tag{
     position:absolute;top:10px;left:10px;z-index:2;font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
-    padding:4px 9px;border-radius:999px;color:#fff;background:var(--grad);box-shadow:0 6px 16px rgba(124,58,237,.45);
+    padding:4px 9px;border-radius:999px;color:#fff;background:var(--grad);box-shadow:0 6px 16px rgba(37,99,235,.45);
 }
 .cl-slide .bd{padding:12px 14px 15px;position:relative;z-index:2}
 .cl-slide .nm{font-size:13px;font-weight:700;line-height:1.35;margin-bottom:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cl-slide .pr{font-size:14.5px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
-.cl-slide .pr small{font-size:10px;color:#a5b4fc;font-weight:700;letter-spacing:.06em}
+.cl-slide .pr small{font-size:10px;color:#93c5fd;font-weight:700;letter-spacing:.06em}
 .cl-dots{display:flex;gap:7px;margin-top:18px}
 .cl-dots button{width:22px;height:4px;border-radius:99px;border:none;padding:0;cursor:pointer;background:rgba(255,255,255,.18);transition:background .35s var(--ease),width .35s var(--ease)}
 .cl-dots button.on{width:34px;background:var(--grad)}
 @media (prefers-reduced-motion: reduce){ .cl-track,.cl-slide,.cl-slide .ph img{transition:none} .cl-slide{transform:none} }
 
-/* ── Right: the light page, the form on a white card ──────────────────────── */
+/* ── Right: the page, the form on a card (dark or light) ──────────────────── */
 .cl-form-side{
     display:flex;align-items:center;justify-content:center;padding:48px 40px;position:relative;overflow:hidden;
     background:
-        radial-gradient(700px 420px at 110% -10%, rgba(124,58,237,.12), transparent 60%),
+        radial-gradient(700px 420px at 110% -10%, rgba(37,99,235,.14), transparent 60%),
         radial-gradient(600px 400px at -10% 110%, rgba(14,165,233,.12), transparent 60%),
         var(--bg);
 }
 .cl-card{
     width:100%;max-width:430px;position:relative;z-index:1;padding:34px 34px 28px;border-radius:26px;
-    background:#fff;border:1px solid var(--line);box-shadow:0 30px 70px -30px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.04);
+    background:var(--card);border:1px solid var(--line);box-shadow:0 30px 70px -30px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.04);
     animation:clIn .55s var(--ease) both;
 }
+html[data-theme="dark"] .cl-card{box-shadow:0 30px 70px -30px rgba(0,0,0,.7),0 2px 8px rgba(0,0,0,.3)}
+/* The light/dark switch, top right of the form side. */
+.cl-theme{
+    position:absolute;top:18px;right:18px;z-index:2;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;cursor:pointer;
+    border:1px solid var(--line);background:var(--card);color:var(--ink-2);font-size:15px;transition:color .2s,border-color .2s;
+}
+.cl-theme:hover{color:var(--brand);border-color:rgba(var(--brand-rgb),.45)}
+.cl-theme .fa-sun{display:none}
+html[data-theme="dark"] .cl-theme .fa-sun{display:inline-block;color:#fbbf24}
+html[data-theme="dark"] .cl-theme .fa-moon{display:none}
 .cl-card::before{content:'';position:absolute;left:26px;right:26px;top:-1px;height:3px;border-radius:0 0 3px 3px;background:var(--grad)}
 @keyframes clIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .cl-back{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-3);text-decoration:none;margin-bottom:22px;transition:color .25s var(--ease)}
@@ -304,20 +314,21 @@ a{color:inherit}
 .cl-card h2{font-size:27px;font-weight:800;letter-spacing:-.025em;margin-bottom:6px;color:var(--ink)}
 .cl-card .sub{font-size:13.5px;color:var(--ink-2);line-height:1.6;margin-bottom:22px}
 
-.cl-tabs{display:flex;gap:4px;padding:4px;margin-bottom:22px;border-radius:14px;background:#f1f3f9;border:1px solid var(--line)}
+.cl-tabs{display:flex;gap:4px;padding:4px;margin-bottom:22px;border-radius:14px;background:var(--soft);border:1px solid var(--line)}
 .cl-tabs a{flex:1;text-align:center;padding:9px 4px;border-radius:10px;font-size:13px;font-weight:700;color:var(--ink-2);text-decoration:none;transition:color .25s var(--ease),background .25s var(--ease),box-shadow .25s var(--ease)}
 .cl-tabs a:hover{color:var(--ink)}
-.cl-tabs a.on{color:var(--brand);background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.08)}
+.cl-tabs a.on{color:var(--brand);background:var(--card);box-shadow:0 2px 8px rgba(15,23,42,.08)}
+html[data-theme="dark"] .cl-tabs a.on{color:#fff;background:var(--grad);box-shadow:0 6px 16px rgba(37,99,235,.35)}
 
 .cl-field{margin-bottom:15px}
 .cl-field label{display:block;font-size:12px;font-weight:700;color:var(--ink-2);margin-bottom:7px}
 .cl-field input{
-    width:100%;min-width:0;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14.5px;font-family:inherit;color:var(--ink);
-    background:#f8fafc;outline:none;transition:border-color .25s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease);
+    width:100%;min-width:0;border:1.5px solid var(--field-line);border-radius:12px;padding:12px 14px;font-size:14.5px;font-family:inherit;color:var(--ink);
+    background:var(--field);outline:none;transition:border-color .25s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease);
 }
-.cl-field input:focus{border-color:rgba(var(--brand-rgb),.6);background:#fff;box-shadow:0 0 0 4px rgba(var(--brand-rgb),.12)}
-.cl-field input::placeholder{color:#a8b3c7}
-.cl-field input:-webkit-autofill,.cl-field input:-webkit-autofill:focus{-webkit-text-fill-color:var(--ink);-webkit-box-shadow:0 0 0 1000px #f5f7ff inset;caret-color:var(--ink)}
+.cl-field input:focus{border-color:rgba(var(--brand-rgb),.6);background:var(--card);box-shadow:0 0 0 4px rgba(var(--brand-rgb),.14)}
+.cl-field input::placeholder{color:var(--ink-3)}
+.cl-field input:-webkit-autofill,.cl-field input:-webkit-autofill:focus{-webkit-text-fill-color:var(--ink);-webkit-box-shadow:0 0 0 1000px var(--field) inset;caret-color:var(--ink)}
 .cl-pw{position:relative}
 .cl-pw input{padding-right:46px}
 .cl-pw button{position:absolute;right:5px;top:50%;transform:translateY(-50%);border:none;background:none;cursor:pointer;color:var(--ink-3);padding:8px 10px;font-size:14px;line-height:1;transition:color .2s var(--ease)}
@@ -328,15 +339,17 @@ a{color:inherit}
 .cl-submit{
     width:100%;border:none;border-radius:14px;padding:14px 20px;margin-top:8px;cursor:pointer;font-family:inherit;
     font-size:14.5px;font-weight:800;color:#fff;background:var(--grad);background-size:140% 140%;
-    box-shadow:0 14px 30px -12px rgba(124,58,237,.75),inset 0 1px 0 rgba(255,255,255,.25);
+    box-shadow:0 14px 30px -12px rgba(37,99,235,.75),inset 0 1px 0 rgba(255,255,255,.25);
     transition:box-shadow .3s var(--ease),transform .15s var(--ease),background-position .5s var(--ease);
 }
-.cl-submit:hover{background-position:100% 0;box-shadow:0 18px 36px -12px rgba(219,39,119,.65),inset 0 1px 0 rgba(255,255,255,.25)}
+.cl-submit:hover{background-position:100% 0;box-shadow:0 18px 36px -12px rgba(14,165,233,.65),inset 0 1px 0 rgba(255,255,255,.25)}
 .cl-submit:active{transform:translateY(1px)}
 
 .cl-note,.cl-error{font-size:13px;line-height:1.55;padding:11px 14px;border-radius:12px;margin-bottom:18px;border:1px solid}
 .cl-error{background:#fff1f2;border-color:#fecdd3;color:#be123c}
 .cl-note{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+html[data-theme="dark"] .cl-error{background:rgba(244,63,94,.12);border-color:rgba(244,63,94,.3);color:#fda4af}
+html[data-theme="dark"] .cl-note{background:rgba(16,185,129,.12);border-color:rgba(16,185,129,.3);color:#6ee7b7}
 .cl-aside{font-size:13px;color:var(--ink-2);line-height:1.7;margin-top:18px;text-align:center}
 .cl-aside a{color:var(--brand);font-weight:700;text-decoration:none}
 .cl-aside a:hover{text-decoration:underline}
@@ -344,7 +357,7 @@ a{color:inherit}
 .cl-help a{color:var(--ink-2);text-decoration:none;font-weight:600;transition:color .2s var(--ease)}
 .cl-help a:hover{color:var(--brand)}
 .cl-contact{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.cl-contact a{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 11px;border-radius:999px;background:#f1f3f9;border:1px solid var(--line)}
+.cl-contact a{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 11px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
 .cl-contact a:hover{border-color:rgba(var(--brand-rgb),.4)}
 .cl-contact i{font-size:12px;color:var(--brand)}
 .cl-contact a .fa-whatsapp{color:#16a34a}
@@ -443,6 +456,9 @@ a{color:inherit}
 
     <!-- ── The form ────────────────────────────────────────────────────── -->
     <section class="cl-form-side">
+        <button type="button" class="cl-theme" id="clTheme" aria-label="Switch between dark and light" title="Dark or light">
+            <i class="fa fa-moon"></i><i class="fa fa-sun"></i>
+        </button>
         <div class="cl-card">
             <a class="cl-back" href="<?= BASE_URL ?>/showroom/">
                 <i class="fa fa-arrow-left"></i> Back to the showroom
@@ -590,6 +606,15 @@ a{color:inherit}
 <script>
 (function () {
     'use strict';
+
+    /* Dark or light: the same choice as inside the portal, kept in this browser. */
+    var themeBtn = document.getElementById('clTheme');
+    if (themeBtn) themeBtn.addEventListener('click', function () {
+        var root = document.documentElement;
+        var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('mascardiClientTheme', next); } catch (e) {}
+    });
 
     /* Show the password. People mistype a password they cannot see, and then
        cannot tell a typo from a forgotten password -- which is when they give

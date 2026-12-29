@@ -25,11 +25,40 @@ try { $db->exec("CREATE TABLE IF NOT EXISTS car_documents (
 
 $filterType = $_GET['type']   ?? '';
 $filterExp  = $_GET['expiry'] ?? '';   // expired | soon | ok
+// The car: its make (from the list), its name (any words of make, model and
+// year, e.g. "BMW X3" or "Prado"), and its chassis number (or registration),
+// typed with or without spaces and dashes.
+$filterMake = trim((string)($_GET['make'] ?? ''));
+$filterName = trim((string)($_GET['q'] ?? ''));
+$filterVin  = trim((string)($_GET['chassis'] ?? ''));
+
+// A link that changes one filter and keeps the others.
+$qs = static function (array $set = []) use ($filterType, $filterExp, $filterMake, $filterName, $filterVin): string {
+    $p = array_merge(['type' => $filterType, 'expiry' => $filterExp, 'make' => $filterMake, 'q' => $filterName, 'chassis' => $filterVin], $set);
+    $p = array_filter($p, static fn($v) => $v !== '' && $v !== null);
+    return '?' . http_build_query($p);
+};
+$like = static fn(string $s): string => '%' . addcslashes($s, '%_\\') . '%';
 
 // ── Build query ───────────────────────────────────────────────────────────────
 $where  = ['1=1'];
 $params = [];
 if ($filterType) { $where[] = 'cd.doc_type = ?'; $params[] = $filterType; }
+if ($filterMake !== '') { $where[] = 'c.make = ?'; $params[] = $filterMake; }
+if ($filterName !== '') {
+    // Every word has to be somewhere in the car's make, model or year.
+    foreach (preg_split('/\s+/', $filterName) ?: [] as $w) {
+        if ($w === '') continue;
+        $where[] = "CONCAT_WS(' ', c.make, c.model, c.year) LIKE ?";
+        $params[] = $like($w);
+    }
+}
+if ($filterVin !== '') {
+    $v = preg_replace('/[\s-]+/', '', $filterVin);
+    $where[] = "(REPLACE(REPLACE(c.chassis_number, ' ', ''), '-', '') LIKE ? OR REPLACE(REPLACE(c.registration_number, ' ', ''), '-', '') LIKE ?)";
+    $params[] = $like($v);
+    $params[] = $like($v);
+}
 if ($filterExp === 'expired') {
     $where[] = 'cd.expiry_date IS NOT NULL AND cd.expiry_date < CURDATE()';
 } elseif ($filterExp === 'soon') {
@@ -41,7 +70,7 @@ $whereStr = implode(' AND ', $where);
 
 try {
     $docs = $db->prepare("
-        SELECT cd.*, c.make, c.model, c.chassis_number, c.registration_number,
+        SELECT cd.*, c.make, c.model, c.year, c.chassis_number, c.registration_number,
                u.name AS uploaded_by_name
         FROM car_documents cd
         JOIN cars c ON c.id = cd.car_id
@@ -58,6 +87,18 @@ try {
 } catch (\Throwable $e) {
     $docs = []; $expired = 0; $soon = 0;
 }
+
+// The makes that have documents, for the list, and the car names, for the
+// suggestions under the name box.
+try {
+    $makes = $db->query("SELECT c.make, COUNT(*) AS n FROM car_documents cd JOIN cars c ON c.id = cd.car_id
+                          WHERE c.make IS NOT NULL AND c.make <> '' GROUP BY c.make ORDER BY c.make")->fetchAll(PDO::FETCH_ASSOC);
+    $carNames = $db->query("SELECT DISTINCT TRIM(CONCAT_WS(' ', c.make, c.model)) AS nm FROM car_documents cd JOIN cars c ON c.id = cd.car_id
+                             WHERE c.model IS NOT NULL AND c.model <> '' ORDER BY nm LIMIT 400")->fetchAll(PDO::FETCH_COLUMN);
+} catch (\Throwable $e) {
+    $makes = []; $carNames = [];
+}
+$carFiltered = $filterMake !== '' || $filterName !== '' || $filterVin !== '';
 
 $docTypes = [
     'logbook'          => ['label' => 'Logbook',               'icon' => 'fa-book',                  'color' => 'primary'],
@@ -116,11 +157,44 @@ include __DIR__ . '/../../includes/header.php';
 <!-- Filters -->
 <div class="card mb-3">
     <div class="card-body py-2 px-3">
+        <?php /* The car: make, name, chassis. One form, sent as an address, so a
+                 filtered list can be bookmarked or shared. Autocomplete off: the
+                 browser's own memory of other boxes is no help here. */ ?>
+        <form method="get" class="row g-2 align-items-end pb-2 mb-2 border-bottom" autocomplete="off">
+            <?php if ($filterType): ?><input type="hidden" name="type" value="<?= e($filterType) ?>"><?php endif; ?>
+            <?php if ($filterExp): ?><input type="hidden" name="expiry" value="<?= e($filterExp) ?>"><?php endif; ?>
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label small mb-1" for="cdMake"><i class="fa fa-car me-1 text-primary"></i>Make</label>
+                <select name="make" id="cdMake" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">All makes</option>
+                    <?php foreach ($makes as $m): ?>
+                    <option value="<?= e($m['make']) ?>" <?= $filterMake === $m['make'] ? 'selected' : '' ?>><?= e($m['make']) ?> (<?= (int)$m['n'] ?>)</option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-4">
+                <label class="form-label small mb-1" for="cdName"><i class="fa fa-magnifying-glass me-1 text-primary"></i>Car name</label>
+                <input type="search" name="q" id="cdName" list="cdNames" class="form-control form-control-sm"
+                       value="<?= e($filterName) ?>" placeholder="e.g. BMW X3, Prado, GLE 350">
+                <datalist id="cdNames"><?php foreach ($carNames as $nm): ?><option value="<?= e($nm) ?>"><?php endforeach; ?></datalist>
+            </div>
+            <div class="col-sm-8 col-lg-3">
+                <label class="form-label small mb-1" for="cdVin"><i class="fa fa-barcode me-1 text-primary"></i>Chassis number</label>
+                <input type="search" name="chassis" id="cdVin" class="form-control form-control-sm" style="text-transform:uppercase"
+                       value="<?= e($filterVin) ?>" placeholder="Full or part, or the reg. no.">
+            </div>
+            <div class="col-sm-4 col-lg-2 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary flex-fill"><i class="fa fa-filter me-1"></i>Filter</button>
+                <?php if ($carFiltered): ?>
+                <a href="<?= e($qs(['make' => '', 'q' => '', 'chassis' => ''])) ?>" class="btn btn-sm btn-outline-secondary" title="Clear the car filters"><i class="fa fa-xmark"></i></a>
+                <?php endif; ?>
+            </div>
+        </form>
         <div class="d-flex flex-wrap gap-2 align-items-center">
             <div class="d-flex gap-1 flex-wrap">
-                <a href="?" class="btn btn-sm <?= !$filterType && !$filterExp ? 'btn-secondary' : 'btn-outline-secondary' ?>">All</a>
+                <a href="<?= e($qs(['type' => '', 'expiry' => ''])) ?>" class="btn btn-sm <?= !$filterType && !$filterExp ? 'btn-secondary' : 'btn-outline-secondary' ?>">All</a>
                 <?php foreach ($docTypes as $key => $dt): ?>
-                <a href="?type=<?= $key ?><?= $filterExp ? '&expiry='.$filterExp : '' ?>"
+                <a href="<?= e($qs(['type' => $filterType === $key ? '' : $key])) ?>"
                    class="btn btn-sm <?= $filterType === $key ? 'btn-'.$dt['color'] : 'btn-outline-secondary' ?>">
                     <i class="fa <?= $dt['icon'] ?> me-1"></i><?= $dt['label'] ?>
                 </a>
@@ -128,18 +202,38 @@ include __DIR__ . '/../../includes/header.php';
             </div>
             <div class="vr mx-1"></div>
             <div class="d-flex gap-1">
-                <a href="?<?= $filterType ? 'type='.$filterType.'&' : '' ?>expiry=expired"
+                <a href="<?= e($qs(['expiry' => $filterExp === 'expired' ? '' : 'expired'])) ?>"
                    class="btn btn-sm <?= $filterExp === 'expired' ? 'btn-danger' : 'btn-outline-danger' ?>">Expired</a>
-                <a href="?<?= $filterType ? 'type='.$filterType.'&' : '' ?>expiry=soon"
+                <a href="<?= e($qs(['expiry' => $filterExp === 'soon' ? '' : 'soon'])) ?>"
                    class="btn btn-sm <?= $filterExp === 'soon' ? 'btn-warning' : 'btn-outline-warning' ?>">Expiring Soon</a>
             </div>
         </div>
     </div>
 </div>
 
+<?php if ($carFiltered): ?>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
+    <span class="text-muted"><?= count($docs) ?> document<?= count($docs) === 1 ? '' : 's' ?> for</span>
+    <?php if ($filterMake !== ''): ?><a href="<?= e($qs(['make' => ''])) ?>" class="badge rounded-pill text-bg-primary text-decoration-none" title="Remove">Make: <?= e($filterMake) ?> <i class="fa fa-xmark ms-1"></i></a><?php endif; ?>
+    <?php if ($filterName !== ''): ?><a href="<?= e($qs(['q' => ''])) ?>" class="badge rounded-pill text-bg-primary text-decoration-none" title="Remove">Name: <?= e($filterName) ?> <i class="fa fa-xmark ms-1"></i></a><?php endif; ?>
+    <?php if ($filterVin !== ''): ?><a href="<?= e($qs(['chassis' => ''])) ?>" class="badge rounded-pill text-bg-primary text-decoration-none" title="Remove">Chassis: <?= e(strtoupper($filterVin)) ?> <i class="fa fa-xmark ms-1"></i></a><?php endif; ?>
+</div>
+<?php endif; ?>
+
 <!-- Documents table -->
 <div class="card">
     <div class="card-body p-0">
+        <?php if (empty($docs)): ?>
+        <?php /* Not a table row: a single wide cell in a sortable table makes
+                 DataTables complain about the column count. */ ?>
+        <div class="text-center py-5 text-muted">
+            <i class="fa fa-folder-open fa-2x mb-2 d-block opacity-25"></i>
+            <?= $carFiltered || $filterType || $filterExp ? 'No documents match these filters.' : 'No documents found' ?>
+            <?php if ($carFiltered || $filterType || $filterExp): ?>
+            <div class="mt-2"><a href="?" class="btn btn-sm btn-outline-secondary">Show all documents</a></div>
+            <?php endif; ?>
+        </div>
+        <?php else: ?>
         <table class="table table-hover align-middle mb-0 datatable" style="font-size:13.5px">
             <thead>
                 <tr>
@@ -152,11 +246,6 @@ include __DIR__ . '/../../includes/header.php';
                 </tr>
             </thead>
             <tbody>
-            <?php if (empty($docs)): ?>
-                <tr><td colspan="6" class="text-center py-5 text-muted">
-                    <i class="fa fa-folder-open fa-2x mb-2 d-block opacity-25"></i>No documents found
-                </td></tr>
-            <?php else: ?>
             <?php foreach ($docs as $d):
                 $dt = $docTypes[$d['doc_type']] ?? $docTypes['other'];
                 [$ec, $ei, $el] = expiryStatus($d['expiry_date']);
@@ -165,9 +254,9 @@ include __DIR__ . '/../../includes/header.php';
                     <td class="ps-3">
                         <a href="<?= BASE_URL ?>/modules/cars/view.php?id=<?= $d['car_id'] ?>"
                            class="fw-semibold text-decoration-none">
-                            <?= e($d['make'] . ' ' . $d['model']) ?>
+                            <?= e(trim(($d['year'] ? $d['year'] . ' ' : '') . $d['make'] . ' ' . $d['model'])) ?>
                         </a>
-                        <div class="text-muted small"><?= e($d['chassis_number']) ?></div>
+                        <div class="text-muted small"><?= e($d['chassis_number']) ?><?= !empty($d['registration_number']) ? ' · ' . e($d['registration_number']) : '' ?></div>
                     </td>
                     <td>
                         <div class="fw-medium"><?= e($d['title']) ?></div>
@@ -220,9 +309,9 @@ include __DIR__ . '/../../includes/header.php';
                     </td>
                 </tr>
             <?php endforeach; ?>
-            <?php endif; ?>
             </tbody>
         </table>
+        <?php endif; ?>
     </div>
 </div>
 
