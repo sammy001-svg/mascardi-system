@@ -329,8 +329,9 @@ include __DIR__ . '/header.php';
                 $img = $car['primary_image'] ? imgFallbackUrl('cars', $car['primary_image'], 480) : null;
                 $waMsg = urlencode("Hi, I'm interested in the {$car['year']} {$car['make']} {$car['model']} (KES " . number_format((float)$car['asking_price']) . ") listed on your showroom.");
                 $isNew      = strtotime($car['created_at']) > strtotime('-30 days');
-                $isReserved = ($car['status'] ?? '') === 'reserved';
-                $hasOffer   = !$isReserved && !empty($car['offer_price']) && $car['offer_price'] > 0;
+                // A reserved car is shown like any other: reserved is for the
+                // team in the system, not a label for the public.
+                $hasOffer   = !empty($car['offer_price']) && $car['offer_price'] > 0;
                 $askPrice   = (float)($car['asking_price'] ?? 0);
                 $showPrice  = $hasOffer ? (float)$car['offer_price'] : $askPrice;
                 $saveAmt    = ($hasOffer && $askPrice > $car['offer_price']) ? $askPrice - (float)$car['offer_price'] : 0;
@@ -343,18 +344,14 @@ include __DIR__ . '/header.php';
                     !empty($car['product_id']) ? htmlspecialchars($car['product_id']) : null,
                 ]);
             ?>
-            <div class="sv-card<?= $isReserved ? ' sv-card-reserved' : '' ?>" data-car-id="<?= $car['id'] ?>" data-car-name="<?= htmlspecialchars($car['year'].' '.$car['make'].' '.$car['model']) ?>">
+            <div class="sv-card" data-car-id="<?= $car['id'] ?>" data-car-name="<?= htmlspecialchars($car['year'].' '.$car['make'].' '.$car['model']) ?>">
 
                 <!-- Image -->
                 <a href="<?= htmlspecialchars(carUrl($db, $car)) ?>" class="sv-card-img">
-                    <?php if ($isReserved): ?>
-                    <span class="sv-chip-avail sv-chip-dark">Reserved</span>
-                    <?php elseif ($car['featured']): ?>
-                    <span class="sv-chip-avail">Available Today</span>
-                    <?php elseif ($isNew): ?>
+                    <?php /* No Reserved, Available or Available Today label: only a
+                             car that has just come in is marked. */ ?>
+                    <?php if ($isNew): ?>
                     <span class="sv-chip-avail">New Arrival</span>
-                    <?php else: ?>
-                    <span class="sv-chip-avail">Available</span>
                     <?php endif; ?>
                     <?php if ($car['image_count'] > 1): ?>
                     <span class="sv-photos"><i class="fa fa-camera"></i> <?= $car['image_count'] ?></span>
@@ -387,10 +384,7 @@ include __DIR__ . '/header.php';
                     <div class="sv-card-meta"><?= implode(' &middot; ', $metaBits) ?: '&nbsp;' ?></div>
 
                     <div class="sv-card-price">
-                        <?php if ($isReserved): ?>
-                            <span class="p">Reserved</span>
-                            <?php if ($askPrice > 0): ?><span class="sub">KES <?= number_format($askPrice) ?></span><?php endif; ?>
-                        <?php elseif ($showPrice > 0): ?>
+                        <?php if ($showPrice > 0): ?>
                             <span class="p">KES <?= number_format($showPrice) ?></span>
                             <?php if ($saveAmt > 0): ?>
                             <span class="sub"><del>KES <?= number_format($askPrice) ?></del> &nbsp;Save KES <?= number_format($saveAmt) ?></span>
@@ -428,7 +422,7 @@ include __DIR__ . '/header.php';
                     <!-- CTAs -->
                     <div class="sv-card-actions">
                         <a href="<?= htmlspecialchars(carUrl($db, $car)) ?>" class="sv-btn-main">View Details</a>
-                        <?php if (!$isReserved && $__waClean): ?>
+                        <?php if ($__waClean): ?>
                         <a href="https://wa.me/<?= $__waClean ?>?text=<?= $waMsg ?>" target="_blank" rel="noopener" class="sv-btn-sq" title="WHATSAPP US">
                             <i class="fa-brands fa-whatsapp"></i>
                         </a>
@@ -604,7 +598,6 @@ include __DIR__ . '/header.php';
    makes it shake. The shadow, the border and the photo easing in still say it
    is live, and none of them shifts the hit area. */
 .sv-card:hover { box-shadow: 0 24px 56px rgba(0,0,0,.10); border-color: #cfcfcd; }
-.sv-card-reserved { opacity: .8; }
 
 .sv-card-img { display: block; position: relative; aspect-ratio: 16/10; overflow: hidden; background: linear-gradient(180deg, #f7f7f5 0%, #ececea 100%); flex-shrink: 0; }
 .sv-card-img img { width: 100%; height: 100%; object-fit: cover; transition: transform .8s var(--ease); }

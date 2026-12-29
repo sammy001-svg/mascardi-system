@@ -143,7 +143,8 @@ $similar = $similar->fetchAll(PDO::FETCH_ASSOC);
 $companyName   = getSetting('company_name',    'Mascardi Showroom');
 $companyPhone  = getSetting('company_phone',   '');
 $whatsappPhone = preg_replace('/[^0-9]/', '', getSetting('whatsapp_number', $companyPhone));
-$isReserved = ($car['status'] ?? '') === 'reserved';
+// A reserved car is shown like any other: reserved is for the team in the
+// system, not something the public page says.
 $hasOffer = !empty($car['offer_price']) && $car['offer_price'] > 0;
 $hasPrice = !empty($car['asking_price']) && $car['asking_price'] > 0;
 $displayPrice = $hasOffer ? $car['offer_price'] : ($hasPrice ? $car['asking_price'] : null);
@@ -227,8 +228,7 @@ if ($displayPrice) {
         '@type'           => 'Offer',
         'price'           => (string)(int)$displayPrice,
         'priceCurrency'   => 'KES',
-        'availability'    => $inTransit  ? 'https://schema.org/PreOrder'
-                           : ($isReserved ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock'),
+        'availability'    => $inTransit ? 'https://schema.org/PreOrder' : 'https://schema.org/InStock',
         'itemCondition'   => 'https://schema.org/UsedCondition',
         'url'             => $canonicalUrl,
     ];
@@ -301,14 +301,10 @@ include __DIR__ . '/header.php';
                              <?php endif; ?>
                              alt="<?= htmlspecialchars($carTitle) ?>"
                              fetchpriority="high" decoding="async">
+                        <?php /* Only an incoming car is marked. No Reserved, Available
+                                 or Available Today label on the photo. */ ?>
                         <?php if ($inTransit): ?>
                         <span class="dv-chip dv-chip-dark"><i class="fa fa-ship me-1"></i>In Shipment</span>
-                        <?php elseif ($isReserved): ?>
-                        <span class="dv-chip dv-chip-dark">Reserved</span>
-                        <?php elseif ($car['featured']): ?>
-                        <span class="dv-chip">Available Today</span>
-                        <?php else: ?>
-                        <span class="dv-chip">Available</span>
                         <?php endif; ?>
                         <?php if (count($images) > 1): ?>
                         <button class="dv-arrow dv-arrow-l" onclick="event.stopPropagation();changePhoto(-1)" aria-label="Previous photo"><i class="fa fa-chevron-left"></i></button>
@@ -446,10 +442,6 @@ include __DIR__ . '/header.php';
 
                     <?php if ($inTransit): ?>
                     <div class="dv-avail"><span class="dot dot-dark"></span><i class="fa fa-ship me-1"></i>In Shipment</div>
-                    <?php elseif ($isReserved): ?>
-                    <div class="dv-avail"><span class="dot dot-dark"></span>Reserved</div>
-                    <?php else: ?>
-                    <div class="dv-avail"><span class="dot"></span><?= $car['featured'] ? 'Available Today' : 'Available' ?></div>
                     <?php endif; ?>
 
                     <h1 class="dv-title"><?= htmlspecialchars($car['make'] . ' ' . $car['model']) ?></h1>
@@ -466,9 +458,6 @@ include __DIR__ . '/header.php';
                             <div class="amt" style="font-size:24px">Price on arrival</div>
                             <div class="note">Ask us about reservation terms</div>
                             <?php endif; ?>
-                        <?php elseif ($isReserved): ?>
-                            <div class="amt" style="font-size:24px;font-weight:400;color:var(--ink-2)">Reserved</div>
-                            <?php if ($hasPrice): ?><div class="note">Listed at KES <?= number_format((float)$car['asking_price']) ?> — contact us to join the waitlist</div><?php endif; ?>
                         <?php elseif ($displayPrice): ?>
                             <div class="amt"><?= $priceStr ?></div>
                             <?php if ($saveAmt > 0): ?>
@@ -486,7 +475,7 @@ include __DIR__ . '/header.php';
                     <?php /* The yard location would be misleading — the car is not there yet. */ ?>
                     <div class="dv-loc"><i class="fa fa-ship"></i>On its way to us — not yet available for viewing</div>
                     <?php elseif (!empty($car['location_name'])): ?>
-                    <div class="dv-loc"><i class="fa fa-location-dot"></i>Available at <?= htmlspecialchars($car['location_name']) ?></div>
+                    <div class="dv-loc"><i class="fa fa-location-dot"></i>Located at <?= htmlspecialchars($car['location_name']) ?></div>
                     <?php endif; ?>
 
                     <?php /* The card that stood here -- a map, "Where this vehicle is",
