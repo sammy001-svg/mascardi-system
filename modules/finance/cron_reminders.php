@@ -58,6 +58,13 @@ try {
                   ON DUPLICATE KEY UPDATE setting_value = UNIX_TIMESTAMP()")->execute();
 } catch (\Throwable $e) {}
 
+// The finance team's morning digest, on the days nobody signs in to tick it.
+// Locked to once a day, so it never doubles up with the browser heartbeat.
+try {
+    require_once __DIR__ . '/_notify.php';
+    finDailyDigest($db);
+} catch (\Throwable $e) { error_log('credit cron (digest): ' . $e->getMessage()); }
+
 if ($cli) {
     printf("considered %d · sent %d · failed %d · no email %d\n",
         $r['considered'], $r['sent'], $r['failed'], $r['no_email']);

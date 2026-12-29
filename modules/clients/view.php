@@ -163,7 +163,8 @@ uasort($msgs, static fn($a, $b) => strcmp((string)$b['at'], (string)$a['at']));
 $eventLabel = ['manual' => 'Message from the team', 'reservation' => 'Car reserved', 'deposit' => 'Payment received', 'quotation' => 'Quotation',
                'invoice' => 'Invoice', 'booking' => 'Service booking', 'delivery' => 'Car delivered', 'statement' => 'Statement',
                'reminder' => 'Balance reminder', 'invoice_due' => 'Invoice due reminder', 'service_due' => 'Service due reminder',
-               'monthly_statement' => 'Monthly statement', 'payment' => 'Payment received'];
+               'monthly_statement' => 'Monthly statement', 'payment' => 'Payment received',
+               'instalment' => 'Instalment reminder', 'finance_plan' => 'Finance plan'];
 
 // Recent activity, newest first.
 $tl = [];

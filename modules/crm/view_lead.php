@@ -1163,6 +1163,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 creditWriteSchedule($db, $agrId, $sched);
                 setFlash('success', 'Credit agreement created — ' . $sched['count']
                     . ' installments, completing ' . date('d M Y', strtotime($sched['completion_date'])) . '.');
+                // The finance team hears of the new plan, and the buyer gets its
+                // terms in their portal and by e-mail (modules/finance/_notify.php).
+                try {
+                    require_once __DIR__ . '/../finance/_notify.php';
+                    finAfterNewPlan($db, $agrId, $sched, (float)$principal, (float)$monthly, (string)$firstDue);
+                } catch (\Throwable $e) { error_log('save_credit (notify): ' . $e->getMessage()); }
             }
             logActivity('create', 'crm_leads', $id, 'Credit agreement saved: ' . money($principal)
                 . ' over ' . $sched['count'] . ' installments');

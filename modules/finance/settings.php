@@ -23,6 +23,26 @@ if (!hasRole('finance_manager')) {
 $db = getDB();
 creditMigrate($db);
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'notify') {
+    verifyCsrf();
+    // Who hears about money, inside the system and out (_notify.php).
+    $vals = ['fin_notify_digest_hour' => (string)max(5, min(12, (int)($_POST['fin_notify_digest_hour'] ?? 8)))];
+    foreach (['fin_notify_payment', 'fin_notify_cleared', 'fin_notify_changes', 'fin_notify_new_plan', 'fin_notify_digest',
+              'fin_client_portal', 'fin_client_sms', 'fin_client_whatsapp', 'fin_client_new_plan', 'fin_client_till'] as $k) {
+        $vals[$k] = !empty($_POST[$k]) ? '1' : '0';
+    }
+    try {
+        $st = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?,?)
+                            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        foreach ($vals as $k => $v) $st->execute([$k, $v]);
+        logActivity('update', 'settings', 0, 'Finance notification settings changed.');
+        setFlash('success', 'Notification settings saved.');
+    } catch (\Throwable $e) {
+        setFlash('danger', 'Those could not be saved: ' . $e->getMessage());
+    }
+    redirect(BASE_URL . '/modules/finance/settings.php#notifications');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
 
@@ -53,6 +73,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $cfg = creditReminderConfig();
+require_once __DIR__ . '/_notify.php';
+require_once __DIR__ . '/../../includes/sms.php';
+require_once __DIR__ . '/../../includes/whatsapp.php';
+$ncfg = finNotifyConfig();
 
 // What the settings mean in practice, counted from the live book.
 $reachable = (int)(finRowsSafe($db, "SELECT COUNT(*) AS n FROM credit_agreements a
@@ -193,7 +217,8 @@ include __DIR__ . '/../../includes/header.php';
                     <p class="mb-2" style="color:var(--fin-warning)">
                         <i class="fa fa-triangle-exclamation me-1"></i>
                         <strong><?= $noEmail ?></strong> ha<?= $noEmail === 1 ? 's' : 've' ?> no email address,
-                        so nothing can reach them. Add one to the client record.
+                        so they hear only in their client portal and by SMS or WhatsApp (if switched on under
+                        Notifications). Add one to the client record.
                     </p>
                     <?php endif; ?>
                     <?php if ($muted > 0): ?>
@@ -202,6 +227,47 @@ include __DIR__ . '/../../includes/header.php';
                         <?= $muted ?> ha<?= $muted === 1 ? 's' : 've' ?> reminders switched off on the account itself.
                     </p>
                     <?php endif; ?>
+                </div>
+            </div>
+
+            <div class="fin-card" id="notifications">
+                <header><h2>Notifications</h2></header>
+                <div class="fin-body" style="font-size:13px">
+                    <form method="post">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="form" value="notify">
+                        <?php
+                        $nSwitch = static function (string $name, bool $on, string $label, string $help = '') { ?>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" name="<?= e($name) ?>" id="n_<?= e($name) ?>" <?= $on ? 'checked' : '' ?>>
+                                <label class="form-check-label" for="n_<?= e($name) ?>"><?= e($label) ?></label>
+                                <?php if ($help !== ''): ?><div class="form-text" style="margin-top:0"><?= e($help) ?></div><?php endif; ?>
+                            </div>
+                        <?php }; ?>
+                        <div class="fw-semibold mb-2" style="color:var(--fin-ink)"><i class="fa fa-bell me-1" style="color:var(--fin-in)"></i>Inside the system (the bell)</div>
+                        <?php $nSwitch('fin_notify_payment', $ncfg['staff_payment'], 'Payments recorded', 'The finance team and the account manager.'); ?>
+                        <?php $nSwitch('fin_notify_cleared', $ncfg['staff_cleared'], 'An account paid in full', 'The managers, with a nudge to release the logbook.'); ?>
+                        <?php $nSwitch('fin_notify_changes', $ncfg['staff_changes'], 'Reversals, corrections, amended terms, lawyers and default', 'The managers.'); ?>
+                        <?php $nSwitch('fin_notify_new_plan', $ncfg['staff_new_plan'], 'A new finance plan', 'The finance team.'); ?>
+                        <?php $nSwitch('fin_notify_digest', $ncfg['staff_digest'], 'A morning digest', 'Due today, gone overdue, and accounts that need a call; each manager gets their own.'); ?>
+                        <div class="d-flex align-items-center gap-2 mb-3 ms-4">
+                            <span class="small">at</span>
+                            <select name="fin_notify_digest_hour" class="form-select form-select-sm" style="width:auto">
+                                <?php for ($h = 5; $h <= 12; $h++): ?>
+                                <option value="<?= $h ?>" <?= $ncfg['digest_hour'] === $h ? 'selected' : '' ?>><?= sprintf('%02d:00', $h) ?></option>
+                                <?php endfor; ?>
+                            </select>
+                        </div>
+
+                        <div class="fw-semibold mb-2" style="color:var(--fin-ink)"><i class="fa fa-user me-1" style="color:var(--fin-in)"></i>To the customer</div>
+                        <div class="form-text mb-2" style="margin-top:0">Receipts and reminders already go by e-mail (left). These add the other channels, and every message is kept on the client's account.</div>
+                        <?php $nSwitch('fin_client_portal', $ncfg['client_portal'], 'Client portal inbox'); ?>
+                        <?php $nSwitch('fin_client_sms', $ncfg['client_sms'], 'SMS' . (smsEnabled() ? ' (charged per message)' : ' (SMS is not set up)')); ?>
+                        <?php $nSwitch('fin_client_whatsapp', $ncfg['client_whatsapp'], 'WhatsApp' . (whatsappEnabled() ? '' : ' (not connected)')); ?>
+                        <?php $nSwitch('fin_client_new_plan', $ncfg['client_new_plan'], 'Tell them when their finance plan is set up', 'Its terms, in the portal and by e-mail.'); ?>
+                        <?php $nSwitch('fin_client_till', $ncfg['client_till'], 'Receipts for payments at the till', 'In the portal (and SMS / WhatsApp), once the payment is confirmed.'); ?>
+                        <button class="btn btn-primary btn-sm mt-2"><i class="fa fa-save me-1"></i>Save notifications</button>
+                    </form>
                 </div>
             </div>
 

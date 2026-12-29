@@ -223,13 +223,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $status = in_array($_POST['status'] ?? '', array_keys(creditStatuses()), true)
                     ? $_POST['status'] : 'active';
+            // As it was, so a change of status or of manager can be told to whoever it concerns.
+            $beforeRow = finRowsSafe($db, "SELECT status, account_manager_id FROM credit_agreements WHERE id = ?", [$id])[0] ?? [];
+            $newMgr = (int)($_POST['account_manager_id'] ?? 0) ?: null;
             $db->prepare("UPDATE credit_agreements
                              SET account_manager_id = ?, logbook_held = ?, reminders_enabled = ?, status = ?
                            WHERE id = ?")
-               ->execute([(int)($_POST['account_manager_id'] ?? 0) ?: null,
+               ->execute([$newMgr,
                           !empty($_POST['logbook_held']) ? 1 : 0,
                           !empty($_POST['reminders_enabled']) ? 1 : 0,
                           $status, $id]);
+            try {
+                require_once __DIR__ . '/_notify.php';
+                finAfterCreditSettings($db, $id, $beforeRow, ['status' => $status, 'account_manager_id' => (int)$newMgr]);
+            } catch (\Throwable $e) { error_log('account settings (notify): ' . $e->getMessage()); }
             setFlash('success', 'Account updated.');
         } catch (\Throwable $e) {
             setFlash('danger', 'That could not be saved: ' . $e->getMessage());

@@ -450,6 +450,13 @@ function chargeAddPayment(PDO $db, int $leadId, float $amount, string $paidOn,
             . '. Balance ' . money($after['balance']) . '.');
     } catch (\Throwable $e) {}
 
+    // The buyer gets a receipt (portal, e-mail, and SMS / WhatsApp as switched
+    // on) and the cash team hears of it. Never undoes the payment.
+    try {
+        require_once __DIR__ . '/../finance/_notify.php';
+        finAfterChargePayment($db, $leadId, $receipt, (float)$amount, $paidOn, (float)$after['balance'], (int)$out['id']);
+    } catch (\Throwable $e) { error_log('chargeAddPayment (notify): ' . $e->getMessage()); }
+
     return $out;
 }
 

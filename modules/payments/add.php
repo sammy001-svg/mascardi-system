@@ -159,11 +159,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             logActivity('create', 'payments', $newPayId, "Recorded payment {$payNum} — KES {$amount} via {$method} for {$clientName}");
-            notifyRoles(['admin','sales_officer'], 'payment',
+            notifyRoles(['admin','sales_officer','finance_manager','accountant'], 'payment',
                 "Payment Received: KES " . number_format($amount, 2),
                 "{$clientName} via " . strtoupper($method),
                 BASE_URL . '/modules/payments/view.php?id=' . $newPayId
             );
+            // The client's portal inbox (and SMS / WhatsApp, as switched on in
+            // Finance › settings), with their receipt. The e-mail receipt is below.
+            // Only once the money is confirmed (cash is at once; M-Pesa, bank and
+            // cheque when confirmed on the payment's page).
+            if ($initStatus === 'confirmed') {
+                try {
+                    require_once __DIR__ . '/../finance/_notify.php';
+                    finAfterTillPayment($db, (int)$clientId, (int)$newPayId, (string)$payNum, (float)$amount, (string)$method, (string)($description ?? ''));
+                } catch (\Throwable $e) { error_log('payments/add (notify): ' . $e->getMessage()); }
+            }
             // Payment receipt email
             if (getSetting('alert_email_payment', '1') === '1') {
                 $clientEmail = '';

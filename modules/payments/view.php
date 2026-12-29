@@ -5,6 +5,9 @@ canAccess('payments') || die('Access denied.');
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) redirect(BASE_URL . '/modules/payments/index.php');
 $db = getDB();
+// The reason a payment was reversed. The reverse action below has always
+// written it, but the column was never made, so reversing a payment failed.
+try { $db->exec("ALTER TABLE payments ADD COLUMN reversal_reason VARCHAR(255) NULL"); } catch (\Throwable $_) {}
 
 $stmt = $db->prepare("
     SELECT p.*,
@@ -33,15 +36,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $newStatus = $totalPaid >= (float)($inv['total'] ?? 0) ? 'paid' : 'partial';
             $db->prepare("UPDATE invoices SET status=?, amount_paid=? WHERE id=?")->execute([$newStatus, $totalPaid, $p['invoice_id']]);
         }
+        logActivity('update', 'payments', $id, 'Payment ' . $p['payment_number'] . ' confirmed by ' . $actor);
+        // Now the money is in: the client's receipt in their portal (and SMS /
+        // WhatsApp as switched on). See modules/finance/_notify.php.
+        try {
+            require_once __DIR__ . '/../finance/_notify.php';
+            finAfterTillPayment($db, (int)$p['client_id'], $id, (string)$p['payment_number'], (float)$p['amount'],
+                                (string)$p['payment_method'], (string)($p['description'] ?? ''));
+        } catch (\Throwable $e) { error_log('payments/view confirm (notify): ' . $e->getMessage()); }
         setFlash('success', 'Payment confirmed.');
     } elseif ($_POST['action'] === 'reverse' && canEditDelete()) {
         $reason = trim($_POST['reversal_reason'] ?? '');
         $db->prepare("UPDATE payments SET status='reversed', reversal_reason=? WHERE id=?")
-           ->execute([$reason, $id]);
-        // Revert invoice status if was paid
+           ->execute([mb_substr($reason, 0, 255), $id]);
+        // The invoice from the payments that remain, not just "paid" back to "unpaid".
         if ($p['invoice_id']) {
-            $db->prepare("UPDATE invoices SET status='unpaid' WHERE id=? AND status='paid'")->execute([$p['invoice_id']]);
+            $inv = $db->prepare("SELECT total FROM invoices WHERE id=?"); $inv->execute([$p['invoice_id']]); $inv = $inv->fetch();
+            $paid = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=? AND status='confirmed'");
+            $paid->execute([$p['invoice_id']]); $totalPaid = (float)$paid->fetchColumn();
+            $newStatus = $totalPaid <= 0.009 ? 'unpaid' : ($totalPaid >= (float)($inv['total'] ?? 0) - 0.009 ? 'paid' : 'partial');
+            $db->prepare("UPDATE invoices SET status=?, amount_paid=? WHERE id=? AND status <> 'cancelled'")
+               ->execute([$newStatus, $totalPaid, $p['invoice_id']]);
         }
+        logActivity('update', 'payments', $id, 'Payment ' . $p['payment_number'] . ' reversed by ' . $actor . ($reason !== '' ? '. Reason: ' . $reason : ''));
+        try {
+            require_once __DIR__ . '/../finance/_notify.php';
+            if (finNotifyConfig()['staff_changes']) {
+                finNotifyStaff('managers', 'warning', 'Payment reversed: ' . money((float)$p['amount']),
+                    ($p['client_name'] ?: 'A client') . ': ' . $p['payment_number'] . ' reversed by ' . $actor . ($reason !== '' ? '. Reason: ' . $reason : '') . '.',
+                    BASE_URL . '/modules/payments/view.php?id=' . $id);
+            }
+        } catch (\Throwable $e) { error_log('payments/view reverse (notify): ' . $e->getMessage()); }
         setFlash('warning', 'Payment reversed.');
     }
     redirect(BASE_URL . '/modules/payments/view.php?id=' . $id);

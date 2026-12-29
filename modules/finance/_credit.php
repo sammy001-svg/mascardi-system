@@ -587,6 +587,13 @@ function creditRecordPayment(PDO $db, int $agreementId, float $amount, string $p
         $mail['note'] = 'Receipt emails are switched off.';
     }
 
+    // The buyer's other channels (portal, SMS, WhatsApp) and the team's bell.
+    // Never allowed to undo the payment. See _notify.php.
+    try {
+        require_once __DIR__ . '/_notify.php';
+        finAfterCreditPayment($db, $agreementId, $receipt, (float)$amount, $paidOn, $sum, $mail, creditReminderConfig()['receipts']);
+    } catch (\Throwable $e) { error_log('creditRecordPayment (notify): ' . $e->getMessage()); }
+
     return ['ok' => true, 'error' => '', 'receipt' => $receipt, 'payment_id' => $payId,
             'balance' => (float)$sum['balance'], 'emailed' => $mail['sent'], 'email_note' => $mail['note']];
 }
@@ -742,6 +749,11 @@ function creditEditTerms(PDO $db, int $agreementId, array $in, int $userId): arr
     creditAddNote($db, $agreementId, 'management',
     'Terms amended - ' . implode('; ', $changes), $userId);
 
+    try {
+        require_once __DIR__ . '/_notify.php';
+        finAfterCreditChange($db, $agreementId, 'Terms amended', $changes);
+    } catch (\Throwable $e) { error_log('creditEditTerms (notify): ' . $e->getMessage()); }
+
     return ['ok' => true, 'error' => '', 'changes' => $changes,
             'balance' => max(0, $repayable - $paid)];
 }
@@ -844,6 +856,11 @@ function creditEditPayment(PDO $db, int $paymentId, array $in, int $userId): arr
     'Payment ' . (string)($p['receipt_number'] ?? '')
     . ' corrected - ' . implode('; ', $changes), $userId);
 
+    try {
+        require_once __DIR__ . '/_notify.php';
+        finAfterCreditChange($db, $agrId, 'Payment ' . (string)($p['receipt_number'] ?? '') . ' corrected', $changes);
+    } catch (\Throwable $e) { error_log('creditEditPayment (notify): ' . $e->getMessage()); }
+
     return ['ok' => true, 'error' => '', 'changes' => $changes, 'agreement_id' => $agrId];
 }
 
@@ -913,6 +930,11 @@ function creditReversePayment(PDO $db, int $paymentId, string $reason, int $user
             . '. Balance now ' . money((float)$sum['balance']) . '. Reason: ' . $reason,
             ['voided_at' => null], ['voided_at' => date('Y-m-d H:i:s'), 'void_reason' => $reason]);
     } catch (\Throwable $e) {}
+
+    try {
+        require_once __DIR__ . '/_notify.php';
+        finAfterCreditReversal($db, $agreementId, $receipt, $amount, $reason, (float)$sum['balance']);
+    } catch (\Throwable $e) { error_log('creditReversePayment (notify): ' . $e->getMessage()); }
 
     return ['ok' => true, 'error' => '', 'receipt' => $receipt,
             'agreement_id' => $agreementId, 'amount' => $amount,
@@ -1110,8 +1132,17 @@ function creditEmailReminder(PDO $db, array $inst, string $stage): array
           . creditEmailFacts($db, $agreementId, $rows)
           . creditEmailFooter();
 
-    return creditSendAndLog($db, $agreementId, (int)$inst['id'], null, $stage,
+    $res = creditSendAndLog($db, $agreementId, (int)$inst['id'], null, $stage,
                             $to['email'], $to['name'], $subject, $html);
+
+    // The same reminder on the buyer's other channels: a buyer with no e-mail
+    // address on file still hears by portal, SMS or WhatsApp. See _notify.php.
+    try {
+        require_once __DIR__ . '/_notify.php';
+        finAfterCreditReminder($db, $agreementId, $inst, $stage, $sum, $owedNow, $res);
+    } catch (\Throwable $e) { error_log('creditEmailReminder (notify): ' . $e->getMessage()); }
+
+    return $res;
 }
 
 // ── The sweep ────────────────────────────────────────────────────────────────
@@ -1207,6 +1238,13 @@ function creditReminderSweep(PDO $db, int $limit = 5): array
  */
 function creditHeartbeat(PDO $db, int $everySeconds = 120): void
 {
+    // The finance team's morning digest rides on the same tick, with its own
+    // once-a-day lock, whether or not the reminders are switched on.
+    try {
+        require_once __DIR__ . '/_notify.php';
+        finDailyDigest($db);
+    } catch (\Throwable $e) { error_log('creditHeartbeat (digest): ' . $e->getMessage()); }
+
     if (!creditReminderConfig()['enabled']) return;
 
     try {

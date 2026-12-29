@@ -72,7 +72,8 @@ function waMetaForEvent(string $refType): ?array
 {
     if (in_array($refType, ['otp', 'test', ''], true)) return null;
     if (str_starts_with($refType, 'lead_auto') || in_array($refType, ['lead_followup', 'showroom_inquiry'], true)) return ['lead_followup', ''];
-    if (in_array($refType, ['reminder', 'invoice_due'], true)) return ['payment_reminder', ''];
+    if (in_array($refType, ['reminder', 'invoice_due', 'instalment'], true)) return ['payment_reminder', ''];
+    if ($refType === 'finance_plan') return ['account_update', 'finance plan'];
     $topic = [
         'reservation' => 'car reservation', 'deposit' => 'payment', 'payment' => 'payment', 'quotation' => 'quotation',
         'invoice' => 'invoice', 'booking' => 'service booking', 'delivery' => 'new car', 'statement' => 'account statement',
