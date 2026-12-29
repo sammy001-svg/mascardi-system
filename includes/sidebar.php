@@ -127,7 +127,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         </a>
         <?php if (canAccess('reports')): ?>
         <a href="<?= BASE_URL ?>/modules/reports/inventory_aging.php"
-           class="nav-item <?= (isActive('/modules/reports/inventory_aging') || isActive('/modules/reports/stock_rotation')) ? 'active' : '' ?>"
+           class="nav-item <?= (isActive('/modules/reports/inventory_aging') || isActive('/modules/reports/stock_rotation') || isActive('/modules/reports/stock_intake')) ? 'active' : '' ?>"
            data-label="Inventory Reports">
             <i class="fa fa-chart-column"></i><span>Inventory Reports</span>
         </a>
@@ -986,7 +986,8 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php if (!empty($__adm) && canAccess('reports')): /* Analytics, folded in on the admin portal */ ?>
         <a href="<?= BASE_URL ?>/modules/reports/index.php"
            class="nav-item <?= (str_contains($__uri, '/modules/reports/') && !str_contains($__uri, 'kpi.php')
-                                && !str_contains($__uri, 'inventory_aging') && !str_contains($__uri, 'stock_rotation')) ? 'active' : '' ?>"
+                                && !str_contains($__uri, 'inventory_aging') && !str_contains($__uri, 'stock_rotation')
+                                && !str_contains($__uri, 'stock_intake')) ? 'active' : '' ?>"
            data-label="Reports">
             <i class="fa fa-chart-bar"></i><span>Reports</span>
         </a>

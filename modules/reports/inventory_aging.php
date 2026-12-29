@@ -83,6 +83,7 @@ include __DIR__ . '/../../includes/header.php';
     </div>
     <div class="ld-actions">
         <a href="<?= BASE_URL ?>/modules/reports/stock_rotation.php" class="ld-btn"><i class="fa fa-rotate"></i>Stock Rotation</a>
+        <a href="<?= BASE_URL ?>/modules/reports/stock_intake.php" class="ld-btn"><i class="fa fa-cart-shopping"></i>Cars Bought</a>
         <a href="<?= e($csvUrl) ?>" class="ld-btn"><i class="fa fa-file-excel"></i>Spreadsheet</a>
         <a href="<?= e($docUrl) ?>" target="_blank" class="ld-btn primary"><i class="fa fa-file-pdf"></i>Download report</a>
     </div>

@@ -184,6 +184,10 @@ function ivpNav(): array
              'children' => [
                 ['label' => 'Stock Rotation', 'url' => $b . '/modules/reports/stock_rotation.php', 'match' => '/modules/reports/stock_rotation'],
              ]],
+            // How many cars are bought into stock each month (new entries;
+            // trade-ins and sale on behalf left out). See reports/_intake.php.
+            ['label' => 'Cars Bought', 'icon' => 'fa-cart-shopping', 'key' => 'reports',
+             'url' => $b . '/modules/reports/stock_intake.php', 'match' => '/modules/reports/stock_intake'],
         ]],
     ];
 }
