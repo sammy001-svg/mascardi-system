@@ -52,16 +52,37 @@ $__navOverlay = !empty($navOverlay);
 // website, A to Z, on the same rules as vehicles.php. It used to stop at the
 // ten makes with the most cars, so a make with one or two cars (a new Peugeot,
 // say) was on the vehicles page but missing from the menu.
-$__navMakes = [];
+//
+// A new car is saved as In Transit unless somebody changes its status, and
+// in-transit stock lives on its own page (in-shipment.php), never in the
+// vehicles list. So a make whose cars are all still in shipment is listed too,
+// with a ship, and opens In Shipment filtered to that make: every make on the
+// website is in the menu, and no link leads to an empty page.
+//
+// $__navAll: make => ['n' => cars, 'ship' => true when they are all in shipment]
+$__navAll = [];
 try {
-    $__navMakes = getDB()->query("
-        SELECT make, COUNT(*) AS n FROM cars
-        WHERE car_type IN ('inventory','sale_on_behalf') AND show_on_website=1
-          AND (status IS NULL OR status NOT IN ('delivered','sold','in_transit'))
-          AND make IS NOT NULL AND TRIM(make) != ''
-        GROUP BY make ORDER BY make ASC
-    ")->fetchAll(PDO::FETCH_KEY_PAIR);
+    foreach (getDB()->query("
+        SELECT TRIM(make) AS make,
+               SUM(status IS NULL OR status <> 'in_transit') AS stock,
+               SUM(status = 'in_transit')                  AS ship
+          FROM cars
+         WHERE car_type IN ('inventory','sale_on_behalf') AND show_on_website = 1
+           AND (status IS NULL OR status NOT IN ('delivered','sold'))
+           AND make IS NOT NULL AND TRIM(make) != ''
+      GROUP BY TRIM(make) ORDER BY TRIM(make) ASC
+    ")->fetchAll(PDO::FETCH_ASSOC) as $__r) {
+        $__stock = (int)$__r['stock'];
+        $__navAll[(string)$__r['make']] = $__stock > 0
+            ? ['n' => $__stock, 'ship' => false]
+            : ['n' => (int)$__r['ship'], 'ship' => true];
+    }
 } catch (\Throwable $_) {}
+// The makes with cars on the yard, as before (make => count).
+$__navMakes = array_map(static fn($m) => $m['n'], array_filter($__navAll, static fn($m) => !$m['ship']));
+/** Where a make in the menu leads: the vehicles list, or In Shipment. */
+$__makeUrl = static fn(string $mk, bool $ship): string =>
+    BASE_URL . '/showroom/' . ($ship ? 'in-shipment.php' : 'vehicles.php') . '?make=' . urlencode($mk);
 
 // Sales Offers has its own place in the bar. The count is of the cars that page
 // shows, on the same conditions as offers.php, so the two never disagree.
@@ -551,15 +572,17 @@ select.lx-input { cursor: pointer; }
                 <li class="nav-has-drop">
                     <button type="button" aria-haspopup="true">Vehicles <i class="fa fa-chevron-down drop-caret"></i></button>
                     <?php /* Three columns once the makes would make two too long. */ ?>
-                    <div class="nav-drop<?= count($__navMakes) > 14 ? ' nav-drop-wide' : '' ?>">
+                    <div class="nav-drop<?= count($__navAll) > 14 ? ' nav-drop-wide' : '' ?>">
                         <div class="nav-drop-grid">
                             <div class="drop-head">Browse by Make</div>
-                            <?php foreach ($__navMakes as $__mk => $__n): ?>
-                            <a class="drop-link" href="<?= BASE_URL ?>/showroom/vehicles.php?make=<?= urlencode($__mk) ?>">
-                                <?= htmlspecialchars($__mk) ?> <span class="n"><?= (int)$__n ?></span>
+                            <?php foreach ($__navAll as $__mk => $__m): ?>
+                            <a class="drop-link" href="<?= htmlspecialchars($__makeUrl((string)$__mk, $__m['ship'])) ?>"
+                               <?= $__m['ship'] ? 'title="In shipment: on its way to the showroom"' : '' ?>>
+                                <?= htmlspecialchars((string)$__mk) ?>
+                                <span class="n"><?php if ($__m['ship']): ?><i class="fa fa-ship" aria-label="in shipment"></i> <?php endif; ?><?= (int)$__m['n'] ?></span>
                             </a>
                             <?php endforeach; ?>
-                            <?php if (!$__navMakes): ?>
+                            <?php if (!$__navAll): ?>
                             <a class="drop-link" href="<?= BASE_URL ?>/showroom/vehicles.php">All Vehicles</a>
                             <?php endif; ?>
                             <div class="drop-cta">
@@ -633,8 +656,8 @@ select.lx-input { cursor: pointer; }
     </div>
     <div class="m-group">
         <div class="m-head">Vehicles</div>
-        <?php foreach ($__navMakes as $__mk => $__n): ?>
-        <a href="<?= BASE_URL ?>/showroom/vehicles.php?make=<?= urlencode($__mk) ?>"><?= htmlspecialchars($__mk) ?> <span style="color:var(--ink-3);font-size:12px">(<?= (int)$__n ?>)</span></a>
+        <?php foreach ($__navAll as $__mk => $__m): ?>
+        <a href="<?= htmlspecialchars($__makeUrl((string)$__mk, $__m['ship'])) ?>"><?= htmlspecialchars((string)$__mk) ?> <span style="color:var(--ink-3);font-size:12px">(<?php if ($__m['ship']): ?><i class="fa fa-ship" aria-label="in shipment"></i> <?php endif; ?><?= (int)$__m['n'] ?>)</span></a>
         <?php endforeach; ?>
         <a href="<?= BASE_URL ?>/showroom/vehicles.php">View All Vehicles</a>
         <a href="<?= BASE_URL ?>/showroom/in-shipment.php"><i class="fa fa-ship" style="font-size:12px;width:18px"></i> In Shipment</a>
