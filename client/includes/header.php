@@ -50,11 +50,22 @@ $__groups = [
     ],
 ];
 ?><!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-bs-theme="dark">
 <head>
+<?php /* Dark unless the customer has picked light (the switch in the top bar,
+         kept in their browser). Set before anything paints, so a light page
+         never flashes on the way to a dark one. */ ?>
+<script>
+(function () {
+    var t = 'dark';
+    try { if (localStorage.getItem('mascardiClientTheme') === 'light') t = 'light'; } catch (e) {}
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-bs-theme', t);
+}());
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#151a36">
+<meta name="theme-color" content="#0b1324">
 <meta name="robots" content="noindex,nofollow">
 <title><?= isset($pageTitle) ? e($pageTitle) . ' · ' : '' ?><?= e($__co) ?> Client Portal</title>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
@@ -92,10 +103,7 @@ $__groups = [
                 <i class="fab fa-whatsapp"></i>Chat on WhatsApp</a>
             <?php endif; ?>
         </div>
-        <a href="<?= BASE_URL ?>/client/logout.php" class="cp-nav" style="display:block;margin-top:10px">
-            <span style="display:flex;align-items:center;gap:12px;padding:9px 10px;color:#94a3b8;font-size:13px;font-weight:600">
-                <i class="fa fa-right-from-bracket" style="width:32px;text-align:center"></i>Sign out</span>
-        </a>
+        <a href="<?= BASE_URL ?>/client/logout.php" class="cp-signout"><i class="fa fa-right-from-bracket"></i>Sign out</a>
     </div>
 </aside>
 <div class="cp-scrim" id="cpScrim"></div>
@@ -109,15 +117,18 @@ $__groups = [
         </div>
         <div class="cp-top-acts">
             <a href="<?= BASE_URL ?>/client/bookings.php?new=1#book" class="cp-btn primary sm d-none d-md-inline-flex"><i class="fa fa-calendar-plus"></i>Book a service</a>
+            <button type="button" class="cp-icon-btn cp-theme" id="cpTheme" aria-label="Switch between dark and light" title="Dark or light">
+                <i class="fa fa-moon"></i><i class="fa fa-sun"></i>
+            </button>
             <a href="<?= BASE_URL ?>/client/notices.php" class="cp-icon-btn" aria-label="Messages">
                 <i class="fa fa-bell"></i><?php if ($__unread): ?><span class="dot"><?= $__unread > 9 ? '9+' : $__unread ?></span><?php endif; ?>
             </a>
             <div class="dropdown">
                 <a class="cp-me" data-bs-toggle="dropdown" aria-expanded="false" role="button">
                     <span class="av"><?= e(cpInitials((string)$__cl['name'])) ?></span><b><?= e(cpFirstName((string)$__cl['name'])) ?></b>
-                    <i class="fa fa-chevron-down" style="font-size:10px;color:#94a3b8"></i>
+                    <i class="fa fa-chevron-down chev"></i>
                 </a>
-                <ul class="dropdown-menu dropdown-menu-end" style="border-radius:14px;border-color:#e8ebf4;box-shadow:0 14px 40px rgba(15,23,42,.12)">
+                <ul class="dropdown-menu dropdown-menu-end cp-menu">
                     <li><a class="dropdown-item" href="<?= BASE_URL ?>/client/profile.php"><i class="fa fa-user me-2"></i>My profile</a></li>
                     <li><a class="dropdown-item" href="<?= BASE_URL ?>/client/documents.php"><i class="fa fa-folder-open me-2"></i>Documents</a></li>
                     <li><hr class="dropdown-divider"></li>

@@ -28,6 +28,18 @@
     var scrim = document.getElementById('cpScrim');
     if (scrim) scrim.addEventListener('click', function () { toggle(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
+
+    // Dark or light, remembered in this browser (read before paint in the header).
+    var themeBtn = document.getElementById('cpTheme');
+    if (themeBtn) themeBtn.addEventListener('click', function () {
+        var root = document.documentElement;
+        var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        root.setAttribute('data-theme', next);
+        root.setAttribute('data-bs-theme', next);
+        try { localStorage.setItem('mascardiClientTheme', next); } catch (e) {}
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', next === 'light' ? '#f3f6fb' : '#0b1324');
+    });
 }());
 </script>
 <?php if (isset($extraJs)) echo $extraJs; ?>

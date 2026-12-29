@@ -97,7 +97,7 @@ include __DIR__ . '/includes/header.php';
             </div>
         </section>
         <section class="cp-card"><div class="cp-card-b">
-            <div class="cp-person" style="margin-bottom:12px"><span class="av" style="background:linear-gradient(135deg,#14b8a6,#6366f1)"><i class="fa fa-circle-question"></i></span>
+            <div class="cp-person" style="margin-bottom:12px"><span class="av" style="background:linear-gradient(135deg,#14b8a6,#2563eb)"><i class="fa fa-circle-question"></i></span>
                 <div><span>A question about your plan?</span><b>Talk to our accounts team</b></div></div>
             <?php if ($wa !== ''): ?><a class="cp-btn wa sm" target="_blank" rel="noopener" href="https://wa.me/<?= e($wa) ?>?text=<?= rawurlencode('Hello, this is ' . $cl['name'] . ', about my finance plan ' . ($a['reference'] ?: '') . '.') ?>"><i class="fab fa-whatsapp"></i>WhatsApp accounts</a><?php endif; ?>
         </div></section>

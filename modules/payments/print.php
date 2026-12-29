@@ -1,17 +1,22 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
-requireLogin();
-canAccess('payments') || die('Access denied.');
+require_once __DIR__ . '/../../includes/doc_access.php';
+// Signed-in staff with access to payments, or the customer whose payment it is
+// (from the client portal). Anyone else is sent to sign in.
+if (isLoggedIn()) {
+    requireLogin();
+    canAccess('payments') || die('Access denied.');
+}
 
 $id = (int)($_GET['id'] ?? 0);
-if (!$id) redirect(BASE_URL . '/modules/payments/index.php');
+if (!$id) redirect(BASE_URL . (isLoggedIn() ? '/modules/payments/index.php' : '/client/invoices.php?tab=payments'));
 
 $db = getDB();
 try { $db->exec("ALTER TABLE clients ADD COLUMN kra_pin VARCHAR(20) NULL AFTER id_number"); } catch (\Throwable $_) {}
 // Join client via client_id or fall back to name match; COALESCE covers kra_pin → id_number legacy
 $stmt = $db->prepare("
     SELECT p.*,
-           i.invoice_number, i.id AS inv_id, i.total AS inv_total,
+           i.invoice_number, i.id AS inv_id, i.total AS inv_total, i.client_id AS inv_client_id,
            sb.booking_number, sb.id AS bk_id,
            cl.id_number AS client_id_number,
            COALESCE(NULLIF(TRIM(cl.kra_pin),''), NULLIF(TRIM(cl.id_number),'')) AS display_kra_pin
@@ -30,6 +35,9 @@ $stmt = $db->prepare("
 $stmt->execute([$id]);
 $p = $stmt->fetch();
 if (!$p) die('Payment not found.');
+// A customer sees their own confirmed receipts, and nothing else.
+docAccessGuard(static fn(int $cid): bool => ($p['status'] ?? '') === 'confirmed'
+    && ((int)($p['client_id'] ?? 0) === $cid || (int)($p['inv_client_id'] ?? 0) === $cid));
 
 $company = [
     'name'    => getSetting('company_name',    'Mascardi Showroom'),
@@ -168,7 +176,7 @@ $isReversed  = $p['status'] === 'reversed';
     <button onclick="window.print()" class="btn btn-primary btn-sm px-4">
         <i class="fa fa-print me-2"></i>Print / Save PDF
     </button>
-    <a href="view.php?id=<?= $id ?>" class="btn btn-outline-light btn-sm">
+    <a href="<?= isLoggedIn() ? 'view.php?id=' . $id : BASE_URL . '/client/invoices.php?tab=payments' ?>" class="btn btn-outline-light btn-sm">
         <i class="fa fa-arrow-left me-1"></i>Back
     </a>
     <span class="ms-auto text-white-50 small"><?= e($p['payment_number']) ?></span>
@@ -218,8 +226,10 @@ $isReversed  = $p['status'] === 'reversed';
             <div class="amount-value">KES <?= number_format((float)$p['amount'], 2) ?></div>
             <div style="font-size:12px;opacity:.85;margin-top:6px">
                 <i class="fa <?= $micon ?> me-1"></i><?= $mlabel ?>
-                <?php if ($p['reference_number']): ?>
-                &nbsp;·&nbsp; Ref: <strong><?= e(strtoupper($p['reference_number'])) ?></strong>
+                <?php // An M-Pesa payment's reference is its M-Pesa code (set by the callback).
+                      $__ref = $p['reference_number'] ?: ($p['mpesa_code'] ?? ''); ?>
+                <?php if ($__ref): ?>
+                &nbsp;·&nbsp; Ref: <strong><?= e(strtoupper((string)$__ref)) ?></strong>
                 <?php endif; ?>
             </div>
         </div>
@@ -333,7 +343,7 @@ $isReversed  = $p['status'] === 'reversed';
         </div>
         <?php endif; ?>
 
-        <?php if ($p['reversal_reason']): ?>
+        <?php if (!empty($p['reversal_reason'])): ?>
         <div class="section-title" style="color:#dc2626">Reversal Note</div>
         <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;font-size:12.5px;color:#dc2626">
             <?= e($p['reversal_reason']) ?>

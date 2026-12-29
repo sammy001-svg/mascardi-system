@@ -47,9 +47,25 @@ function sendWhatsApp(string $to, string $message, string $refType = '', int $re
         $conv = waConversation($db, $chatId, '', waChatPhone($chatId));
         if (!$conv) return ['ok' => false, 'error' => 'That conversation could not be opened.'];
 
+        // On the official API, a customer who has not written in the last 24
+        // hours can only be sent an approved template: the message goes on the
+        // one that fits, as the customer will read it. Inside the window, or
+        // with no approved template for it, it goes as plain text as before.
+        // (modules/whatsapp/_meta_templates.php)
+        $r = null;
+        if (waProvider() === 'cloud') {
+            try {
+                require_once __DIR__ . '/../modules/whatsapp/_meta_templates.php';
+                if (!waMetaInWindow($db, (int)$conv['id'])) $r = waMetaSendForEvent($db, $conv, $refType, $message);
+            } catch (\Throwable $e) {
+                error_log('sendWhatsApp template: ' . $e->getMessage());
+                $r = null;
+            }
+        }
+
         // Sent by the system, not by whoever happened to click the button that
         // triggered it — the audit line below records the person.
-        $r = waSendText($db, (int)$conv['id'], $message, null);
+        $r = $r ?? waSendText($db, (int)$conv['id'], $message, null);
 
         if ($refType !== '') {
             try {

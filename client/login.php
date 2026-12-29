@@ -113,13 +113,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
    explaining it, which is six sentences nobody reads on the way to a password
    box. A label and an icon say the same thing in a glance. */
 $services = [
-    ['fa-car-side',     'Your vehicles'],
-    ['fa-file-invoice', 'Invoices & quotes'],
-    ['fa-folder-open',  'Documents'],
-    ['fa-calendar',     'Service bookings'],
-    ['fa-list-check',   'Assessments'],
-    ['fa-bell',         'Notices'],
+    ['fa-car-side',             'Your cars',            'indigo'],
+    ['fa-calendar-check',       'Book a service',       'sky'],
+    ['fa-file-invoice-dollar',  'Invoices & payments',  'emerald'],
+    ['fa-hand-holding-dollar',  'Finance & statements', 'amber'],
+    ['fa-folder-open',          'Documents',            'violet'],
+    ['fa-bell',                 'Messages from us',     'pink'],
 ];
+// Paying online, when M-Pesa is set up.
+if (getSetting('mpesa_consumer_key', '') !== '' && getSetting('mpesa_shortcode', '') !== '' && getSetting('mpesa_callback_url', '') !== '') {
+    array_splice($services, 3, 0, [['fa-mobile-screen-button', 'Pay with M-Pesa', 'emerald']]);
+}
 
 /* ── The latest cars, for the carousel ───────────────────────────────────────
    Only published stock with a photograph: a slide with nothing in it is worse
@@ -153,8 +157,15 @@ $coPhone     = trim((string)getSetting('company_phone', ''));
 $coEmail     = trim((string)getSetting('company_email', ''));
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
+<?php /* Dark unless the customer picked light, here or in the portal (the same
+         switch, kept in their browser). Set before anything paints. */ ?>
+<script>
+(function () {
+    try { if (localStorage.getItem('mascardiClientTheme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
+}());
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Client Area — <?= e($companyName) ?></title>
@@ -167,303 +178,199 @@ $coEmail     = trim((string)getSetting('company_email', ''));
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <style>
-/* ── Dark, with the house red as the light source ────────────────────────────
-   One surface colour and one accent. The red is the red sampled out of the
-   artwork; everything that glows is that same red at a different strength, so
-   the page reads as lit rather than decorated. */
+/* ── The portal's own look ───────────────────────────────────────────────────
+   The same two halves as the portal behind the door, in the system's colours:
+   a navy panel lit in blue and sky (the portal's sidebar), and the form on a
+   card. Dark by default like the portal, light when the customer picks it.
+   One gradient (blue to sky) for the things to press, the same one the portal
+   and the staff portals use. */
 :root{
-    --bg:#08080a;            /* the room */
-    --panel:#0e0e11;         /* a surface in it */
-    --panel-2:#131317;
-    --edge:rgba(255,255,255,.08);
-    --txt:#f2f2f3;
-    --txt-2:rgba(242,242,243,.68);
-    --txt-3:rgba(242,242,243,.42);
-    --brand:#7A0502;         /* sampled from the house artwork */
-    --neon:#ff2a1f;          /* the same hue, lit */
-    --neon-soft:rgba(255,42,31,.42);
-    --r:4px;
+    --ink:#0f172a; --ink-2:#475569; --ink-3:#94a3b8;
+    --line:#e5eaf3; --bg:#f3f6fb;
+    --card:#ffffff; --soft:#f1f4f9; --field:#f8fafc; --field-line:#e5eaf3;
+    --brand:#2563eb; --brand-rgb:37,99,235;
+    --grad:linear-gradient(135deg,#1d4ed8 0%,#2563eb 48%,#0ea5e9 100%);
+    --r:14px;
     --ease:cubic-bezier(.22,.61,.36,1);
+}
+html[data-theme="dark"]{
+    --ink:#e6edf7; --ink-2:#9fb0c8; --ink-3:#66789a;
+    --line:#1e2a44; --bg:#0a1020;
+    --card:#111a2e; --soft:#0d1527; --field:#0d1527; --field-line:#243352;
+    --brand:#60a5fa;
+    color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
-body{
-    font-family:'Inter',system-ui,-apple-system,sans-serif;
-    color:var(--txt);background:var(--bg);
-    -webkit-font-smoothing:antialiased;
-}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
 a{color:inherit}
-::selection{background:var(--neon-soft);color:#fff}
+::selection{background:rgba(37,99,235,.28)}
+.t-blue{--t:96,165,250} .t-cyan{--t:34,211,238} .t-sky{--t:56,189,248} .t-emerald{--t:52,211,153} .t-amber{--t:251,191,36} .t-rose{--t:251,113,133}
 
-.cl-wrap{min-height:100vh;min-height:100svh;display:grid;grid-template-columns:1fr 1fr}
+.cl-wrap{min-height:100vh;min-height:100svh;display:grid;grid-template-columns:1.05fr .95fr}
 
-/* ── Left ────────────────────────────────────────────────────────────────── */
+/* ── Left: the portal's sidebar, grown into a panel ─────────────────────────── */
 .cl-show{
-    position:relative;overflow:hidden;
-    display:flex;flex-direction:column;padding:44px 48px 38px;
-    background:var(--bg);
-}
-/* Two lamps rather than a flat fill: one behind the wordmark, one low and
-   right, so the panel has a direction to its light. */
-.cl-show::before{
-    content:'';position:absolute;inset:0;pointer-events:none;
+    position:relative;overflow:hidden;display:flex;flex-direction:column;padding:44px 48px 38px;color:#e2e8f0;
     background:
-        radial-gradient(760px 420px at 6% -8%,  rgba(122,5,2,.60), transparent 64%),
-        radial-gradient(620px 520px at 104% 108%, rgba(255,42,31,.16), transparent 62%);
+        radial-gradient(760px 460px at 0% 0%, rgba(124,58,237,.50), transparent 65%),
+        radial-gradient(640px 520px at 105% 105%, rgba(14,165,233,.30), transparent 62%),
+        radial-gradient(500px 300px at 80% 20%, rgba(219,39,119,.16), transparent 70%),
+        linear-gradient(165deg,#0c0f22 0%,#141938 55%,#101530 100%);
 }
-/* A hairline of neon down the seam between the halves. */
-.cl-show::after{
-    content:'';position:absolute;top:0;right:0;width:1px;height:100%;
-    background:linear-gradient(180deg,transparent,var(--neon-soft) 28%,var(--neon-soft) 72%,transparent);
-    opacity:.5;
+.cl-show::before{
+    content:'';position:absolute;inset:0;pointer-events:none;opacity:.35;
+    background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+    background-size:36px 36px;
+    -webkit-mask-image:radial-gradient(ellipse at 30% 30%,#000 10%,transparent 70%);mask-image:radial-gradient(ellipse at 30% 30%,#000 10%,transparent 70%);
 }
 .cl-show > *{position:relative;z-index:1}
-/* The wordmark, the welcome and the labels sit together at the top; the rail
-   is anchored to the bottom. One gap between them rather than two, which is
-   what the panel had when the copy was long enough to fill it. */
-.cl-mark{height:22px;width:auto;display:block}
+.cl-mark{height:24px;width:auto;display:block}
 
-/* The pair of them centred between the wordmark and the rail: with the copy
-   this short, letting the space fall entirely in one place left a hole. */
-.cl-lead{margin-top:auto;padding:0 0 26px;max-width:520px}
+.cl-lead{margin-top:auto;padding:0 0 26px;max-width:540px}
 .cl-eyebrow{
-    display:inline-flex;align-items:center;gap:8px;
-    font-size:10.5px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;
-    color:var(--txt-3);margin-bottom:18px;
+    display:inline-flex;align-items:center;gap:9px;padding:6px 12px 6px 9px;border-radius:999px;margin-bottom:20px;
+    font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#c7d2fe;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);
 }
-.cl-eyebrow::before{
-    content:'';width:5px;height:5px;border-radius:50%;background:var(--neon);
-    box-shadow:0 0 8px var(--neon),0 0 18px var(--neon-soft);
-}
-.cl-lead h1{
-    font-size:clamp(30px,3vw,44px);font-weight:300;line-height:1.1;
-    letter-spacing:-.015em;
-}
+.cl-eyebrow::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(124,58,237,.9)}
+.cl-lead h1{font-size:clamp(32px,3.3vw,50px);font-weight:800;line-height:1.06;letter-spacing:-.03em;color:#fff}
+.cl-lead h1 span{background:linear-gradient(90deg,#a5b4fc,#c4b5fd 45%,#f9a8d4);-webkit-background-clip:text;background-clip:text;color:transparent}
 
-/* The six things, as labels. */
-.cl-services{display:flex;flex-wrap:wrap;gap:9px;padding:0 0 34px;max-width:560px;margin-bottom:auto}
+.cl-services{display:flex;flex-wrap:wrap;gap:9px;padding:0 0 34px;max-width:580px;margin-bottom:auto}
 .cl-svc{
-    display:inline-flex;align-items:center;gap:9px;
-    padding:8px 14px 8px 11px;border-radius:999px;
-    background:rgba(255,255,255,.035);border:1px solid var(--edge);
-    font-size:12.5px;font-weight:500;color:var(--txt-2);
-    transition:border-color .3s var(--ease),color .3s var(--ease),background .3s var(--ease);
+    display:inline-flex;align-items:center;gap:9px;padding:7px 14px 7px 7px;border-radius:999px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);
+    font-size:12.5px;font-weight:600;color:#e2e8f0;
+    transition:border-color .3s var(--ease),background .3s var(--ease),transform .3s var(--ease);
 }
-.cl-svc i{font-size:11.5px;color:var(--neon);opacity:.9}
-.cl-svc:hover{border-color:var(--neon-soft);color:var(--txt);background:rgba(255,42,31,.07)}
+.cl-svc i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;color:rgb(var(--t,165,180,252));background:rgba(var(--t,165,180,252),.16)}
+.cl-svc:hover{border-color:rgba(var(--t,165,180,252),.5);background:rgba(var(--t,165,180,252),.1);transform:translateY(-1px)}
 
-/* ── The carousel ────────────────────────────────────────────────────────────
-   Perspective on the frame and depth on the cards, so the rail reads as
-   something standing in a room rather than three rectangles in a row. The
-   centre of each page faces you; its neighbours turn away and sit back.
-   The neon is a rim light on the glass, brightest on the card in front. */
+/* ── The carousel: cards standing in a room, lit in violet ─────────────────── */
 .cl-carousel{margin-top:auto}
-.cl-car-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:16px}
-.cl-car-head .h{font-size:10.5px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--txt-3)}
-.cl-car-head a{font-size:12px;color:var(--txt-2);text-decoration:none;border-bottom:1px solid var(--edge);padding-bottom:2px;transition:color .25s,border-color .25s}
-.cl-car-head a:hover{color:var(--txt);border-color:var(--neon)}
-
+.cl-car-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px}
+.cl-car-head .h{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#94a3b8}
+.cl-car-head a{font-size:12.5px;font-weight:600;color:#c7d2fe;text-decoration:none;transition:color .25s}
+.cl-car-head a:hover{color:#fff}
 .cl-vp{overflow:hidden;perspective:1500px;perspective-origin:50% 50%;padding:14px 0 4px}
 .cl-track{display:flex;gap:18px;transform-style:preserve-3d;transition:transform .8s var(--ease);will-change:transform}
 .cl-slide{
-    flex:0 0 calc((100% - 36px) / 3);min-width:0;
-    position:relative;border-radius:var(--r);overflow:hidden;text-decoration:none;color:var(--txt);
-    background:linear-gradient(160deg,var(--panel-2),var(--panel));
-    border:1px solid var(--edge);
+    flex:0 0 calc((100% - 36px) / 3);min-width:0;position:relative;border-radius:16px;overflow:hidden;text-decoration:none;color:#fff;
+    background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.1);
     transform-style:preserve-3d;
-    /* Set per card by the script; the defaults keep it sane without it. */
     transform:rotateY(var(--ry,0deg)) rotateX(var(--rx,0deg)) translateZ(var(--tz,0px)) scale(var(--sc,1));
     transition:transform .8s var(--ease),box-shadow .45s var(--ease),border-color .45s var(--ease),opacity .6s var(--ease);
-    box-shadow:0 12px 30px rgba(0,0,0,.55);
-    opacity:var(--op,1);
+    box-shadow:0 14px 34px rgba(2,6,23,.5);opacity:var(--op,1);
 }
-/* The rim light. A thin inner line plus an outer bloom, both the same hue. */
-.cl-slide.lit{
-    border-color:rgba(255,42,31,.34);
-    box-shadow:
-        0 0 0 1px rgba(255,42,31,.20),
-        0 0 22px rgba(255,42,31,.20),
-        0 18px 44px rgba(0,0,0,.6),
-        inset 0 1px 0 rgba(255,255,255,.05);
-}
-.cl-slide:hover{
-    border-color:rgba(255,42,31,.70);
-    box-shadow:
-        0 0 0 1px rgba(255,42,31,.45),
-        0 0 30px rgba(255,42,31,.40),
-        0 0 70px rgba(255,42,31,.16),
-        0 22px 52px rgba(0,0,0,.65),
-        inset 0 1px 0 rgba(255,255,255,.08);
-}
-/* A filament along the top edge, lit on the card in front. */
-.cl-slide::after{
-    content:'';position:absolute;top:0;left:12%;right:12%;height:1px;
-    background:linear-gradient(90deg,transparent,var(--neon),transparent);
-    opacity:0;transition:opacity .45s var(--ease);
-}
-.cl-slide.lit::after{opacity:.55}
-.cl-slide:hover::after{opacity:1}
-
-.cl-slide .ph{position:relative;aspect-ratio:16/10;overflow:hidden;background:#000}
-.cl-slide .ph img{width:100%;height:100%;object-fit:cover;transition:transform 1s var(--ease);opacity:.92}
-.cl-slide:hover .ph img{transform:scale(1.06);opacity:1}
-.cl-slide .ph::after{
-    content:'';position:absolute;inset:0;
-    background:linear-gradient(180deg,transparent 48%,rgba(8,8,10,.85));
-}
+.cl-slide.lit{border-color:rgba(167,139,250,.38);box-shadow:0 0 0 1px rgba(167,139,250,.18),0 0 28px rgba(124,58,237,.28),0 18px 44px rgba(2,6,23,.55)}
+.cl-slide:hover{border-color:rgba(196,181,253,.7);box-shadow:0 0 0 1px rgba(196,181,253,.4),0 0 40px rgba(124,58,237,.45),0 22px 52px rgba(2,6,23,.6)}
+.cl-slide::after{content:'';position:absolute;top:0;left:12%;right:12%;height:1px;background:linear-gradient(90deg,transparent,#c4b5fd,transparent);opacity:0;transition:opacity .45s var(--ease)}
+.cl-slide.lit::after{opacity:.6}
+.cl-slide .ph{position:relative;aspect-ratio:16/10;overflow:hidden;background:#0b1020}
+.cl-slide .ph img{width:100%;height:100%;object-fit:cover;transition:transform 1s var(--ease)}
+.cl-slide:hover .ph img{transform:scale(1.06)}
+.cl-slide .ph::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,transparent 50%,rgba(12,15,34,.85))}
 .cl-slide .tag{
-    position:absolute;top:9px;left:9px;z-index:2;font-size:8.5px;font-weight:700;
-    letter-spacing:.16em;text-transform:uppercase;padding:4px 9px;border-radius:2px;
-    color:#fff;background:rgba(122,5,2,.82);
-    border:1px solid rgba(255,42,31,.45);
-    box-shadow:0 0 14px rgba(255,42,31,.35);
+    position:absolute;top:10px;left:10px;z-index:2;font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+    padding:4px 9px;border-radius:999px;color:#fff;background:var(--grad);box-shadow:0 6px 16px rgba(124,58,237,.45);
 }
 .cl-slide .bd{padding:12px 14px 15px;position:relative;z-index:2}
-.cl-slide .nm{
-    font-size:12.5px;font-weight:600;line-height:1.35;margin-bottom:6px;color:var(--txt);
-    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
-}
-.cl-slide .pr{font-size:14px;font-weight:300;color:#fff;letter-spacing:.01em}
-.cl-slide .pr small{font-size:9.5px;color:var(--txt-3);font-weight:600;letter-spacing:.1em}
-
+.cl-slide .nm{font-size:13px;font-weight:700;line-height:1.35;margin-bottom:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cl-slide .pr{font-size:14.5px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.cl-slide .pr small{font-size:10px;color:#a5b4fc;font-weight:700;letter-spacing:.06em}
 .cl-dots{display:flex;gap:7px;margin-top:18px}
-.cl-dots button{
-    width:20px;height:2px;border:none;padding:0;cursor:pointer;
-    background:rgba(255,255,255,.16);transition:background .35s var(--ease),box-shadow .35s var(--ease);
-}
-.cl-dots button.on{background:var(--neon);box-shadow:0 0 10px var(--neon),0 0 22px var(--neon-soft)}
+.cl-dots button{width:22px;height:4px;border-radius:99px;border:none;padding:0;cursor:pointer;background:rgba(255,255,255,.18);transition:background .35s var(--ease),width .35s var(--ease)}
+.cl-dots button.on{width:34px;background:var(--grad)}
+@media (prefers-reduced-motion: reduce){ .cl-track,.cl-slide,.cl-slide .ph img{transition:none} .cl-slide{transform:none} }
 
-@media (prefers-reduced-motion: reduce){
-    .cl-track,.cl-slide,.cl-slide .ph img{transition:none}
-    .cl-slide{transform:none}
-}
-
-/* ── Right: the form, on the same dark ───────────────────────────────────── */
+/* ── Right: the light page, the form on a white card ──────────────────────── */
 .cl-form-side{
-    display:flex;align-items:center;justify-content:center;
-    padding:48px 40px;background:var(--panel);position:relative;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;padding:48px 40px;position:relative;overflow:hidden;
+    background:
+        radial-gradient(700px 420px at 110% -10%, rgba(124,58,237,.12), transparent 60%),
+        radial-gradient(600px 400px at -10% 110%, rgba(14,165,233,.12), transparent 60%),
+        var(--bg);
 }
-.cl-form-side::before{
-    content:'';position:absolute;inset:0;pointer-events:none;
-    background:radial-gradient(620px 420px at 50% 0%, rgba(122,5,2,.22), transparent 66%);
+.cl-card{
+    width:100%;max-width:430px;position:relative;z-index:1;padding:34px 34px 28px;border-radius:26px;
+    background:#fff;border:1px solid var(--line);box-shadow:0 30px 70px -30px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.04);
+    animation:clIn .55s var(--ease) both;
 }
-.cl-card{width:100%;max-width:392px;position:relative;z-index:1}
-.cl-back{
-    display:inline-flex;align-items:center;gap:8px;font-size:10.5px;font-weight:600;
-    letter-spacing:.16em;text-transform:uppercase;color:var(--txt-3);
-    text-decoration:none;margin-bottom:34px;transition:color .25s var(--ease);
-}
-.cl-back:hover{color:var(--txt)}
-.cl-card h2{font-size:26px;font-weight:400;letter-spacing:-.015em;margin-bottom:6px}
-.cl-card .sub{font-size:13px;color:var(--txt-3);line-height:1.6;margin-bottom:26px}
+.cl-card::before{content:'';position:absolute;left:26px;right:26px;top:-1px;height:3px;border-radius:0 0 3px 3px;background:var(--grad)}
+@keyframes clIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.cl-back{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-3);text-decoration:none;margin-bottom:22px;transition:color .25s var(--ease)}
+.cl-back:hover{color:var(--brand)}
+.cl-card h2{font-size:27px;font-weight:800;letter-spacing:-.025em;margin-bottom:6px;color:var(--ink)}
+.cl-card .sub{font-size:13.5px;color:var(--ink-2);line-height:1.6;margin-bottom:22px}
 
-.cl-tabs{display:flex;border-bottom:1px solid var(--edge);margin-bottom:26px}
-.cl-tabs a{
-    flex:1;text-align:center;padding:11px 4px;font-size:11px;font-weight:600;
-    letter-spacing:.14em;text-transform:uppercase;color:var(--txt-3);
-    text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;
-    transition:color .25s var(--ease),border-color .25s var(--ease);
-}
-.cl-tabs a:hover{color:var(--txt-2)}
-.cl-tabs a.on{
-    color:var(--txt);border-bottom-color:var(--neon);
-    text-shadow:0 0 18px var(--neon-soft);
-}
+.cl-tabs{display:flex;gap:4px;padding:4px;margin-bottom:22px;border-radius:14px;background:#f1f3f9;border:1px solid var(--line)}
+.cl-tabs a{flex:1;text-align:center;padding:9px 4px;border-radius:10px;font-size:13px;font-weight:700;color:var(--ink-2);text-decoration:none;transition:color .25s var(--ease),background .25s var(--ease),box-shadow .25s var(--ease)}
+.cl-tabs a:hover{color:var(--ink)}
+.cl-tabs a.on{color:var(--brand);background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.08)}
 
 .cl-field{margin-bottom:15px}
-.cl-field label{
-    display:block;font-size:10px;font-weight:600;letter-spacing:.16em;
-    text-transform:uppercase;color:var(--txt-3);margin-bottom:7px;
-}
+.cl-field label{display:block;font-size:12px;font-weight:700;color:var(--ink-2);margin-bottom:7px}
 .cl-field input{
-    width:100%;min-width:0;border:1px solid var(--edge);border-radius:var(--r);
-    padding:12px 14px;font-size:14px;font-family:inherit;color:var(--txt);
-    background:rgba(255,255,255,.035);outline:none;
-    transition:border-color .25s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease);
+    width:100%;min-width:0;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14.5px;font-family:inherit;color:var(--ink);
+    background:#f8fafc;outline:none;transition:border-color .25s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease);
 }
-.cl-field input:focus{
-    border-color:rgba(255,42,31,.55);background:rgba(255,255,255,.055);
-    box-shadow:0 0 0 3px rgba(255,42,31,.12),0 0 22px rgba(255,42,31,.14);
-}
-.cl-field input::placeholder{color:rgba(242,242,243,.26)}
-/* The browser's own autofill paints its own background; this keeps it dark. */
-.cl-field input:-webkit-autofill,
-.cl-field input:-webkit-autofill:focus{
-    -webkit-text-fill-color:var(--txt);
-    -webkit-box-shadow:0 0 0 1000px #16161a inset,0 0 0 3px rgba(255,42,31,.12);
-    caret-color:var(--txt);
-}
+.cl-field input:focus{border-color:rgba(var(--brand-rgb),.6);background:#fff;box-shadow:0 0 0 4px rgba(var(--brand-rgb),.12)}
+.cl-field input::placeholder{color:#a8b3c7}
+.cl-field input:-webkit-autofill,.cl-field input:-webkit-autofill:focus{-webkit-text-fill-color:var(--ink);-webkit-box-shadow:0 0 0 1000px #f5f7ff inset;caret-color:var(--ink)}
 .cl-pw{position:relative}
 .cl-pw input{padding-right:46px}
-.cl-pw button{
-    position:absolute;right:4px;top:50%;transform:translateY(-50%);
-    border:none;background:none;cursor:pointer;color:var(--txt-3);
-    padding:8px 10px;font-size:13px;line-height:1;transition:color .2s var(--ease);
-}
-.cl-pw button:hover{color:var(--neon)}
+.cl-pw button{position:absolute;right:5px;top:50%;transform:translateY(-50%);border:none;background:none;cursor:pointer;color:var(--ink-3);padding:8px 10px;font-size:14px;line-height:1;transition:color .2s var(--ease)}
+.cl-pw button:hover{color:var(--brand)}
 .cl-row{display:grid;grid-template-columns:1fr 1fr;gap:15px}
 .cl-row > *{min-width:0}
 
 .cl-submit{
-    position:relative;width:100%;border:1px solid rgba(255,42,31,.5);
-    background:linear-gradient(135deg,#8d0703,var(--brand));
-    color:#fff;border-radius:var(--r);padding:13px 20px;
-    font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
-    cursor:pointer;font-family:inherit;margin-top:8px;
-    box-shadow:0 0 0 1px rgba(255,42,31,.18),0 0 24px rgba(255,42,31,.22),0 10px 26px rgba(0,0,0,.5);
-    transition:box-shadow .3s var(--ease),transform .15s var(--ease),filter .3s var(--ease);
+    width:100%;border:none;border-radius:14px;padding:14px 20px;margin-top:8px;cursor:pointer;font-family:inherit;
+    font-size:14.5px;font-weight:800;color:#fff;background:var(--grad);background-size:140% 140%;
+    box-shadow:0 14px 30px -12px rgba(124,58,237,.75),inset 0 1px 0 rgba(255,255,255,.25);
+    transition:box-shadow .3s var(--ease),transform .15s var(--ease),background-position .5s var(--ease);
 }
-.cl-submit:hover{
-    filter:brightness(1.12);
-    box-shadow:0 0 0 1px rgba(255,42,31,.4),0 0 34px rgba(255,42,31,.42),0 12px 30px rgba(0,0,0,.55);
-}
+.cl-submit:hover{background-position:100% 0;box-shadow:0 18px 36px -12px rgba(219,39,119,.65),inset 0 1px 0 rgba(255,255,255,.25)}
 .cl-submit:active{transform:translateY(1px)}
 
-.cl-note,.cl-error{
-    font-size:12.5px;line-height:1.6;padding:11px 14px;border-radius:var(--r);
-    margin-bottom:18px;border:1px solid;
-}
-.cl-error{background:rgba(255,42,31,.1);border-color:rgba(255,42,31,.32);color:#ffb4ae}
-.cl-note{background:rgba(32,200,140,.08);border-color:rgba(32,200,140,.28);color:#8ee9c4}
-.cl-aside{font-size:12.5px;color:var(--txt-3);line-height:1.7;margin-top:20px;text-align:center}
-.cl-aside a{color:var(--txt);font-weight:600;text-decoration:none;border-bottom:1px solid var(--edge)}
-.cl-aside a:hover{border-color:var(--neon)}
-.cl-help{
-    margin-top:28px;padding-top:20px;border-top:1px solid var(--edge);
-    font-size:12px;color:var(--txt-3);line-height:1.8;
-}
-.cl-help a{color:var(--txt-2);text-decoration:none;font-weight:500;transition:color .2s var(--ease)}
-.cl-help a:hover{color:var(--neon)}
-.cl-contact{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px}
-.cl-contact a{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.cl-contact i{font-size:11px;color:var(--txt-3)}
-.cl-code{letter-spacing:.5em;text-align:center;font-size:21px;font-weight:600;font-variant-numeric:tabular-nums}
+.cl-note,.cl-error{font-size:13px;line-height:1.55;padding:11px 14px;border-radius:12px;margin-bottom:18px;border:1px solid}
+.cl-error{background:#fff1f2;border-color:#fecdd3;color:#be123c}
+.cl-note{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+.cl-aside{font-size:13px;color:var(--ink-2);line-height:1.7;margin-top:18px;text-align:center}
+.cl-aside a{color:var(--brand);font-weight:700;text-decoration:none}
+.cl-aside a:hover{text-decoration:underline}
+.cl-help{margin-top:24px;padding-top:18px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--ink-3);line-height:1.8}
+.cl-help a{color:var(--ink-2);text-decoration:none;font-weight:600;transition:color .2s var(--ease)}
+.cl-help a:hover{color:var(--brand)}
+.cl-contact{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.cl-contact a{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 11px;border-radius:999px;background:#f1f3f9;border:1px solid var(--line)}
+.cl-contact a:hover{border-color:rgba(var(--brand-rgb),.4)}
+.cl-contact i{font-size:12px;color:var(--brand)}
+.cl-contact a .fa-whatsapp{color:#16a34a}
+.cl-code{letter-spacing:.5em;text-align:center;font-size:22px !important;font-weight:800;font-variant-numeric:tabular-nums}
 
-/* ── Narrower ─────────────────────────────────────────────────────────────
-   The form comes first on a phone: somebody who came here to sign in should
-   not have to scroll past the panel to do it. */
+/* ── Narrower: the form first on a phone ─────────────────────────────────── */
 @media (max-width: 1100px){
     .cl-slide{flex:0 0 calc((100% - 18px) / 2)}
     .cl-show{padding:34px 34px 30px}
-    .cl-form-side{padding:40px 30px}
+    .cl-form-side{padding:40px 26px}
 }
 @media (max-width: 860px){
     .cl-wrap{grid-template-columns:1fr}
     .cl-show{order:2;min-height:0}
-    .cl-show::after{display:none}
-    .cl-form-side{order:1;padding:34px 20px 42px;min-height:0}
+    .cl-form-side{order:1;padding:28px 16px 34px;min-height:0}
     .cl-mark{margin-bottom:26px}
     .cl-lead{padding:0 0 24px}
     .cl-carousel{margin-top:30px}
     .cl-vp{perspective:900px}
 }
 @media (max-width: 560px){
+    .cl-card{padding:28px 20px 22px;border-radius:22px}
     .cl-show{padding:30px 18px 28px}
     .cl-row{grid-template-columns:1fr;gap:0}
 }
-@media (max-width: 400px){
-    .cl-slide{flex:0 0 100%}
-}
+@media (max-width: 400px){ .cl-slide{flex:0 0 100%} }
 </style>
 </head>
 <body>
@@ -481,12 +388,12 @@ a{color:inherit}
                  sit here said what the six labels below it already say. */ ?>
         <div class="cl-lead">
             <div class="cl-eyebrow">Client Area</div>
-            <h1>Welcome to your<br>client area.</h1>
+            <h1>Welcome to your<br><span>client area.</span></h1>
         </div>
 
         <div class="cl-services">
-            <?php foreach ($services as [$icon, $title]): ?>
-            <span class="cl-svc"><i class="fa <?= e($icon) ?>"></i><?= e($title) ?></span>
+            <?php foreach ($services as [$icon, $title, $tone]): ?>
+            <span class="cl-svc t-<?= e($tone) ?>"><i class="fa <?= e($icon) ?>"></i><?= e($title) ?></span>
             <?php endforeach; ?>
         </div>
 
@@ -499,18 +406,17 @@ a{color:inherit}
             <div class="cl-vp">
                 <div class="cl-track" id="clTrack">
                     <?php foreach ($slides as $s):
-                        $isReserved = ($s['status'] ?? '') === 'reserved';
+                        // Reserved cars look like any other here, as on the website.
                         $isNew      = !empty($s['created_at']) && strtotime((string)$s['created_at']) > strtotime('-30 days');
                         $ask        = (float)($s['asking_price'] ?? 0);
                         $offer      = (float)($s['offer_price'] ?? 0);
-                        $price      = ($offer > 0 && !$isReserved) ? $offer : $ask;
+                        $price      = $offer > 0 ? $offer : $ask;
                         $img        = imgFallbackUrl('cars', (string)$s['primary_image'], 480);
                         $srcset     = imgSrcset('cars', (string)$s['primary_image']);
                     ?>
                     <a class="cl-slide" href="<?= e(carUrl($db, $s)) ?>">
                         <div class="ph">
-                            <?php if ($isReserved): ?><span class="tag">Reserved</span>
-                            <?php elseif ($isNew): ?><span class="tag">Just in</span><?php endif; ?>
+                            <?php if ($isNew): ?><span class="tag">Just in</span><?php endif; ?>
                             <img src="<?= e($img) ?>"
                                  <?php if ($srcset !== ''): ?>srcset="<?= e($srcset) ?>" sizes="240px"<?php endif; ?>
                                  width="480" height="300" loading="lazy" decoding="async"

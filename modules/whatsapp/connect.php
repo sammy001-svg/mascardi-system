@@ -241,6 +241,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back . '#autoreply');
     }
 
+    // Message templates for the official API (_meta_templates.php).
+    if (in_array($action, ['meta_tpl_submit', 'meta_tpl_sync', 'meta_tpl_toggle'], true)) {
+        require_once __DIR__ . '/_meta_templates.php';
+        if ($action === 'meta_tpl_toggle') {
+            $on = !empty($_POST['on']) ? '1' : '0';
+            $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('wa_meta_templates_on', ?)
+                          ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")->execute([$on]);
+            logActivity('update', 'settings', 0, 'WhatsApp templates for messages outside the 24-hour window ' . ($on === '1' ? 'switched on' : 'switched off') . ' by ' . $me['name'] . '.');
+            setFlash('success', $on === '1' ? 'Automatic messages will use the approved templates.' : 'Templates switched off: automatic messages go as plain text only.');
+        } elseif ($action === 'meta_tpl_sync') {
+            $r = waMetaSync($db);
+            setFlash($r['ok'] ? 'success' : 'error', $r['ok'] ? 'Template statuses refreshed from Meta.' : 'Could not read the templates from Meta: ' . $r['error']);
+        } else {
+            $keys = ($_POST['tkey'] ?? '') === 'all' ? array_keys(waMetaCatalog()) : array_intersect([(string)($_POST['tkey'] ?? '')], array_keys(waMetaCatalog()));
+            $ok = []; $bad = [];
+            foreach ($keys as $tk) {
+                $r = waMetaSubmit($db, $tk);
+                $lbl = waMetaCatalog()[$tk]['label'];
+                if ($r['ok']) $ok[] = $lbl; else $bad[] = $lbl . ': ' . $r['error'];
+            }
+            logActivity('update', 'settings', 0, 'WhatsApp templates submitted to Meta by ' . $me['name'] . ': ' . ($ok ? implode(', ', $ok) : 'none') . ($bad ? '; failed: ' . implode('; ', $bad) : '') . '.');
+            setFlash($bad ? ($ok ? 'warning' : 'error') : 'success',
+                     ($ok ? 'Sent to Meta for review: ' . implode(', ', $ok) . '. Approval usually takes minutes to a day.' : '')
+                     . ($bad ? ' Not accepted: ' . implode('; ', $bad) : ''));
+        }
+        redirect($back . '#templates');
+    }
+
     if ($action === 'logout') {
         $r = waDriverLogout();
         logActivity('update', 'settings', 0, 'WhatsApp phone unlinked by ' . $me['name'] . '.');
@@ -913,6 +941,74 @@ include __DIR__ . '/../../includes/header.php';
     </div>
 </div>
 <?php endif; ?>
+<?php if ($provider === 'cloud' && waConfigured()):
+    require_once __DIR__ . '/_meta_templates.php';
+    $mtCat = waMetaCatalog();
+    $mtSt  = waMetaStatuses($db);
+    $mtOn  = getSetting('wa_meta_templates_on', '1') === '1';
+    $mtChip = static function (?array $row): string {
+        $st = strtoupper((string)($row['status'] ?? 'NOT_SUBMITTED'));
+        [$lbl, $bg, $fg] = match ($st) {
+            'APPROVED'               => ['Approved', '#dcfce7', '#166534'],
+            'PENDING', 'IN_APPEAL'   => ['In review at Meta', '#fef3c7', '#92400e'],
+            'REJECTED'               => ['Rejected', '#fee2e2', '#991b1b'],
+            'PAUSED', 'DISABLED'     => [ucfirst(strtolower($st)) . ' by Meta', '#fee2e2', '#991b1b'],
+            default                  => ['Not submitted', '#f1f5f9', '#475569'],
+        };
+        return '<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:' . $bg . ';color:' . $fg . '">' . e($lbl) . '</span>';
+    };
+    $mtApproved = count(array_filter($mtSt, static fn($r) => strtoupper((string)$r['status']) === 'APPROVED'));
+?>
+<div class="wc-card" id="templates">
+    <header>
+        <h2><i class="fa fa-file-lines" style="color:#7c3aed"></i>Message templates</h2>
+        <span style="font-size:11.5px;color:var(--text-3)"><?= $mtApproved ?> of <?= count($mtCat) ?> approved</span>
+    </header>
+    <div class="wc-body">
+        <p class="wc-fix-meta" style="margin-top:0">Meta delivers a free message only to a customer who has written to you in the last 24 hours.
+            Everyone else, which is most automatic messages (invoices, payments, reminders, follow-ups), can only be sent an
+            <b>approved template</b>. Submit these once; when Meta approves them, the system uses the right one by itself for anyone outside the window.
+            Messages inside the window still go exactly as written.</p>
+        <div class="table-responsive">
+        <table class="table table-sm align-middle mb-2" style="font-size:13px">
+            <thead><tr><th>Template</th><th>Used for</th><th>Category</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            <?php foreach ($mtCat as $tk => $t): $row = $mtSt[$tk] ?? null; $st = strtoupper((string)($row['status'] ?? '')); ?>
+            <tr>
+                <td><b><?= e($t['label']) ?></b><div style="font-size:11.5px;color:var(--text-3)"><code><?= e($t['name']) ?></code></div>
+                    <details style="font-size:12px;margin-top:4px"><summary style="cursor:pointer;color:var(--text-3)">Wording</summary>
+                        <div style="white-space:pre-line;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 10px;margin-top:6px;max-width:440px"><?= e($t['body']) ?></div></details></td>
+                <td style="font-size:12px;color:var(--text-2);max-width:260px"><?= e($t['use']) ?></td>
+                <td><?= e(ucfirst(strtolower($t['category']))) ?></td>
+                <td><?= $mtChip($row) ?><?php if (!empty($row['reason'])): ?><div style="font-size:11.5px;color:#991b1b;margin-top:3px"><?= e(str_replace('_', ' ', strtolower((string)$row['reason']))) ?></div><?php endif; ?></td>
+                <td class="text-end">
+                    <?php if (!$row || $st === 'NOT_SUBMITTED' || $st === ''): ?>
+                    <form method="POST" class="d-inline"><?= csrfField() ?><input type="hidden" name="action" value="meta_tpl_submit"><input type="hidden" name="tkey" value="<?= e($tk) ?>">
+                        <button class="btn btn-sm btn-outline-success"><i class="fa fa-paper-plane me-1"></i>Submit</button></form>
+                    <?php elseif ($st === 'REJECTED'): ?>
+                    <a href="https://business.facebook.com/wa/manage/message-templates/" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">Edit in WhatsApp Manager</a>
+                    <?php endif; ?>
+                </td>
+            </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        </div>
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            <?php if (count($mtSt) < count($mtCat)): ?>
+            <form method="POST"><?= csrfField() ?><input type="hidden" name="action" value="meta_tpl_submit"><input type="hidden" name="tkey" value="all">
+                <button class="btn btn-sm btn-success"><i class="fa fa-paper-plane me-1"></i>Submit all to Meta</button></form>
+            <?php endif; ?>
+            <form method="POST"><?= csrfField() ?><input type="hidden" name="action" value="meta_tpl_sync">
+                <button class="btn btn-sm btn-outline-secondary"><i class="fa fa-rotate me-1"></i>Refresh statuses</button></form>
+            <form method="POST" class="ms-auto d-flex align-items-center gap-2"><?= csrfField() ?><input type="hidden" name="action" value="meta_tpl_toggle">
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="on" value="1" id="mtOn" <?= $mtOn ? 'checked' : '' ?> onchange="this.form.submit()">
+                    <label class="form-check-label small" for="mtOn">Use templates for customers outside the 24-hour window</label></div></form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php /* The official API needs two values that do not come from Meta: they come
          from here. Nothing on screen used to show them, which left the callback
          impossible to fill in without guessing. Shown only for the official API,

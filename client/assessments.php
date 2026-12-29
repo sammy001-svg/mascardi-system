@@ -47,8 +47,8 @@ include __DIR__ . '/includes/header.php';
                 <span class="cp-chip t-<?= $ok ? 'emerald' : 'sky' ?>" title="<?= e($raw) ?>"><i class="fa <?= $ok ? 'fa-check' : 'fa-comment' ?>"></i><?= e($lbl) ?><?= $ok ? '' : ': ' . e(mb_strimwidth($raw, 0, 24, '…')) ?></span>
                 <?php endforeach; ?>
             </div>
-            <?php if (!empty($a['observations'])): ?><p style="font-size:13px;color:#475569;margin:0 0 8px"><b style="color:#0f172a">Notes:</b> <?= e(mb_strimwidth((string)$a['observations'], 0, 220, '…')) ?></p><?php endif; ?>
-            <?php if (!empty($a['recommended_services'])): ?><p style="font-size:13px;color:#475569;margin:0 0 12px"><b style="color:#0f172a">Recommended:</b> <?= e(mb_strimwidth((string)$a['recommended_services'], 0, 220, '…')) ?></p><?php endif; ?>
+            <?php if (!empty($a['observations'])): ?><p class="cp-ink-2" style="font-size:13px;margin:0 0 8px"><b class="cp-ink">Notes:</b> <?= e(mb_strimwidth((string)$a['observations'], 0, 220, '…')) ?></p><?php endif; ?>
+            <?php if (!empty($a['recommended_services'])): ?><p class="cp-ink-2" style="font-size:13px;margin:0 0 12px"><b class="cp-ink">Recommended:</b> <?= e(mb_strimwidth((string)$a['recommended_services'], 0, 220, '…')) ?></p><?php endif; ?>
             <a class="cp-btn sm tone t-<?= $tone ?>" href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$a['id'] ?>" target="_blank" rel="noopener"><i class="fa fa-file-lines"></i>Open the full report</a>
         </div>
     </section>

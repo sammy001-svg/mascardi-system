@@ -69,7 +69,7 @@ include __DIR__ . '/includes/header.php';
                     <div class="total"><span>Balance on the car</span><b><?= e(cpMoney($p['balance'])) ?></b></div>
                 </div>
                 <?php if ($p['price'] > 0): $pct = (int)round(min(100, $p['deposits'] / $p['price'] * 100)); ?>
-                <div style="display:flex;justify-content:space-between;font-size:12.5px;margin:16px 0 6px;color:#475569"><span>Paid so far</span><b><?= $pct ?>%</b></div>
+                <div class="cp-ink-2" style="display:flex;justify-content:space-between;font-size:12.5px;margin:16px 0 6px"><span>Paid so far</span><b><?= $pct ?>%</b></div>
                 <div class="cp-bar"><i style="width:<?= $pct ?>%"></i></div>
                 <?php endif; ?>
             </div>
@@ -127,7 +127,7 @@ include __DIR__ . '/includes/header.php';
             <div class="e">
                 <?php if ($sold && (float)($k['payout_amount'] ?? 0) > 0): ?><b><?= e(cpMoney($k['payout_amount'])) ?></b><?php endif; ?>
                 <span class="cp-chip t-<?= $sold ? 'emerald' : 'amber' ?>"><i class="d"></i><?= e(ucwords(str_replace('_', ' ', (string)$k['status']))) ?></span>
-                <?php if (!empty($k['payout_status'])): ?><div style="font-size:11.5px;color:#64748b;margin-top:4px">Payout: <?= e(ucwords(str_replace('_', ' ', (string)$k['payout_status']))) ?></div><?php endif; ?>
+                <?php if (!empty($k['payout_status'])): ?><div class="cp-ink-3" style="font-size:11.5px;margin-top:4px">Payout: <?= e(ucwords(str_replace('_', ' ', (string)$k['payout_status']))) ?></div><?php endif; ?>
             </div>
         </div>
         <?php endforeach; ?>

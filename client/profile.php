@@ -73,7 +73,7 @@ include __DIR__ . '/includes/header.php';
 <section class="cp-hero dark">
     <div class="cp-hero-row">
         <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap">
-            <span style="width:72px;height:72px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;background:var(--cp-grad);box-shadow:0 12px 28px rgba(124,58,237,.5)"><?= e(cpInitials((string)$c['name'])) ?></span>
+            <span style="width:72px;height:72px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;background:var(--cp-grad);box-shadow:0 12px 28px rgba(37,99,235,.45)"><?= e(cpInitials((string)$c['name'])) ?></span>
             <div>
                 <div class="cp-hero-kick">Client since <?= e(cpDate($c['created_at'] ?? null, 'F Y') ?: '—') ?></div>
                 <h2 style="margin-bottom:2px"><?= e($c['name']) ?></h2>
@@ -96,7 +96,7 @@ include __DIR__ . '/includes/header.php';
                     <div class="col-md-6"><label for="pfPhone">Phone</label><input type="tel" id="pfPhone" name="phone" class="form-control" value="<?= e($c['phone'] ?? '') ?>" placeholder="0712 345 678"></div>
                     <div class="col-md-6"><label for="pfKra">KRA PIN</label><input type="text" id="pfKra" name="kra_pin" class="form-control" value="<?= e($c['kra_pin'] ?? '') ?>" placeholder="A012345678Z" maxlength="11" style="text-transform:uppercase"></div>
                     <div class="col-12" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-                        <span style="font-size:12px;color:#94a3b8">To change your name or e-mail, ask the team.</span>
+                        <span class="cp-ink-3" style="font-size:12px">To change your name or e-mail, ask the team.</span>
                         <button class="cp-btn primary"><i class="fa fa-floppy-disk"></i>Save details</button>
                     </div>
                 </div>

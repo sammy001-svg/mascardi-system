@@ -440,6 +440,31 @@ function cpManager(PDO $db, int $cid): ?array
     return $m && trim((string)$m['name']) !== '' ? $m : null;
 }
 
+/** Whether customers can pay online by M-Pesa (Settings › M-Pesa filled in). */
+function cpMpesaReady(): bool
+{
+    foreach (['mpesa_consumer_key', 'mpesa_consumer_secret', 'mpesa_shortcode', 'mpesa_passkey', 'mpesa_callback_url'] as $k) {
+        if (trim((string)getSetting($k, '')) === '') return false;
+    }
+    return true;
+}
+
+/** What is left to pay on an invoice: the larger of what it says was paid and the confirmed payments on it. */
+function cpInvoiceLeft(PDO $db, array $inv): float
+{
+    $paid = (float)cpVal($db, "SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id = ? AND (status IS NULL OR status IN ('','confirmed'))", [(int)$inv['id']], 0);
+    return max(0.0, (float)$inv['total'] - max((float)$inv['amount_paid'], $paid));
+}
+
+/** A Kenyan mobile number as 2547XXXXXXXX / 2541XXXXXXXX, or ''. */
+function cpMpesaPhone(string $raw): string
+{
+    $d = preg_replace('/\D+/', '', $raw);
+    if (str_starts_with($d, '0')) $d = '254' . substr($d, 1);
+    elseif (strlen($d) === 9 && ($d[0] === '7' || $d[0] === '1')) $d = '254' . $d;
+    return preg_match('/^254[17]\d{8}$/', $d) ? $d : '';
+}
+
 /** The company's WhatsApp number as digits, or ''. */
 function cpWhatsApp(): string
 {

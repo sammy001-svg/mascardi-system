@@ -407,4 +407,100 @@ function caStatementLedgers(PDO $db, array $A, ?string $from, ?string $to): arra
     return $out;
 }
 
+/**
+ * A statement for a period, worked out: the ledgers, the totals across them,
+ * and what of it is overdue or not yet due on finance plans.
+ * @return array{A:array, today:string, ledgers:array, S:array, hasAdj:bool, overdue:float, future:float,
+ *               period:string, asAt:string, clientNo:string, ref:string}
+ */
+function caStatement(PDO $db, array $client, ?string $from, ?string $to, ?array $A = null): array
+{
+    $A       = $A ?? caAccount($db, $client);
+    $today   = (string)$A['today'];
+    $ledgers = caStatementLedgers($db, $A, $from, $to);
+    $fmtD    = static fn(?string $d) => $d ? date('j M Y', strtotime($d)) : '';
+    $S = ['opening' => 0.0, 'debits' => 0.0, 'credits' => 0.0, 'adjust' => 0.0, 'closing' => 0.0];
+    foreach ($ledgers as $L) foreach ($S as $kk => $_) $S[$kk] += $L['ledger'][$kk];
+    $asAt = $to ?: $today;
+    $overdue = 0.0; $future = 0.0;
+    foreach ($A['credit'] as $a) { $x = caPlanAsAt($a, $asAt, $today); $overdue += $x['overdue']; $future += $x['future']; }
+    $id = (int)$client['id'];
+    return [
+        'A' => $A, 'today' => $today, 'ledgers' => $ledgers, 'S' => $S, 'hasAdj' => $S['adjust'] > 0.5,
+        'overdue' => $overdue, 'future' => $future, 'asAt' => $asAt,
+        'period' => $from && $to ? $fmtD($from) . ' – ' . $fmtD($to) : ($from ? 'From ' . $fmtD($from) : ($to ? 'Up to ' . $fmtD($to) : 'All transactions')),
+        'clientNo' => 'CL-' . str_pad((string)$id, 5, '0', STR_PAD_LEFT),
+        'ref' => 'ST-' . $id . '-' . date('Ymd', strtotime($asAt)),
+    ];
+}
+
+/**
+ * E-mails a client their statement for a period, on the letterhead, and
+ * records it on their account (Messages).
+ * @param array|null $ST  a caStatement() result for the same period, if already worked out
+ * @return array{ok:bool, error:string, to:string}
+ */
+function caEmailStatement(PDO $db, array $client, ?string $from, ?string $to, ?int $by = null, ?array $ST = null, string $event = 'statement'): array
+{
+    require_once __DIR__ . '/../../includes/client_notify.php';
+    require_once __DIR__ . '/../../includes/mailer.php';
+    $email = trim((string)$client['email']);
+    $avail = cnChannels($client)['email'];
+    $id    = (int)$client['id'];
+    if (!$avail['ok']) {
+        cnLog($db, $id, 'email', $event, 'Your statement of account', 'Statement not sent.', $email, 'skipped', $avail['why'], $by);
+        return ['ok' => false, 'error' => $avail['why'], 'to' => $email];
+    }
+
+    $ST = $ST ?? caStatement($db, $client, $from, $to);
+    $ledgers = $ST['ledgers']; $S = $ST['S']; $period = $ST['period']; $asAt = $ST['asAt'];
+    $overdue = $ST['overdue']; $future = $ST['future']; $ref = $ST['ref'];
+    $company = (string)getSetting('company_name', 'Mascardi');
+    $h    = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $m    = static fn($v) => number_format((float)$v, 2);
+    $fmtD = static fn(?string $d) => $d ? date('j M Y', strtotime($d)) : '';
+    $row  = static fn($c) => '<td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;' . $c . '">';
+    $cell = 'padding:6px 8px;border-bottom:1px solid #e2e8f0';
+
+    $html = '<p>Dear ' . $h(cpFirstName((string)$client['name'])) . ',</p><p>Please find your statement of account with ' . $h($company) . ' below, for <b>' . $h($period) . '</b>.</p>';
+    $html .= '<table style="width:100%;border-collapse:collapse;font-size:13px;margin:14px 0"><tr style="background:#1d4ed8;color:#fff">'
+           . '<th style="text-align:left;padding:8px 10px">Account</th><th style="text-align:right;padding:8px 10px">Opening</th><th style="text-align:right;padding:8px 10px">Charged</th>'
+           . '<th style="text-align:right;padding:8px 10px">Paid</th><th style="text-align:right;padding:8px 10px">Balance</th></tr>';
+    foreach ($ledgers as $L) {
+        $html .= '<tr>' . $row('') . '<b>' . $h($L['title']) . '</b><br><span style="color:#64748b;font-size:12px">' . $h($L['sub']) . '</span></td>'
+               . $row('text-align:right') . $m($L['ledger']['opening']) . '</td>' . $row('text-align:right') . $m($L['ledger']['debits']) . '</td>'
+               . $row('text-align:right;color:#047857') . $m($L['ledger']['credits'] + $L['ledger']['adjust']) . '</td>' . $row('text-align:right;font-weight:700') . $m($L['ledger']['closing']) . '</td></tr>';
+    }
+    $html .= '<tr style="background:#eff6ff;font-weight:800">' . $row('') . 'All accounts (KES)</td>' . $row('text-align:right') . $m($S['opening']) . '</td>'
+           . $row('text-align:right') . $m($S['debits']) . '</td>' . $row('text-align:right') . $m($S['credits'] + $S['adjust']) . '</td>' . $row('text-align:right') . $m($S['closing']) . '</td></tr></table>';
+    $html .= '<p style="font-size:15px">' . ($S['closing'] > 0.5 ? 'Balance owed as at ' . $h($fmtD($asAt)) . ': <b>KES ' . $m($S['closing']) . '</b>'
+           : ($S['closing'] < -0.5 ? 'Your account is in credit by <b>KES ' . $m(-$S['closing']) . '</b>.' : 'Your account is fully settled. Thank you.')) . '</p>';
+    if ($overdue > 0.5 || $future > 0.5) $html .= '<p style="color:#475569;font-size:12.5px">Of this, on your finance plan' . (count($ST['A']['credit']) > 1 ? 's' : '') . ': '
+        . ($overdue > 0.5 ? '<b style="color:#be123c">KES ' . $m($overdue) . ' overdue</b>' : 'nothing overdue') . ($future > 0.5 ? ', and KES ' . $m($future) . ' in instalments not yet due' : '') . '.</p>';
+    foreach ($ledgers as $L) {
+        if (!$L['ledger']['rows']) continue;
+        $html .= '<h3 style="font-size:14px;margin:20px 0 6px;color:#1d4ed8">' . $h($L['title']) . ' <span style="color:#64748b;font-weight:400">· ' . $h($L['sub']) . '</span></h3>'
+               . '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="background:#f1f5f9;color:#475569">'
+               . '<th style="text-align:left;padding:6px 8px">Date</th><th style="text-align:left;padding:6px 8px">Details</th><th style="text-align:right;padding:6px 8px">Charged</th><th style="text-align:right;padding:6px 8px">Paid</th><th style="text-align:right;padding:6px 8px">Balance</th></tr>';
+        if ($from) $html .= '<tr><td style="' . $cell . '">' . $h($fmtD($from)) . '</td><td style="' . $cell . '"><i>Opening balance</i></td><td></td><td></td><td style="text-align:right;' . $cell . '">' . $m($L['ledger']['opening']) . '</td></tr>';
+        foreach (array_slice($L['ledger']['rows'], 0, 80) as $r) {
+            $html .= '<tr><td style="' . $cell . ';white-space:nowrap">' . $h($fmtD((string)$r['date'])) . '</td>'
+                   . '<td style="' . $cell . '">' . $h($r['desc']) . ($r['ref'] !== '' ? ' <span style="color:#94a3b8">' . $h($r['ref']) . '</span>' : '') . '</td>'
+                   . '<td style="text-align:right;' . $cell . '">' . ($r['debit'] ? $m($r['debit']) : '') . '</td>'
+                   . '<td style="text-align:right;' . $cell . ';color:#047857">' . ($r['credit'] ? $m($r['credit']) : '') . '</td>'
+                   . '<td style="text-align:right;' . $cell . '">' . $m($r['balance']) . '</td></tr>';
+        }
+        $html .= '</table>';
+    }
+    $html .= '<p style="margin-top:20px">You can see your account, invoices and receipts at any time in your client portal.</p>'
+           . '<p style="margin-top:14px"><a class="btn" href="' . $h(BASE_URL . '/client/login.php') . '">OPEN MY CLIENT PORTAL</a></p>'
+           . '<p style="color:#64748b;font-size:12px;margin-top:18px">If anything on this statement looks wrong, just reply to this e-mail and we will look into it. Reference ' . $h($ref) . '.</p>';
+    $subject = 'Your statement of account — ' . $period;
+    $res = sendMail($email, (string)$client['name'], $subject, mailTemplate('Statement of account', $html), 'client_statement', $id);
+    $ok  = !empty($res['ok']);
+    cnLog($db, $id, 'email', $event, $subject, 'Statement for ' . $period . '. Balance ' . ($S['closing'] < -0.5 ? 'in credit KES ' . $m(-$S['closing']) : 'KES ' . $m($S['closing'])) . '.',
+          $email, $ok ? 'sent' : 'failed', (string)($res['error'] ?? ''), $by);
+    return ['ok' => $ok, 'error' => (string)($res['error'] ?? ''), 'to' => $email];
+}
+
 } // function_exists('caAccount')

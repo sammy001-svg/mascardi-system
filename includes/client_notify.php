@@ -164,7 +164,10 @@ function cnSend(PDO $db, array $client, string $subject, string $message, array 
                     break;
                 case 'whatsapp':
                     require_once __DIR__ . '/whatsapp.php';
-                    $w = sendWhatsApp((string)$client['phone'], ($subject !== '' ? '*' . $subject . "*\n\n" : '') . $message . ($link !== '' ? "\n\n" . $link : ''), 'client_notice', $cid);
+                    // The event names what this is about, which picks the WhatsApp template
+                    // when the customer is outside the 24-hour window.
+                    $w = sendWhatsApp((string)$client['phone'], ($subject !== '' ? '*' . $subject . "*\n\n" : '') . $message . ($link !== '' ? "\n\n" . $link : ''),
+                                      $event !== 'manual' ? $event : 'client_notice', $cid);
                     $r = ['ok' => !empty($w['ok']), 'error' => (string)($w['error'] ?? '')];
                     break;
             }

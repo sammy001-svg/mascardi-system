@@ -175,7 +175,10 @@ function crmNav(): array
 
         ['group' => 'Customers', 'icon' => 'fa-user-group', 'items' => [
             ['label' => 'Clients', 'icon' => 'fa-user-group', 'key' => 'clients',
-             'url' => $b . '/modules/clients/index.php', 'match' => ['/modules/clients/', '/modules/crm/client_history']],
+             'url' => $b . '/modules/clients/index.php', 'match' => ['/modules/clients/', '/modules/crm/client_history'],
+             'children' => [
+                ['label' => 'Debtors & collections', 'url' => $b . '/modules/clients/debtors.php', 'match' => '/modules/clients/debtors'],
+             ]],
             ['label' => 'Delivered Cars', 'icon' => 'fa-truck-ramp-box', 'key' => 'crm',
              'url' => $b . '/modules/delivered_cars/index.php', 'match' => '/modules/delivered_cars/index',
              'children' => [

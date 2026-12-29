@@ -24,6 +24,18 @@ switch ($action) {
         } catch (\Throwable $e) {
             error_log('credit heartbeat: ' . $e->getMessage());
         }
+        // The same tick sends the automatic client reminders (invoices due,
+        // services due, the monthly statement): off unless switched on in
+        // Settings › Messaging › Client reminders, and locked the same way.
+        try {
+            if (getSetting('client_auto_invoice', '0') === '1' || getSetting('client_auto_service', '0') === '1'
+                || getSetting('client_auto_statement', '0') === '1') {
+                require_once __DIR__ . '/../clients/_reminders.php';
+                crHeartbeat(getDB());
+            }
+        } catch (\Throwable $e) {
+            error_log('client reminders heartbeat: ' . $e->getMessage());
+        }
         echo json_encode(['count' => getUnreadNotificationCount($userId)]);
         break;
 

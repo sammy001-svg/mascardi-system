@@ -174,7 +174,7 @@ include __DIR__ . '/includes/header.php';
                     </div>
                 </div>
                 <div class="col-12">
-                    <label for="bkNotes">Anything we should know? <span style="font-weight:500;color:#94a3b8">(optional)</span></label>
+                    <label for="bkNotes">Anything we should know? <span class="cp-ink-3" style="font-weight:500">(optional)</span></label>
                     <textarea name="notes" id="bkNotes" class="form-control" rows="3" placeholder="e.g. A squeak from the front left when braking."><?= e($d['notes']) ?></textarea>
                 </div>
                 <div class="col-12" style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap">

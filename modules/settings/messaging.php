@@ -166,6 +166,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     redirect(BASE_URL . '/modules/settings/messaging.php?tab=notify');
 }
 
+// ── POST: automatic client reminders (modules/clients/_reminders.php) ──────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['save_client_auto', 'run_client_auto'], true)) {
+    verifyCsrf();
+    require_once __DIR__ . '/../clients/_reminders.php';
+    if ($_POST['action'] === 'save_client_auto') {
+        $uStmt = $db->prepare("INSERT INTO settings (setting_key,setting_value) VALUES (?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)");
+        $num = static fn(string $k, int $d, int $lo, int $hi) => (string)max($lo, min($hi, (int)($_POST[$k] ?? $d)));
+        $updates = [
+            'client_auto_invoice'         => isset($_POST['client_auto_invoice']) ? '1' : '0',
+            'client_auto_invoice_before'  => $num('client_auto_invoice_before', 3, 0, 14),
+            'client_auto_invoice_on_due'  => isset($_POST['client_auto_invoice_on_due']) ? '1' : '0',
+            'client_auto_invoice_every'   => $num('client_auto_invoice_every', 7, 1, 30),
+            'client_auto_invoice_max'     => $num('client_auto_invoice_max', 3, 0, 6),
+            'client_auto_service'         => isset($_POST['client_auto_service']) ? '1' : '0',
+            'client_auto_service_months'  => $num('client_auto_service_months', 6, 2, 24),
+            'client_auto_statement'       => isset($_POST['client_auto_statement']) ? '1' : '0',
+            'client_auto_statement_day'   => $num('client_auto_statement_day', 1, 1, 28),
+            'client_auto_statement_min'   => $num('client_auto_statement_min', 1, 1, 100000000),
+            'client_auto_whatsapp'        => isset($_POST['client_auto_whatsapp']) ? '1' : '0',
+            'client_auto_from_hour'       => $num('client_auto_from_hour', 8, 0, 23),
+            'client_auto_to_hour'         => $num('client_auto_to_hour', 19, 1, 24),
+        ];
+        if ((int)$updates['client_auto_to_hour'] <= (int)$updates['client_auto_from_hour']) $updates['client_auto_to_hour'] = (string)min(24, (int)$updates['client_auto_from_hour'] + 1);
+        foreach ($updates as $k => $v) $uStmt->execute([$k, $v]);
+        logActivity('update', 'settings', null, 'Automatic client reminders: invoices ' . ($updates['client_auto_invoice'] === '1' ? 'on' : 'off')
+                    . ', services ' . ($updates['client_auto_service'] === '1' ? 'on' : 'off') . ', monthly statements ' . ($updates['client_auto_statement'] === '1' ? 'on' : 'off'));
+        setFlash('success', 'Client reminder settings saved.');
+    } else {
+        // Send what is due now, by hand: the hours do not apply to a person pressing the button.
+        $r = crSweep($db, 25, false, true);
+        logActivity('notify', 'clients', null, 'Automatic client reminders run by hand: sent ' . $r['sent'] . ', failed ' . $r['failed']);
+        $more = $r['planned'] - $r['sent'] - $r['failed'] - $r['skipped'];
+        setFlash($r['failed'] ? 'warning' : 'success', 'Reminders sent: ' . $r['sent'] . ($r['failed'] ? ', failed: ' . $r['failed'] : '')
+                 . ($more > 0 ? '. ' . $more . ' more are waiting and will go in the next rounds.' : '.'));
+    }
+    redirect(BASE_URL . '/modules/settings/messaging.php?tab=clients');
+}
+
 // ── POST: test SMS ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'test_sms') {
     header('Content-Type: application/json');
@@ -291,6 +329,7 @@ include __DIR__ . '/../../includes/header.php';
         'credentials' => ['fa-key',         'API Credentials'],
         'rules'       => ['fa-sliders',      'Alert Rules'],
         'notify'      => ['fa-paper-plane',  'Documents & Updates'],
+        'clients'     => ['fa-user-clock',   'Client Reminders'],
         'health'      => ['fa-stethoscope',   'Health Check'],
         'log'         => ['fa-list-check',   'Message Log'],
     ]; foreach ($tabs as $tid => [$icon, $lbl]): ?>
@@ -914,6 +953,149 @@ include __DIR__ . '/../../includes/header.php';
                 <?php if ($withPhone < $activeStaff): ?>
                     The rest cannot receive team WhatsApp.
                     <a href="<?= BASE_URL ?>/modules/users/index.php">Add their numbers</a>.
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══ CLIENT REMINDERS ═══════════════════════════════════════════════════════ -->
+<?php elseif ($activeTab === 'clients'):
+    require_once __DIR__ . '/../clients/_reminders.php';
+    $crc     = crConfig();
+    $crPlan  = crPlan($db, array_merge($crc, ['invoice' => true, 'service' => true, 'statement' => true]));
+    $crOn    = ['invoice' => $crc['invoice'], 'service' => $crc['service'], 'statement' => $crc['statement']];
+    $crCount = ['invoice' => 0, 'service' => 0, 'statement' => 0];
+    foreach ($crPlan as $p) $crCount[$p['kind']]++;
+    $crChans = crChannels($crc);
+    $crLast  = (int)getSetting('client_auto_last_sweep', '0');
+    $crRecent = crRecent($db, 25);
+    $crLabels = ['invoice' => ['Invoices due', 'fa-file-invoice-dollar', 'primary'], 'service' => ['Service due', 'fa-screwdriver-wrench', 'success'], 'statement' => ['Monthly statements', 'fa-file-lines', 'info']];
+?>
+<div class="row g-4">
+    <div class="col-lg-7">
+        <form method="POST">
+        <?= csrfField() ?>
+        <input type="hidden" name="action" value="save_client_auto">
+        <div class="card">
+            <div class="card-header fw-semibold"><i class="fa fa-user-clock me-2 text-primary"></i>Automatic reminders to clients</div>
+            <div class="card-body">
+                <p class="text-muted small">Each reminder goes once, is recorded on the client's account, and only in the daytime. Finance-plan instalments have their own reminders under Finance › Settings.</p>
+
+                <div class="border rounded-3 p-3 mb-3">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="cai" name="client_auto_invoice" <?= $crc['invoice'] ? 'checked' : '' ?>>
+                        <label class="form-check-label fw-semibold" for="cai"><i class="fa fa-file-invoice-dollar me-1 text-primary"></i>Workshop invoices: before, on and after the due date</label>
+                    </div>
+                    <div class="row g-2 align-items-end small">
+                        <div class="col-sm-3"><label class="form-label small mb-1">Days before</label><input type="number" class="form-control form-control-sm" name="client_auto_invoice_before" min="0" max="14" value="<?= (int)$crc['inv_before'] ?>"></div>
+                        <div class="col-sm-3"><label class="form-label small mb-1">When late, every</label><div class="input-group input-group-sm"><input type="number" class="form-control" name="client_auto_invoice_every" min="1" max="30" value="<?= (int)$crc['inv_every'] ?>"><span class="input-group-text">days</span></div></div>
+                        <div class="col-sm-3"><label class="form-label small mb-1">At most</label><div class="input-group input-group-sm"><input type="number" class="form-control" name="client_auto_invoice_max" min="0" max="6" value="<?= (int)$crc['inv_max'] ?>"><span class="input-group-text">times</span></div></div>
+                        <div class="col-sm-3"><div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="caid" name="client_auto_invoice_on_due" <?= $crc['inv_on_due'] ? 'checked' : '' ?>><label class="form-check-label small" for="caid">On the day</label></div></div>
+                    </div>
+                    <div class="text-muted small mt-2">An invoice without a due date is taken as due 30 days after it was raised. After the last late reminder, the system stops: that client needs a call.</div>
+                </div>
+
+                <div class="border rounded-3 p-3 mb-3">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="cas" name="client_auto_service" <?= $crc['service'] ? 'checked' : '' ?>>
+                        <label class="form-check-label fw-semibold" for="cas"><i class="fa fa-screwdriver-wrench me-1 text-success"></i>Service due: bring their car back</label>
+                    </div>
+                    <div class="row g-2 align-items-end small">
+                        <div class="col-sm-5"><label class="form-label small mb-1">When the last service was</label><div class="input-group input-group-sm"><input type="number" class="form-control" name="client_auto_service_months" min="2" max="24" value="<?= (int)$crc['svc_months'] ?>"><span class="input-group-text">months ago</span></div></div>
+                    </div>
+                    <div class="text-muted small mt-2">Once per service, for cars serviced with us, and not when a booking is already open.</div>
+                </div>
+
+                <div class="border rounded-3 p-3 mb-3">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="cast" name="client_auto_statement" <?= $crc['statement'] ? 'checked' : '' ?>>
+                        <label class="form-check-label fw-semibold" for="cast"><i class="fa fa-file-lines me-1 text-info"></i>Monthly statement by e-mail</label>
+                    </div>
+                    <div class="row g-2 align-items-end small">
+                        <div class="col-sm-4"><label class="form-label small mb-1">On day of the month</label><input type="number" class="form-control form-control-sm" name="client_auto_statement_day" min="1" max="28" value="<?= (int)$crc['stmt_day'] ?>"></div>
+                        <div class="col-sm-5"><label class="form-label small mb-1">To clients owing at least</label><div class="input-group input-group-sm"><span class="input-group-text">KES</span><input type="number" class="form-control" name="client_auto_statement_min" min="1" value="<?= (int)$crc['stmt_min'] ?>"></div></div>
+                    </div>
+                    <div class="text-muted small mt-2">Last month's statement, with opening and closing balances, to every active client with a balance and an e-mail address.</div>
+                </div>
+
+                <div class="border rounded-3 p-3">
+                    <div class="fw-semibold small mb-2"><i class="fa fa-satellite-dish me-1 text-primary"></i>How they go</div>
+                    <div class="row g-2 align-items-end small">
+                        <div class="col-sm-6"><label class="form-label small mb-1">Sending hours</label>
+                            <div class="input-group input-group-sm"><input type="number" class="form-control" name="client_auto_from_hour" min="0" max="23" value="<?= (int)$crc['from_hour'] ?>"><span class="input-group-text">:00 to</span><input type="number" class="form-control" name="client_auto_to_hour" min="1" max="24" value="<?= (int)$crc['to_hour'] ?>"><span class="input-group-text">:00</span></div></div>
+                        <div class="col-sm-6"><div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" id="caw" name="client_auto_whatsapp" <?= $crc['whatsapp'] ? 'checked' : '' ?>><label class="form-check-label small" for="caw">Also on WhatsApp, when it is connected</label></div></div>
+                    </div>
+                    <div class="text-muted small mt-2">Now going by: <b><?= $crChans ? e(implode(', ', array_map(static fn($c) => cnChannelMeta()[$c][0], $crChans))) : 'no channel' ?></b>. The portal, e-mail and SMS switches are under <a href="?tab=notify">Documents &amp; Updates › Where else the customer hears it</a>.</div>
+                </div>
+            </div>
+            <div class="card-footer bg-white d-flex justify-content-end"><button class="btn btn-primary btn-sm px-4"><i class="fa fa-save me-1"></i>Save</button></div>
+        </div>
+        </form>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card mb-4">
+            <div class="card-header fw-semibold"><i class="fa fa-list-check me-2 text-primary"></i>Waiting to go now</div>
+            <div class="card-body">
+                <div class="d-flex gap-2 flex-wrap mb-3">
+                    <?php foreach ($crLabels as $kk => [$lbl, $ic, $tone]): ?>
+                    <span class="badge rounded-pill text-bg-<?= $crOn[$kk] ? $tone : 'light border' ?> px-3 py-2"><i class="fa <?= $ic ?> me-1"></i><?= e($lbl) ?>: <?= $crCount[$kk] ?><?= $crOn[$kk] ? '' : ' (off)' ?></span>
+                    <?php endforeach; ?>
+                </div>
+                <?php if ($crPlan): ?>
+                <div class="small" style="max-height:300px;overflow:auto">
+                    <?php foreach (array_slice($crPlan, 0, 40) as $p): ?>
+                    <div class="d-flex justify-content-between gap-2 py-1 border-bottom <?= $crOn[$p['kind']] ? '' : 'opacity-50' ?>">
+                        <span><i class="fa <?= $crLabels[$p['kind']][1] ?> me-1 text-muted"></i><a href="<?= BASE_URL ?>/modules/clients/view.php?id=<?= (int)$p['client']['id'] ?>#messages"><?= e($p['client']['name']) ?></a></span>
+                        <span class="text-muted text-end"><?= e($p['what']) ?></span>
+                    </div>
+                    <?php endforeach; ?>
+                    <?php if (count($crPlan) > 40): ?><div class="text-muted pt-2">…and <?= count($crPlan) - 40 ?> more.</div><?php endif; ?>
+                </div>
+                <?php else: ?>
+                <div class="text-muted small">Nothing is due right now.</div>
+                <?php endif; ?>
+                <div class="text-muted small mt-2">Greyed items are for a reminder that is switched off: they show what it would send.</div>
+                <?php if (array_sum(array_map(static fn($kk) => $crOn[$kk] ? $crCount[$kk] : 0, array_keys($crCount)))): ?>
+                <form method="POST" class="mt-3" onsubmit="return confirm('Send the reminders that are due now (up to 25)?')">
+                    <?= csrfField() ?><input type="hidden" name="action" value="run_client_auto">
+                    <button class="btn btn-sm btn-success"><i class="fa fa-paper-plane me-1"></i>Send what is due now</button>
+                </form>
+                <?php endif; ?>
+            </div>
+            <div class="card-footer bg-white small text-muted">
+                Last automatic run: <?= $crLast ? e((string)cpVal($db, "SELECT DATE_FORMAT(FROM_UNIXTIME(?), '%e %b %Y, %H:%i')", [$crLast], '')) : 'never' ?>. It runs on its own while anyone is signed in. For the days nobody is, add a cron job:<br>
+                <code style="font-size:11px">0 8-18 * * * php <?= e(BASE_PATH) ?>/modules/clients/cron_reminders.php</code>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header fw-semibold"><i class="fa fa-clock-rotate-left me-2 text-primary"></i>Recently sent</div>
+            <div class="card-body p-0">
+                <?php if ($crRecent): ?>
+                <table class="table table-sm mb-0 small">
+                    <tbody>
+                    <?php foreach ($crRecent as $r): ?>
+                    <tr>
+                        <td class="ps-3"><i class="fa <?= $crLabels[$r['kind']][1] ?? 'fa-bell' ?> text-muted me-1"></i><a href="<?= BASE_URL ?>/modules/clients/view.php?id=<?= (int)$r['client_id'] ?>#messages"><?= e($r['name'] ?? ('#' . $r['client_id'])) ?></a></td>
+                        <?php $stg = (string)$r['stage'];
+                              $stgLbl = match (true) {
+                                  $stg === 'before' => 'Invoice due soon', $stg === 'due' => 'Invoice due today',
+                                  str_starts_with($stg, 'over') => 'Invoice late, reminder ' . substr($stg, 4),
+                                  str_starts_with($stg, 'svc-') => 'Service due (last ' . date('j M Y', strtotime(substr($stg, 4))) . ')',
+                                  str_starts_with($stg, 'stmt-') => 'Statement for ' . date('M Y', strtotime(substr($stg, 5) . '-01')),
+                                  default => $stg,
+                              }; ?>
+                        <td class="text-muted"><?= e($stgLbl) ?></td>
+                        <td><span class="badge text-bg-<?= $r['status'] === 'sent' ? 'success' : ($r['status'] === 'failed' ? 'danger' : 'secondary') ?>" title="<?= e((string)$r['detail']) ?>"><?= e($r['status']) ?></span></td>
+                        <td class="text-muted pe-3 text-end"><?= e(date('j M, H:i', strtotime((string)$r['created_at']))) ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <?php else: ?>
+                <div class="text-muted small p-3">No automatic reminders yet.</div>
                 <?php endif; ?>
             </div>
         </div>

@@ -47,6 +47,9 @@ include __DIR__ . '/includes/header.php';
                <?php else: ?>Book a service, follow your car in the workshop, and keep every invoice and document in one place.<?php endif; ?></p>
             <div class="cp-hero-acts">
                 <a href="<?= BASE_URL ?>/client/bookings.php?new=1#book" class="cp-btn light"><i class="fa fa-calendar-plus"></i>Book a service</a>
+                <?php if (cpMpesaReady() && cpInvoiceBalance($db, $cid) >= 1): ?>
+                <a href="<?= BASE_URL ?>/client/invoices.php" class="cp-btn light"><i class="fa fa-mobile-screen-button"></i>Pay with M-Pesa</a>
+                <?php endif; ?>
                 <a href="<?= BASE_URL ?>/client/garage.php" class="cp-btn light"><i class="fa fa-car-side"></i>My garage</a>
                 <?php if ($wa !== ''): ?>
                 <a href="https://wa.me/<?= e($wa) ?>" target="_blank" rel="noopener" class="cp-btn light"><i class="fab fa-whatsapp"></i>WhatsApp us</a>
