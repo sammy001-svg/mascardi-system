@@ -137,7 +137,12 @@ function ivpNav(): array
         ['group' => 'Vehicles', 'items' => [
             ['label' => 'Vehicle Stock', 'icon' => 'fa-car', 'key' => 'cars',
              'url' => $b . '/modules/cars/index.php', 'match' => '/modules/cars/',
-             'badge' => $inStock, 'tone' => 'info', 'title' => 'In stock now'],
+             'badge' => $inStock, 'tone' => 'info', 'title' => 'In stock now',
+             'children' => [
+                // The printable count sheets: SV Inventory Audit, B1 and B3
+                // Keys and Car Count. See modules/cars/_count_sheets.php.
+                ['label' => 'Count Sheets', 'url' => $b . '/modules/cars/count_sheets.php', 'match' => '/modules/cars/count_sheet'],
+             ]],
             ['label' => 'Reservations', 'icon' => 'fa-bookmark', 'key' => 'crm',
              'url' => $b . '/modules/reservations/index.php', 'match' => '/modules/reservations/',
              'badge' => $reserved, 'tone' => 'info'],

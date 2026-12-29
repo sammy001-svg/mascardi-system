@@ -311,6 +311,13 @@ $allLocations = $supLocId
     ? $db->query("SELECT id, name FROM locations WHERE id = " . (int)$supLocId)->fetchAll()
     : $db->query("SELECT id, name FROM locations ORDER BY name ASC")->fetchAll();
 
+// The stock count sheets (SV Inventory Audit, B1 and B3 Keys and Car Count),
+// for the Count sheets menu. See _count_sheets.php.
+require_once __DIR__ . '/_count_sheets.php';
+$scLocs   = scLocations($db);
+$scSheets = scLoad($scLocs);
+$scSums   = scSummaries($scSheets, $scLocs, scCountsByLocation($db), $supLocId);
+
 $extraJs = '';
 if ($view === 'list') {
 $extraJs = '<script>
@@ -380,6 +387,30 @@ include __DIR__ . '/../../includes/header.php';
         <button class="vc-btn" data-bs-toggle="modal" data-bs-target="#stockTakeModal">
             <i class="fa fa-clipboard-check"></i>Stock taking
         </button>
+        <div class="dropdown">
+            <button type="button" class="vc-btn" data-bs-toggle="dropdown" aria-expanded="false" title="Printable stock count sheets, on the company letterhead">
+                <i class="fa fa-file-pdf"></i>Count sheets<i class="fa fa-chevron-down vc-caret" aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end vc-sc-menu">
+                <li><h6 class="dropdown-header">Print or save as PDF</h6></li>
+                <?php foreach ($scSheets as $k => $s): $sm = $scSums[$k]; ?>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/count_sheet.php?sheet=<?= e($k) ?>" target="_blank" rel="noopener">
+                    <i class="fa <?= $k === 'sv' ? 'fa-clipboard-check' : 'fa-key' ?>" aria-hidden="true"></i>
+                    <span class="t"><b><?= e($s['name']) ?></b><small><?= e($sm['where']) ?></small></span>
+                    <span class="n" title="Vehicles on the sheet"><?= number_format($sm['cars']) ?></span>
+                </a></li>
+                <?php endforeach; ?>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/count_sheet.php?sheet=<?= $supLocId ? 'loc-' . (int)$supLocId : e((string)array_key_first($scSheets)) ?>" target="_blank" rel="noopener">
+                    <i class="fa fa-location-dot" aria-hidden="true"></i>
+                    <span class="t"><b>Any other location</b><small>Pick it at the top of the sheet</small></span>
+                </a></li>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/cars/count_sheets.php">
+                    <i class="fa fa-sliders" aria-hidden="true"></i>
+                    <span class="t"><b><?= canWrite('cars') ? 'Set up the sheets' : 'What each sheet covers' ?></b><small>Choose the floors on each sheet</small></span>
+                </a></li>
+            </ul>
+        </div>
         <?php if ($section === 'inventory'): ?>
         <button class="vc-btn" id="exportExcelBtn" title="Download inventory as an Excel spreadsheet">
             <i class="fa fa-file-excel"></i>Export

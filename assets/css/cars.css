@@ -57,6 +57,19 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 .vc-btn.primary:hover { color: #fff !important; transform: translateY(-1px); }
 .vc-btn.on { border-color: rgba(var(--brand-rgb), .5); color: var(--brand) !important; background: var(--brand-soft); }
 .vc-btn.on i { color: var(--brand); }
+.vc-btn .vc-caret { font-size: 9px; margin-left: 1px; }
+
+/* The Count sheets menu: the three printable stock count sheets */
+.vc-sc-menu { min-width: 320px; padding: 6px; border-radius: 14px; }
+.vc-sc-menu .dropdown-header { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 6px 10px 4px; }
+.vc-sc-menu .dropdown-item { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; white-space: normal; }
+.vc-sc-menu .dropdown-item > i { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+                                 font-size: 12.5px; background: var(--brand-soft); color: var(--brand); }
+.vc-sc-menu .dropdown-item .t { min-width: 0; flex: 1; line-height: 1.3; }
+.vc-sc-menu .dropdown-item b { display: block; font-size: 13px; font-weight: 600; }
+.vc-sc-menu .dropdown-item small { display: block; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-sc-menu .dropdown-item .n { flex: 0 0 auto; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
+                                font-size: 11.5px; font-weight: 700; background: var(--surface-alt); color: var(--text-2); border: 1px solid var(--border); }
 
 /* ── The four sections ───────────────────────────────────────────────────── */
 .vc-tabs {
