@@ -50,6 +50,14 @@ if (ivpChromeActive()) {
     return;
 }
 
+// The HR portal: the HR manager on every page, and an administrator who has
+// stepped into it from the admin portal.
+require_once __DIR__ . '/../modules/hr/_shell.php';
+if (hrpChromeActive()) {
+    include __DIR__ . '/sidebar_hr.php';
+    return;
+}
+
 // Supervisors get their own location-scoped sidebar
 if (authRole() === 'supervisor') {
     include __DIR__ . '/sidebar_supervisor.php';
@@ -725,6 +733,24 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php if (canAccess('hr') || canAccess('attendance') || canAccess('payroll')): ?>
         <div class="nav-section">Human Resources</div>
 
+        <?php /* On the admin portal, the HR portal's front door and its report,
+                 as with the other portals: the dashboard opens the portal,
+                 whose own menu carries every HR page. */
+        if (!empty($__adm) && hrpCanEnter()): ?>
+        <a href="<?= BASE_URL ?>/modules/hr/index.php"
+           class="nav-item <?= isActive('/modules/hr/index') ?>"
+           data-label="HR Dashboard">
+            <i class="fa fa-people-roof"></i><span>HR Dashboard</span>
+        </a>
+        <?php if (canAccess('attendance')): ?>
+        <a href="<?= BASE_URL ?>/modules/attendance/report.php"
+           class="nav-item <?= isActive('/modules/attendance/report') ?>"
+           data-label="Attendance Report">
+            <i class="fa fa-chart-column"></i><span>Attendance Report</span>
+        </a>
+        <?php endif; ?>
+        <?php else: ?>
+
         <?php if (canAccess('hr')): ?>
         <a href="<?= BASE_URL ?>/modules/hr/index.php"
            <?php // isActive is a substring match — anchor on index.php so the
@@ -807,6 +833,7 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
             <i class="fa fa-wallet"></i><span>Salary Profiles</span>
         </a>
         <?php endif; ?>
+        <?php endif; // the admin portal's front door, or the full list ?>
         <?php endif; ?>
 
         <!-- ══ ANALYTICS ══════════════════════════════════════════ -->

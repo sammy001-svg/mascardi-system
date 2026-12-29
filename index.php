@@ -51,6 +51,12 @@ if (ivpInWorkspace()) {
     header('Location: ' . BASE_URL . '/modules/inventory/dashboard.php');
     exit;
 }
+// And HR. (The HR manager lives there, and is sent there below.)
+require_once __DIR__ . '/modules/hr/_shell.php';
+if (hrpInWorkspace()) {
+    header('Location: ' . BASE_URL . '/modules/hr/index.php');
+    exit;
+}
 
 // Administrators land on the main dashboard, the same as Super Admin. They
 // were being sent to the Workshop board instead — the other half of the
@@ -70,7 +76,7 @@ if ($role === 'customer_relations') {
     exit;
 }
 
-// HR Managers get the HR command centre
+// HR Managers live in the HR portal
 if ($role === 'hr_manager') {
     header('Location: ' . BASE_URL . '/modules/hr/index.php');
     exit;

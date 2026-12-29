@@ -7,15 +7,20 @@ require_once __DIR__ . '/../modules/workshop/_shell.php';
 require_once __DIR__ . '/../modules/finance/_shell.php';
 require_once __DIR__ . '/../modules/crm/_shell.php';
 require_once __DIR__ . '/../modules/inventory/_shell.php';
+require_once __DIR__ . '/../modules/hr/_shell.php';
 $__wk          = wkChromeActive();
 $__fin         = !$__wk && finChromeActive();
 /* Sales & CRM: Customer Relations always, an administrator once stepped in. */
 $__crm         = !$__wk && !$__fin && crmChromeActive();
 /* Inventory: an administrator once stepped in. */
 $__ivp         = !$__wk && !$__fin && !$__crm && ivpChromeActive();
-$__portalShell = $__wk || $__fin || $__crm || $__ivp;
+/* HR: the HR manager always, an administrator once stepped in. */
+$__hrp         = !$__wk && !$__fin && !$__crm && !$__ivp && hrpChromeActive();
+$__portalShell = $__wk || $__fin || $__crm || $__ivp || $__hrp;
 /* The Inventory dashboard keeps its look when opened outside the portal. */
 $__ivpCss      = $__ivp || !empty($ivpLookOutsidePortal);
+/* So does the HR dashboard. */
+$__hrpCss      = $__hrp || !empty($hrpLookOutsidePortal);
 /* A page can ask for the Sales & CRM look outside the portal too: the CRM
    dashboard does, for the sales roles who open it from their own menu. */
 $__crmCss      = $__crm || !empty($crmLookOutsidePortal);
@@ -138,11 +143,14 @@ $__glass = $__ui['glass'] && !$__modal;
       href="<?= BASE_URL ?>/assets/vendor/inter/inter-latin.woff2">
 <link href="<?= BASE_URL ?>/assets/vendor/inter/inter.css?v=1" rel="stylesheet">
 <link href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(BASE_PATH . '/assets/css/style.css') ?: time() ?>" rel="stylesheet">
-<?php if ($__portalShell || $__crmCss || $__ivpCss): ?>
+<?php if ($__portalShell || $__crmCss || $__ivpCss || $__hrpCss): ?>
 <link href="<?= BASE_URL ?>/assets/css/workshop.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/workshop.css') ?>" rel="stylesheet">
 <?php endif; ?>
 <?php if ($__ivpCss): ?>
 <link href="<?= BASE_URL ?>/assets/css/inventory.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/inventory.css') ?>" rel="stylesheet">
+<?php endif; ?>
+<?php if ($__hrpCss): ?>
+<link href="<?= BASE_URL ?>/assets/css/hr.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/hr.css') ?>" rel="stylesheet">
 <?php endif; ?>
 <?php if ($__crmCss): ?>
 <link href="<?= BASE_URL ?>/assets/css/crm.css?v=<?= (int) @filemtime(BASE_PATH . '/assets/css/crm.css') ?>" rel="stylesheet">
@@ -183,6 +191,7 @@ window.addEventListener('beforeinstallprompt', function(e) {
 <?php
 $__bodyClass = $__portalShell
     ? 'wk wk-embed' . ($__crm ? ' crm-portal crm-tone' : '') . ($__ivp ? ' ivp-portal ivp-tone' : '')
+                    . ($__hrp ? ' hrp-portal hrp-tone' : '')
     : ($__adm ? 'adm' : '');
 if ($__modal) $__bodyClass = trim($__bodyClass . ' in-modal');
 if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
@@ -554,6 +563,14 @@ if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
             <input type="search" name="q" placeholder="Search parts by name or part number…"
                    aria-label="Search parts" value="<?= str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/inventory/index') ? e((string)($_GET['q'] ?? '')) : '' ?>">
         </form>
+        <?php elseif ($__hrp && canAccess('hr')): ?>
+        <?php /* The employee register reads ?q= against name, phone, employee
+                 number, job title and department. */ ?>
+        <form class="wk-top-search" role="search" action="<?= BASE_URL ?>/modules/hr/employees.php" method="get">
+            <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" name="q" placeholder="Search employees by name, number or job…"
+                   aria-label="Search employees" value="<?= str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/modules/hr/employees') ? e((string)($_GET['q'] ?? '')) : '' ?>">
+        </form>
         <?php endif; ?>
     </div>
 
@@ -696,6 +713,10 @@ if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
                 </a></li>
                 <?php elseif ($__ivp): ?>
                 <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/inventory/leave.php">
+                    <i class="fa fa-arrow-left-long"></i>Back to the main system
+                </a></li>
+                <?php elseif ($__hrp && !hrpIsHome()): ?>
+                <li><a class="dropdown-item" href="<?= BASE_URL ?>/modules/hr/exit.php">
                     <i class="fa fa-arrow-left-long"></i>Back to the main system
                 </a></li>
                 <?php endif; ?>
