@@ -147,7 +147,7 @@ body.glass.wk-embed #appShell { background: transparent !important; }
 body.glass .page-body { animation: none; }
 
 /* ══ 3. The frost, on the main containers ════════════════════════════════ */
-body.glass :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-list, .ld-stat, .ld-bar, .ld-empty, .ld-tab,
+body.glass :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-list, .ld-stat, .ld-bar, .ld-empty, .ld-tab, .iq-card, .iq-stat, .iq-item, .iq-hero, .iq-pick, .iq-empty,
                .vc-card, .vc-bar, .vc-tabs, .vc-empty, .sp-panel, .ca-panel, .ar-card, .app-topbar, .toast-item) {
     -webkit-backdrop-filter: var(--g-filter);
     backdrop-filter: var(--g-filter);
@@ -157,14 +157,14 @@ body.glass :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .l
    (several older pages do this) would open pinned to that card instead of
    the screen. Bootstrap marks <body> before the pop-up appears, so this lands
    first. The panes are behind the dimmed backdrop by then anyway. */
-body.glass.modal-open :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-list, .ld-stat, .ld-bar, .ld-empty, .ld-tab,
+body.glass.modal-open :is(.card, .wk-card, .adm-card, .adm-attn-row, .lb-card, .ld-card, .ld-list, .ld-stat, .ld-bar, .ld-empty, .ld-tab, .iq-card, .iq-stat, .iq-item, .iq-hero, .iq-pick, .iq-empty,
                           .vc-card, .vc-bar, .vc-tabs, .vc-empty, .sp-panel, .ca-panel, .ar-card, .app-topbar, .app-sidebar, .wk-side) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
 /* By day: a bright rim and a soft shadow make the edge of a pane. By night
    the neon does that, so nothing is changed. */
-:root:not([data-theme="dark"]) body.glass :is(.card, .wk-card, .adm-card, .lb-card, .ld-card, .ld-list, .ld-stat, .ld-bar, .ld-empty, .vc-card, .vc-bar, .sp-panel, .ca-panel, .ar-card) {
+:root:not([data-theme="dark"]) body.glass :is(.card, .wk-card, .adm-card, .lb-card, .ld-card, .ld-list, .ld-stat, .iq-card, .iq-stat, .iq-item, .iq-hero, .ld-bar, .ld-empty, .vc-card, .vc-bar, .sp-panel, .ca-panel, .ar-card) {
     border-color: var(--g-edge);
     box-shadow: var(--g-shade), var(--g-hi);
 }

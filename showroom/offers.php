@@ -424,5 +424,6 @@ include __DIR__ . '/header.php';
 </script>
 
 <?php
-$showroomTab = 'cars';
+// A page of its own now, with its own tab in the phone's bottom bar.
+$showroomTab = 'offers';
 include __DIR__ . '/footer.php';

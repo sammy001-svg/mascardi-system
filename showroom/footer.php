@@ -149,8 +149,8 @@
 
 <?php
 /* ── The bottom tab bar ──────────────────────────────────────────────────
-   Phones only. Four destinations, which is as many as stays legible at this
-   width, and all four are places rather than actions -- the buttons that act
+   Phones only. Five destinations, which is as many as stays legible at this
+   width, and all five are places rather than actions -- the buttons that act
    on a vehicle belong on that vehicle's page.
 
    $__tab marks the current one so the bar says where you are, which is most of
@@ -162,7 +162,9 @@ $__isSaved = !empty($_GET['fav']);
    put the bar on Home while looking at a car. */
 $__tab = $showroomTab ?? 'home';
 if ($__tab === 'home') {
-if (str_contains($__here, '/vehicles.php') || str_contains($__here, '/in-shipment.php')) {
+if (str_contains($__here, '/offers.php')) {
+    $__tab = 'offers';
+} elseif (str_contains($__here, '/vehicles.php') || str_contains($__here, '/in-shipment.php')) {
     $__tab = $__isSaved ? 'saved' : 'cars';
 } elseif (str_contains($__here, '/contact.php') || str_contains($__here, '/book-service.php')
           || str_contains($__here, '/inquiry.php')) {
@@ -179,6 +181,13 @@ $__vehicles = rtrim(BASE_URL, '/') . '/showroom/vehicles.php';
     </a>
     <a class="mtab-i<?= $__tab === 'cars' ? ' on' : '' ?>" href="<?= e($__vehicles) ?>">
         <i class="fa fa-car-side"></i><span>Vehicles</span>
+    </a>
+    <?php /* Sales Offers is a page of its own in the top bar, so it is a tab of
+             its own here, where the phone's top bar has no room for it. The count
+             comes from header.php, which works it out for the top bar. */ ?>
+    <a class="mtab-i mtab-offers<?= $__tab === 'offers' ? ' on' : '' ?>" href="<?= rtrim(BASE_URL, '/') ?>/showroom/offers.php">
+        <i class="fa fa-fire"></i><span>Offers</span>
+        <?php if (!empty($__offerN)): ?><b class="mtab-n mtab-n-offer"><?= (int)$__offerN ?></b><?php endif; ?>
     </a>
     <a class="mtab-i<?= $__tab === 'saved' ? ' on' : '' ?>" href="<?= e($__vehicles) ?>" id="mTabSaved">
         <i class="fa fa-heart"></i><span>Saved</span>
@@ -198,7 +207,7 @@ $__vehicles = rtrim(BASE_URL, '/') . '/showroom/vehicles.php';
         /* minmax(0, 1fr) rather than 1fr: a plain 1fr track refuses to go
            narrower than the word inside it, so a longer label would widen the
            bar past the screen instead of being made to fit. */
-        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
         position: fixed; left: 0; right: 0; bottom: 0;
         /* Below the mobile menu (999), so opening the menu covers this rather
            than leaving two navigations on screen at once. */
@@ -243,6 +252,9 @@ $__vehicles = rtrim(BASE_URL, '/') . '/showroom/vehicles.php';
         border-radius: 8px; font-size: 9px; font-weight: 700; line-height: 15px;
         text-align: center;
     }
+    /* The flame keeps the one touch of colour it has in the top bar. */
+    .mtab-offers i     { color: #a51208; }
+    .mtab-n-offer      { background: #a51208; }
     @media (prefers-reduced-motion: reduce) { .mtab-i { transition: none; } }
 
     /* The install banner is pinned to bottom:0 as well, and higher in the

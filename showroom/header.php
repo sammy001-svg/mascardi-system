@@ -48,17 +48,34 @@ $__gaId          = getSetting('seo_ga_id', '');
 
 $__navOverlay = !empty($navOverlay);
 
-// Vehicle makes for the nav dropdown (cheap, cached per request)
+// Vehicle makes for the nav dropdown and the phone menu: every make on the
+// website, A to Z, on the same rules as vehicles.php. It used to stop at the
+// ten makes with the most cars, so a make with one or two cars (a new Peugeot,
+// say) was on the vehicles page but missing from the menu.
 $__navMakes = [];
 try {
     $__navMakes = getDB()->query("
         SELECT make, COUNT(*) AS n FROM cars
         WHERE car_type IN ('inventory','sale_on_behalf') AND show_on_website=1
           AND (status IS NULL OR status NOT IN ('delivered','sold','in_transit'))
-          AND make IS NOT NULL AND make != ''
-        GROUP BY make ORDER BY n DESC, make ASC LIMIT 10
+          AND make IS NOT NULL AND TRIM(make) != ''
+        GROUP BY make ORDER BY make ASC
     ")->fetchAll(PDO::FETCH_KEY_PAIR);
 } catch (\Throwable $_) {}
+
+// Sales Offers has its own place in the bar. The count is of the cars that page
+// shows, on the same conditions as offers.php, so the two never disagree.
+$__offerN = 0;
+try {
+    $__offerN = (int)getDB()->query("
+        SELECT COUNT(*) FROM cars
+        WHERE on_offer = 1 AND show_on_website = 1
+          AND car_type IN ('inventory','sale_on_behalf')
+          AND offer_price IS NOT NULL AND offer_price > 0
+          AND (status IS NULL OR status NOT IN ('delivered','sold','in_transit'))
+    ")->fetchColumn();
+} catch (\Throwable $_) {}   // no on_offer column yet on a fresh install
+$__onOffers = basename((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH)) === 'offers.php';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -355,12 +372,33 @@ select.lx-input { cursor: pointer; }
     display: inline-flex; align-items: center; gap: 7px;
     background: none; border: none; cursor: pointer;
     color: var(--ink); font-family: inherit;
-    font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
-    padding: 10px 16px; transition: color .25s var(--ease);
+    font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+    padding: 10px 13px; white-space: nowrap; transition: color .25s var(--ease);
 }
 .nav-overlay-mode:not(.nav-solid) .nav-links > li > a,
 .nav-overlay-mode:not(.nav-solid) .nav-links > li > button { color: rgba(255,255,255,.92); }
 .nav-links > li > a:hover, .nav-links > li > button:hover { color: var(--bronze); }
+
+/* Sales Offers: a page of its own in the bar. Its flame is the one touch of
+   colour in the menu, as in the phone menu, and the count says how many cars
+   are on offer right now. The page you are on is underlined. */
+.nav-links > li > a.nav-offers i { font-size: 11px; color: #a51208; }
+.nav-overlay-mode:not(.nav-solid) .nav-links > li > a.nav-offers i { color: #ff7a6b; }
+.nav-count {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; letter-spacing: 0; line-height: 1;
+    background: #a51208; color: #fff;
+}
+.nav-links > li > a.is-current { box-shadow: inset 0 -2px 0 currentColor; }
+/* Five items and the buttons on the right share the bar down to the width where
+   the phone menu takes over. Below the bar's full width the items close up and
+   the WhatsApp button shows its icon alone, as it already does on a tablet. */
+@media (max-width: 1320px) {
+    .nav-links > li > a, .nav-links > li > button { padding: 10px 10px; letter-spacing: .1em; }
+    .nav-cta-btn span { display: none; }
+    .nav-cta-btn { padding: 10px 14px; }
+}
 .nav-links .drop-caret { font-size: 9px; transition: transform .25s var(--ease); }
 .nav-item-open .drop-caret { transform: rotate(180deg); }
 
@@ -392,6 +430,12 @@ select.lx-input { cursor: pointer; }
 }
 .nav-has-drop:focus-within .drop-caret { transform: rotate(180deg); }
 .nav-drop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 36px; }
+/* Wider, so it opens from the item's left edge rather than centred on it:
+   centred, it ran off the left of a laptop screen. */
+.nav-drop-wide { min-width: 640px; left: 0; transform: translateY(8px); }
+.nav-item-open .nav-drop-wide,
+.nav-has-drop:focus-within .nav-drop-wide { transform: translateY(0); }
+.nav-drop-wide .nav-drop-grid { grid-template-columns: 1fr 1fr 1fr; gap: 6px 30px; }
 .nav-drop .drop-head {
     grid-column: 1 / -1; font-size: 10.5px; font-weight: 600; text-transform: uppercase;
     letter-spacing: .2em; color: var(--ink-3); padding-bottom: 10px; margin-bottom: 6px;
@@ -467,6 +511,8 @@ select.lx-input { cursor: pointer; }
 .nav-mobile .m-group { border-bottom: 1px solid var(--line); padding: 18px 0; }
 .nav-mobile .m-head { font-size: 11px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 12px; }
 .nav-mobile a { display: block; font-size: 16px; font-weight: 500; color: var(--ink); padding: 9px 0; }
+.nav-mobile a.m-offers { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.nav-mobile a.m-offers i { font-size: 13px; width: 18px; color: #a51208; }
 
 @media (max-width: 1080px) {
     .nav-links-wrap { display: none; }
@@ -504,7 +550,8 @@ select.lx-input { cursor: pointer; }
             <ul class="nav-links">
                 <li class="nav-has-drop">
                     <button type="button" aria-haspopup="true">Vehicles <i class="fa fa-chevron-down drop-caret"></i></button>
-                    <div class="nav-drop">
+                    <?php /* Three columns once the makes would make two too long. */ ?>
+                    <div class="nav-drop<?= count($__navMakes) > 14 ? ' nav-drop-wide' : '' ?>">
                         <div class="nav-drop-grid">
                             <div class="drop-head">Browse by Make</div>
                             <?php foreach ($__navMakes as $__mk => $__n): ?>
@@ -517,13 +564,19 @@ select.lx-input { cursor: pointer; }
                             <?php endif; ?>
                             <div class="drop-cta">
                                 <a href="<?= BASE_URL ?>/showroom/vehicles.php">View All Vehicles <i class="fa fa-arrow-right" style="font-size:10px"></i></a>
-                                <a href="<?= BASE_URL ?>/showroom/offers.php" class="drop-offers"><i class="fa fa-fire" style="font-size:10px"></i> Sales Offers</a>
                                 <a href="<?= BASE_URL ?>/showroom/in-shipment.php"><i class="fa fa-ship" style="font-size:10px"></i> In Shipment</a>
                                 <a href="<?= BASE_URL ?>/showroom/vehicles.php?sort=newest">New Arrivals</a>
                                 <a href="<?= BASE_URL ?>/showroom/compare.php">Compare</a>
                             </div>
                         </div>
                     </div>
+                </li>
+                <li>
+                    <a href="<?= BASE_URL ?>/showroom/offers.php" class="nav-offers<?= $__onOffers ? ' is-current' : '' ?>"
+                       <?= $__onOffers ? 'aria-current="page"' : '' ?>>
+                        <i class="fa fa-fire" aria-hidden="true"></i>Sales Offers<?php if ($__offerN > 0): ?>
+                        <span class="nav-count" title="<?= $__offerN ?> car<?= $__offerN === 1 ? '' : 's' ?> on offer"><?= $__offerN ?></span><?php endif; ?>
+                    </a>
                 </li>
                 <li class="nav-has-drop">
                     <button type="button" aria-haspopup="true">Ownership <i class="fa fa-chevron-down drop-caret"></i></button>
@@ -553,7 +606,7 @@ select.lx-input { cursor: pointer; }
         <div class="nav-ctas">
             <?php if ($__waClean): ?>
             <a href="https://wa.me/<?= $__waClean ?>?text=<?= urlencode('Hi, I\'d like to enquire about a vehicle.') ?>"
-               target="_blank" rel="noopener" class="nav-cta-btn">
+               target="_blank" rel="noopener" class="nav-cta-btn" aria-label="WhatsApp us" title="WhatsApp us">
                 <i class="fa-brands fa-whatsapp"></i><span>WHATSAPP US</span>
             </a>
             <?php endif; ?>
@@ -573,12 +626,17 @@ select.lx-input { cursor: pointer; }
 <!-- Mobile menu -->
 <div class="nav-mobile" id="navMobile">
     <div class="m-group">
+        <a href="<?= BASE_URL ?>/showroom/offers.php" class="m-offers"<?= $__onOffers ? ' aria-current="page"' : '' ?>>
+            <i class="fa fa-fire" aria-hidden="true"></i> Sales Offers<?php if ($__offerN > 0): ?>
+            <span class="nav-count"><?= $__offerN ?></span><?php endif; ?>
+        </a>
+    </div>
+    <div class="m-group">
         <div class="m-head">Vehicles</div>
         <?php foreach ($__navMakes as $__mk => $__n): ?>
         <a href="<?= BASE_URL ?>/showroom/vehicles.php?make=<?= urlencode($__mk) ?>"><?= htmlspecialchars($__mk) ?> <span style="color:var(--ink-3);font-size:12px">(<?= (int)$__n ?>)</span></a>
         <?php endforeach; ?>
         <a href="<?= BASE_URL ?>/showroom/vehicles.php">View All Vehicles</a>
-        <a href="<?= BASE_URL ?>/showroom/offers.php"><i class="fa fa-fire" style="font-size:12px;width:18px;color:#a51208"></i> Sales Offers</a>
         <a href="<?= BASE_URL ?>/showroom/in-shipment.php"><i class="fa fa-ship" style="font-size:12px;width:18px"></i> In Shipment</a>
         <a href="<?= BASE_URL ?>/showroom/compare.php">Compare</a>
     </div>
