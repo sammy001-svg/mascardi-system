@@ -1,0 +1,76 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   The Vehicle Summary Report (modules/workshop/vehicle_summary.php), step 9 of
+   the workshop's ten. Built on workshop.css (.wk-card, .wk-panel, .wkr-kpis,
+   .wk-chip) and its tokens, so it follows the light and dark themes; this adds
+   the head, the ledger (expenses, incomes, result) and the visit panel.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vs { display: flex; flex-direction: column; gap: 16px; }
+
+/* The head: which car, whose, and the downloads */
+.vs-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 22px; padding: 18px 22px; }
+.vs-head-main { min-width: 0; flex: 1 1 420px; }
+.vs-kicker { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--wk-blue, #2563eb); }
+.vs-head h1 { margin: 6px 0 4px; font-size: 21px; font-weight: 700; letter-spacing: -.02em; color: var(--wk-ink, var(--text));
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vs-plate { display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 12.5px; font-weight: 800; letter-spacing: .07em;
+    background: var(--wk-surface-2, var(--surface-alt)); border: 1px solid var(--wk-line, var(--border)); color: var(--wk-ink, var(--text)); }
+.vs-head p { margin: 0; font-size: 13px; color: var(--wk-ink-2, var(--text-2)); }
+.vs-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+.vs-ref { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--wk-blue-soft, var(--brand-soft)); color: var(--wk-c-info-fg, var(--brand)); }
+.vs-act { display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+.vs-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 15px; border-radius: 11px; font-size: 13px; font-weight: 600;
+    text-decoration: none; color: var(--wk-ink, var(--text)); background: var(--wk-surface-2, var(--surface-alt));
+    border: 1px solid var(--wk-line, var(--border)); transition: border-color .15s ease, color .15s ease; }
+.vs-btn:hover { border-color: var(--wk-blue, var(--brand)); color: var(--wk-blue, var(--brand)); }
+.vs-btn i { font-size: 14px; }
+
+/* The ledger and the visit, side by side */
+.vs-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .vs-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.vs-ledger-wrap { padding: 6px 10px 12px; overflow-x: auto; }
+.vs-ledger { width: 100%; border-collapse: collapse; font-size: 13px; }
+.vs-ledger td { padding: 10px 10px; border-bottom: 1px solid var(--wk-line-soft, var(--border)); vertical-align: middle; color: var(--wk-ink, var(--text)); }
+.vs-ledger td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.vs-ledger td.d { color: var(--wk-ink-2, var(--text-2)); white-space: nowrap; font-size: 12.5px; }
+.vs-ledger td small { display: block; font-size: 11.5px; color: var(--wk-ink-3, var(--text-3)); margin-top: 1px; }
+.vs-ledger a { color: var(--wk-blue, var(--brand)); font-weight: 700; text-decoration: none; }
+.vs-ledger a:hover { text-decoration: underline; }
+/* A section's heading row: Expenses, Incomes */
+.vs-ledger tr.vs-sec td { padding: 14px 10px 8px; border-bottom: 2px solid var(--wk-line, var(--border)); font-size: 12px; font-weight: 800;
+    letter-spacing: .07em; text-transform: uppercase; color: var(--wk-ink-2, var(--text-2)); }
+.vs-ledger tr.vs-sec td i { width: 22px; height: 22px; border-radius: 7px; display: inline-grid; place-items: center; margin-right: 8px; font-size: 10.5px; }
+.vs-ledger tr.vs-sec.exp td i { background: var(--wk-c-serious-bg, #fdeee5); color: var(--wk-c-serious-fg, #8a3b12); }
+.vs-ledger tr.vs-sec.inc td i { background: var(--wk-c-good-bg, #e9f9ee); color: var(--wk-c-good-fg, #0a5c1c); }
+.vs-ledger tr.vs-none td { color: var(--wk-ink-3, var(--text-3)); font-style: italic; font-size: 12.5px; }
+.vs-ledger tr.vs-tot td { font-weight: 700; background: var(--wk-surface-2, var(--surface-alt)); border-bottom: 0; }
+.vs-ledger tr.vs-gap td { padding: 6px; border: 0; }
+/* The result: income less expenses */
+.vs-ledger tr.vs-result td { padding: 14px 12px; font-size: 15px; font-weight: 800; border: 0;
+    background: var(--wk-c-good-bg, #e9f9ee); color: var(--wk-c-good-fg, #0a5c1c); }
+.vs-ledger tr.vs-result.loss td { background: var(--wk-c-crit-bg, #fdeceb); color: var(--wk-c-crit-fg, #8f1f1f); }
+.vs-ledger tr.vs-result.open td { background: var(--wk-surface-2, var(--surface-alt)); color: var(--wk-ink-2, var(--text-2)); }
+.vs-ledger tr.vs-result td:first-child { border-radius: 10px 0 0 10px; }
+.vs-ledger tr.vs-result td:last-child { border-radius: 0 10px 10px 0; }
+.vs-ledger tr.vs-result small { font-size: 11.5px; font-weight: 600; opacity: .85; }
+.vs-net { margin: 10px 12px 2px; font-size: 12px; color: var(--wk-ink-2, var(--text-2)); }
+.vs-net b { color: var(--wk-ink, var(--text)); font-variant-numeric: tabular-nums; }
+
+/* The visit: booking, CS, job cards, quotations, money in and out */
+.vs-side { display: flex; flex-direction: column; gap: 16px; }
+.vs-facts { list-style: none; margin: 0; padding: 6px 17px 14px; }
+.vs-facts li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--wk-line-soft, var(--border)); font-size: 13px; }
+.vs-facts li:last-child { border-bottom: 0; }
+.vs-facts li > span { color: var(--wk-ink-2, var(--text-2)); flex: 0 0 auto; }
+.vs-facts li > b { font-weight: 600; text-align: right; color: var(--wk-ink, var(--text)); min-width: 0; word-break: break-word; }
+.vs-facts li > b small { display: block; font-weight: 400; font-size: 11.5px; color: var(--wk-ink-3, var(--text-3)); }
+.vs-facts a { color: var(--wk-blue, var(--brand)); text-decoration: none; }
+.vs-facts a:hover { text-decoration: underline; }
+
+@media print {
+    .vs-act, .wf-rail { display: none !important; }
+    .vs-grid { grid-template-columns: minmax(0, 1fr); }
+}

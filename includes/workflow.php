@@ -1,12 +1,13 @@
 <?php
 /**
- * The workshop's nine-step spine.
+ * The workshop's ten-step spine.
  *
- * The workshop is not nine independent modules — it is one job travelling
- * through nine desks:
+ * The workshop is not ten independent modules — it is one job travelling
+ * through nine desks and closing on one page:
  *
  *   1 Client → 2 Service Booking → 3 Assessment → 4 Job Card →
- *   5 Parts Needed → 6 Quotation → 7 LPO → 8 Invoice → 9 Reports
+ *   5 Parts Needed → 6 Quotation → 7 LPO → 8 Invoice →
+ *   9 Vehicle Summary (what the car cost and earned) → 10 Reports
  *
  * Each desk already existed; what did not exist was the handrail between them.
  * Pages linked forward but dropped the identifiers on the way (a "Request
@@ -135,7 +136,12 @@ function wfSteps(): array
          'icon' => 'fa-truck-ramp-box',       'needs' => [], 'needs_any' => ['parts_request_id', 'quotation_id', 'job_id', 'supplier_id']],
         ['n' => 8, 'key' => 'invoices',         'short' => 'Invoice',   'label' => 'Invoice',
          'icon' => 'fa-receipt',              'needs' => [], 'needs_any' => ['quotation_id', 'job_id', 'car_id', 'client_id']],
-        ['n' => 9, 'key' => 'reports',          'short' => 'Reports',   'label' => 'Reports',
+        /* The car's file closed on one page: its LPOs as expenses, its
+           invoices as income, and the profit (modules/workshop/vehicle_summary.php). */
+        ['n' => 9, 'key' => 'summary',          'short' => 'Summary',   'label' => 'Vehicle Summary Report',
+         'icon' => 'fa-file-contract',        'needs' => [],
+         'needs_any' => ['booking_id', 'quick_assessment_id', 'job_id', 'parts_request_id', 'quotation_id', 'invoice_id', 'car_id']],
+        ['n' => 10, 'key' => 'reports',         'short' => 'Reports',   'label' => 'Reports',
          'icon' => 'fa-chart-column',         'needs' => []],
     ];
 }
@@ -164,7 +170,7 @@ function wfContext(array $ids): array
     $out = [];
     foreach (['client_id', 'car_id', 'booking_id', 'assessment_id',
               'quick_assessment_id', 'job_id', 'parts_request_id',
-              'quotation_id', 'supplier_id'] as $k) {
+              'quotation_id', 'supplier_id', 'lpo_id', 'invoice_id'] as $k) {
         $v = (int)($ids[$k] ?? 0);
         if ($v > 0) $out[$k] = $v;
     }
@@ -185,9 +191,22 @@ function wfStepUrl(int $n, array $ctx): ?string
     if (!$step) return null;
 
     // Reports is a destination, not something you create: the workshop's own
-    // reports, which live in the workshop.
+    // reports, which live in the workshop, opened on the Vehicle Summaries of
+    // every CS car for whoever may see the workshop's money.
     if ($step['key'] === 'reports') {
-        return (canAccess('reports') && canAccess('jobs')) ? BASE_URL . '/modules/workshop/reports.php' : null;
+        if (!(canAccess('reports') && canAccess('jobs'))) return null;
+        return BASE_URL . '/modules/workshop/reports.php' . (canAccess('invoices') ? '?report=vehicles' : '');
+    }
+    // The Vehicle Summary is not created either: it is read from what the
+    // visit already holds. Every id known travels; the page follows the most
+    // specific one up to the booking (see vsResolve()).
+    if ($step['key'] === 'summary') {
+        if (!(canAccess('jobs') && canAccess('invoices'))) return null;
+        $qs = [];
+        foreach (['booking_id', 'quick_assessment_id', 'job_id', 'parts_request_id', 'quotation_id', 'invoice_id', 'car_id'] as $k) {
+            if (!empty($ctx[$k])) $qs[$k === 'quick_assessment_id' ? 'cs_id' : $k] = $ctx[$k];
+        }
+        return $qs ? BASE_URL . '/modules/workshop/vehicle_summary.php?' . http_build_query($qs) : null;
     }
     if (!canWrite($step['key'])) return null;
 
@@ -316,7 +335,7 @@ function wfResolveParty(PDO $db, array $ids): array
    ──────────────────────────────────────────────────────────────────────────── */
 
 /**
- * Renders the nine-step rail with step $current marked, and the next step
+ * Renders the ten-step rail with step $current marked, and the next step
  * offered as a button carrying $ctx.
  *
  * Steps behind the current one are shown as done, the current one is lit, and
@@ -361,6 +380,10 @@ function wfRail(int $current, array $ctx = [], ?string $nextLabel = null, array 
                     $url = BASE_URL . '/modules/parts_requests/view.php?id=' . (int)$ctx['parts_request_id'];
                 } elseif ($s['n'] === 6 && $s['n'] < $current && !empty($ctx['quotation_id']) && canAccess('quotations')) {
                     $url = BASE_URL . '/modules/quotations/view.php?id=' . (int)$ctx['quotation_id'];
+                } elseif ($s['n'] === 7 && $s['n'] < $current && !empty($ctx['lpo_id']) && canAccess('lpo')) {
+                    $url = BASE_URL . '/modules/lpo/view.php?id=' . (int)$ctx['lpo_id'];
+                } elseif ($s['n'] === 8 && $s['n'] < $current && !empty($ctx['invoice_id']) && canAccess('invoices')) {
+                    $url = BASE_URL . '/modules/invoices/view.php?id=' . (int)$ctx['invoice_id'];
                 }
                 $tag   = $url ? 'a' : 'span';
             ?>
@@ -380,7 +403,7 @@ function wfRail(int $current, array $ctx = [], ?string $nextLabel = null, array 
         // context can actually fill it in.
         $nextUrl = null; $nextStep = null; $nextHook = null;
         if ($showNext) {
-            for ($n = $current + 1; $n <= 9; $n++) {
+            for ($n = $current + 1; $n <= count($steps); $n++) {
                 $nextHook = $hooks[$n] ?? null;
                 if ($nextHook || ($u = wfStepUrl($n, $ctx))) {
                     $nextUrl = $nextHook ? '#' : $u;

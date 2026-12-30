@@ -150,7 +150,7 @@ include __DIR__ . '/../../includes/header.php';
     <section class="wk-card wkr-head">
         <div class="wkr-head-text">
             <h1>Workshop reports</h1>
-            <p>The workshop checks and the money the workshop brings in, for any period, ready to download as Excel or PDF.</p>
+            <p>The workshop checks, the money the workshop brings in, and what every CS car cost and earned, for any period, ready to download as Excel or PDF.</p>
         </div>
         <form class="wkr-period" method="get" action="">
             <input type="hidden" name="report" value="<?= e($key) ?>">

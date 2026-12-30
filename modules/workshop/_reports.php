@@ -2,8 +2,9 @@
 /**
  * The workshop's reports, each worked out once.
  *
- * Five reports: the four checks the floor carries out (VIP, PDI, MQC, CS) and
- * the money the workshop brings in. Each is built here into one plain
+ * The checks the floor carries out (VIP, PDI, MQC, CS, Insurance), the money
+ * the workshop brings in, and the Vehicle Summaries: every CS car booked, with
+ * what it cost and earned (built in _vehicle_summary.php). Each is built here into one plain
  * structure, and the screen, the Excel workbook and the PDF all draw that same
  * structure. That is the point of this file. Three outputs computed three
  * times will one day disagree, and a download that says something different
@@ -73,6 +74,13 @@ function wkrCatalog(): array
         'short' => 'Income', 'title' => 'Workshop Income', 'type' => null, 'module' => 'invoices',
         'doc_title' => 'Workshop Income Report', 'icon' => 'fa-sack-dollar',
         'blurb' => 'What the workshop invoiced in the period, what has been collected against it, and what is still owed.',
+    ];
+    // Every CS car booked: what each cost in LPOs, what it was invoiced and
+    // the profit on it (_vehicle_summary.php). Money, so it follows invoices.
+    $out['vehicles'] = [
+        'short' => 'Vehicle Summaries', 'title' => 'CS Vehicle Summaries', 'type' => null, 'module' => 'invoices',
+        'doc_title' => 'CS Vehicle Summary Report', 'icon' => 'fa-car-side',
+        'blurb' => 'Every CS car booked in the period, with what its LPOs cost, what was invoiced and the profit on it.',
     ];
     return $out;
 }
@@ -831,6 +839,10 @@ function wkrIncomeReport(PDO $db, array $p): array
 /** Build any of the workshop reports (or one of the five Income sections). */
 function wkrBuild(PDO $db, string $key, array $p, array $opts = []): array
 {
+    if ($key === 'vehicles') {
+        require_once __DIR__ . '/_vehicle_summary.php';
+        return vsRegisterReport($db, $p);
+    }
     if ($key !== 'income') return wkrAssessmentReport($db, $key, $p);
     $inc = wkrNormalizeIncomeOpts($opts);
     return match ($inc['sub']) {
@@ -2310,6 +2322,16 @@ function wkrHeadlines(PDO $db, array $p): array
         $st->execute([$p['from'], $p['to']]);
         $out['income'] = wkrCompactMoney((float)$st->fetchColumn());
     } catch (\Throwable $e) { $out['income'] = ''; }
+    // The CS cars booked in the period (the company's own cars left out), as
+    // the Vehicle Summaries count them.
+    try {
+        $st = $db->prepare("SELECT COUNT(*) FROM service_bookings sb LEFT JOIN cars c ON c.id = sb.car_id
+                             WHERE COALESCE(sb.booking_date, DATE(sb.created_at)) BETWEEN ? AND ?
+                               AND sb.status <> 'cancelled' AND COALESCE(c.car_type, '') NOT IN ('inventory', 'trade_in')
+                               AND LOWER(COALESCE(sb.client_name, '')) NOT LIKE '%mascardi%'");
+        $st->execute([$p['from'], $p['to']]);
+        $out['vehicles'] = wkrPlural((int)$st->fetchColumn(), 'car');
+    } catch (\Throwable $e) { $out['vehicles'] = ''; }
     return $out;
 }
 
@@ -2317,7 +2339,7 @@ function wkrHeadlines(PDO $db, array $p): array
 function wkrFileName(array $r, string $ext): string
 {
     $company = getSetting('company_name', 'Mascardi');
-    $label = $r['key'] === 'income' ? ($r['doc_title'] ?? 'Workshop Income Report') : ($r['short'] . ' Report');
+    $label = in_array($r['key'], ['income', 'vehicles'], true) ? ($r['doc_title'] ?? 'Workshop Report') : ($r['short'] . ' Report');
     $name = $company . ' - ' . $label . ' - '
           . $r['period']['from'] . ' to ' . $r['period']['to'];
     return trim(preg_replace('/[^\pL\pN\s\-\.()&,]+/u', '', $name) ?? 'Workshop Report') . '.' . $ext;

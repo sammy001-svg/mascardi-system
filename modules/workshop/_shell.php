@@ -181,7 +181,14 @@ function wkNav(): array
         /* The workshop's own reports: the four checks and its income, each
            downloadable. Not the company's report suite, which is the office's. */
         ['key' => 'reports',       'label' => 'Reports',          'icon' => 'fa-chart-column',
-         'url' => $b . '/modules/workshop/reports.php',     'match' => '/modules/workshop/report'],
+         'url' => $b . '/modules/workshop/reports.php',     'match' => '/modules/workshop/report',
+         'match_also' => ['/modules/workshop/vehicle_summary'],
+         /* Step 9 and 10 of the rail: every CS car's summary, each opening its
+            own (vehicle_summary.php). Only for those who may see the money. */
+         'children' => canAccess('invoices') ? [
+            ['label' => 'Vehicle Summaries', 'gloss' => 'Every CS car', 'title' => 'What each CS car cost and earned',
+             'url' => $b . '/modules/workshop/reports.php?report=vehicles', 'match' => ['report=vehicles', '/workshop/vehicle_summary']],
+         ] : []],
     ];
 }
 

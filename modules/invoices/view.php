@@ -55,6 +55,7 @@ include __DIR__ . '/../../includes/header.php';
 <?php /* The workshop's nine-step rail: where this record is, and one
          click to the step that comes next. */
 wfRail(wfStepOf('invoices'), wfContext([
+    'invoice_id'   => $id,
     'quotation_id' => (int)($inv['quotation_id'] ?? 0),
     'job_id'       => (int)($inv['job_id'] ?? 0),
     'car_id'       => (int)($inv['car_id'] ?? 0),
