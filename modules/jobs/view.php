@@ -37,7 +37,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'check
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'mark_complete') {
     canWrite('jobs') || die('Permission denied.');
     $db->prepare("UPDATE workshop_jobs SET status='completed', end_date=COALESCE(end_date,CURDATE()) WHERE id=?")->execute([$id]);
-    $db->prepare("UPDATE cars SET status='completed' WHERE id=?")->execute([$job['car_id']]);
+    // The car leaves the floor once none of its job cards is still under way.
+    require_once __DIR__ . '/../../includes/workshop_floor.php';
+    wsCarAfterJobClosed($db, (int)$job['car_id']);
     logActivity('update', 'jobs', $id, "Marked job {$job['job_number']} as completed");
     // The booking behind it is now Completed, or Paid & Collected if already paid.
     require_once __DIR__ . '/../../includes/booking_status.php';

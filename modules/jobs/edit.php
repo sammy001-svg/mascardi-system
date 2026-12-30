@@ -11,7 +11,11 @@ $errors=[];
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $data=['mechanic_id'=>$_POST['mechanic_id']?:(null),'start_date'=>$_POST['start_date']?:null,'end_date'=>$_POST['end_date']?:null,'status'=>$_POST['status']??'pending','priority'=>$_POST['priority']??'normal','description'=>trim($_POST['description']??''),'notes'=>trim($_POST['notes']??'')];
     $db->prepare("UPDATE workshop_jobs SET mechanic_id=?,start_date=?,end_date=?,status=?,priority=?,description=?,notes=? WHERE id=?")->execute([...array_values($data),$id]);
-    if($data['status']==='completed') $db->prepare("UPDATE cars SET status='completed' WHERE id=?")->execute([$job['car_id']]);
+    // Completed or cancelled: the car leaves the floor once none of its job cards is still under way.
+    if (in_array($data['status'], ['completed', 'cancelled'], true)) {
+        require_once __DIR__ . '/../../includes/workshop_floor.php';
+        wsCarAfterJobClosed($db, (int)$job['car_id'], $data['status'] === 'cancelled');
+    }
     logActivity('update', 'jobs', $id, "Updated job {$job['job_number']} — status: {$data['status']}");
     // The booking behind it follows the job card (includes/booking_status.php).
     require_once __DIR__ . '/../../includes/booking_status.php';

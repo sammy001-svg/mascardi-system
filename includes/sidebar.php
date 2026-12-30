@@ -543,14 +543,9 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
 
         <?php if (canAccess('clients')): ?>
         <a href="<?= BASE_URL ?>/modules/clients/index.php"
-           class="nav-item <?= isActive('/modules/clients/debtors') ? '' : isActive('/modules/clients/') ?>"
+           class="nav-item <?= isActive('/modules/clients/') ?>"
            data-label="Clients">
             <i class="fa fa-users"></i><span>Clients</span>
-        </a>
-        <a href="<?= BASE_URL ?>/modules/clients/debtors.php"
-           class="nav-item <?= isActive('/modules/clients/debtors') ?>"
-           data-label="Client Debtors">
-            <i class="fa fa-scale-balanced"></i><span>Client Debtors</span>
         </a>
         <?php endif; ?>
 

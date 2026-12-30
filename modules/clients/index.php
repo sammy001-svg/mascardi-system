@@ -190,7 +190,6 @@ include __DIR__ . '/../../includes/header.php';
         </div>
         <div class="acx-acts">
             <?php if (canWrite('clients')): ?><a href="add.php" class="acx-btn gold"><i class="fa fa-user-plus"></i>New client</a><?php endif; ?>
-            <a href="debtors.php" class="acx-btn"><i class="fa fa-scale-balanced"></i>Debtors &amp; collections</a>
             <a href="<?= e($url(['format' => 'csv'])) ?>" class="acx-btn icon" title="Download this list as a spreadsheet"><i class="fa fa-file-excel"></i></a>
         </div>
     </div>
@@ -208,7 +207,7 @@ include __DIR__ . '/../../includes/header.php';
         <div class="acx-fig">
             <small><i class="fa fa-triangle-exclamation"></i>Overdue</small>
             <b><span class="cur">KES</span><?= $k($sumOver) ?></b>
-            <span><?php if ($counts['overdue']): ?><a href="debtors.php?bucket=overdue" class="text-reset"><?= $k($counts['overdue']) ?> client<?= $counts['overdue'] === 1 ? '' : 's' ?> overdue →</a><?php else: ?>Nothing overdue<?php endif; ?></span>
+            <span><?php if ($counts['overdue']): ?><?= $k($counts['overdue']) ?> client<?= $counts['overdue'] === 1 ? '' : 's' ?> overdue<?php else: ?>Nothing overdue<?php endif; ?></span>
         </div>
         <div class="acx-fig">
             <small><i class="fa fa-moon"></i>Not seen in 6 months</small>

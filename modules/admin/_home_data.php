@@ -5,7 +5,9 @@
  * Every panel on the admin home reads from here, and each figure says what it
  * counts in the same words the panel uses:
  *
- *   Cars in workshop   distinct vehicles with a job card opened this month
+ *   Cars in workshop   on the floor now (includes/workshop_floor.php: checked
+ *                      in with a job card under way), the same figure as the
+ *                      workshop dashboard; with the cars that came in this month
  *   Reservations       leads reserved (deposit taken) this month
  *   Deliveries         leads delivered this month, dated the way the
  *                      Delivered Cars report dates them
@@ -148,11 +150,15 @@ function admHomeData(PDO $db, string $calMonth = ''): array
     $M  = [$mFrom->format('Y-m-d'), $mTo->format('Y-m-d')];
     $P  = [$pFrom->format('Y-m-d'), $pTo->format('Y-m-d')];
 
-    // ── 1. Cars in the workshop this month ──────────────────────────────────
-    $carsSql = "SELECT COUNT(DISTINCT car_id) FROM workshop_jobs WHERE DATE(created_at) BETWEEN ? AND ?";
-    $carsNow = admNum($db, $carsSql, $M);
-    $carsWas = admNum($db, $carsSql, $P);
-    $onFloor = admNum($db, "SELECT COUNT(DISTINCT car_id) FROM workshop_jobs WHERE status NOT IN ('completed','cancelled')");
+    // ── 1. Cars in the workshop: on the floor now, as the workshop counts them ─
+    /* A level, not a flow: nothing records when a car left the floor, so there
+       is no honest figure for last month to set it against. Beside it go the
+       cars that came in this week; under it, those that came in this month. */
+    require_once BASE_PATH . '/includes/workshop_floor.php';
+    $onFloor  = wsFloorCount($db);
+    $inWeek   = wsFloorArrivals($db, 7);
+    $carsNow  = admNum($db, "SELECT COUNT(DISTINCT car_id) FROM workshop_jobs
+                              WHERE status <> 'cancelled' AND DATE(created_at) BETWEEN ? AND ?", $M);
 
     // ── 2. Reservations taken this month ────────────────────────────────────
     $resSql = "SELECT COUNT(*) FROM crm_leads WHERE deposit_date BETWEEN ? AND ?";
@@ -183,10 +189,11 @@ function admHomeData(PDO $db, string $calMonth = ''): array
     $lpoVal = admNum($db, "SELECT COALESCE(SUM(total), 0) FROM lpo WHERE date BETWEEN ? AND ? AND status <> 'cancelled'", $M);
 
     $kpis = [
-        ['key' => 'cars', 'label' => 'Total Cars in Workshop', 'value' => number_format($carsNow), 'icon' => 'fa-car-side',
-         'delta' => admDelta($carsNow, $carsWas),
-         'foot_icon' => 'fa-screwdriver-wrench', 'foot' => number_format($onFloor) . ' on the floor now',
-         'href' => BASE_URL . '/modules/jobs/index.php'],
+        ['key' => 'cars', 'label' => 'Total Cars in Workshop', 'value' => number_format($onFloor), 'icon' => 'fa-car-side',
+         'delta' => $inWeek > 0 ? ['text' => '+' . number_format($inWeek) . ' this week', 'dir' => 'up']
+                                : ['text' => 'None in this week', 'dir' => 'flat'],
+         'foot_icon' => 'fa-screwdriver-wrench', 'foot' => number_format($carsNow) . ' came in this month',
+         'href' => BASE_URL . '/modules/cars/index.php?section=workshop'],
         ['key' => 'res', 'label' => 'Total Reservations', 'value' => number_format($resNow), 'icon' => 'fa-bookmark',
          'delta' => admDelta($resNow, $resWas),
          'foot_icon' => 'fa-hourglass-half', 'foot' => number_format($resActive) . ' held right now',
@@ -293,6 +300,7 @@ function admHomeData(PDO $db, string $calMonth = ''): array
           JOIN cars c ON c.id = j.car_id
      LEFT JOIN mechanics m ON m.id = j.mechanic_id
          WHERE j.status NOT IN ('completed','cancelled')
+           AND c.status = 'in_workshop'
       ORDER BY FIELD(j.priority, 'urgent', 'high', 'normal', 'low'), j.created_at DESC
          LIMIT 4");
     foreach ($vehicles as &$v) {

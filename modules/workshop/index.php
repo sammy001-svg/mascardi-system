@@ -94,10 +94,12 @@ function wkAgo(?string $ts): string
    way to say what the level was a month ago. Rather than dress a backlog figure
    up as a trend, the chip beside each level says how much arrived this week,
    which is a number we can actually stand behind. */
-$openJobs  = wkNum($db, "SELECT COUNT(*) FROM workshop_jobs
-                         WHERE status NOT IN ('completed','cancelled')");
-$openWeek  = wkNum($db, "SELECT COUNT(*) FROM workshop_jobs
-                         WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)");
+/* Vehicles on the floor: cars checked in with a job card under way, each car
+   once (includes/workshop_floor.php), the same figure as the admin home. A car
+   leaves it when it is checked out or its last job card is closed. */
+require_once __DIR__ . '/../../includes/workshop_floor.php';
+$openJobs  = wsFloorCount($db);
+$openWeek  = wsFloorArrivals($db, 7);
 
 $bookMonth = wkNum($db, "SELECT COUNT(*) FROM service_bookings
                          WHERE YEAR(COALESCE(preferred_date, booking_date, created_at)) = YEAR(CURDATE())
@@ -124,8 +126,8 @@ $partsWeek = wkNum($db, "SELECT COUNT(*) FROM parts_requests
    could not know which theme it was going to be rendered in. */
 $stats = [
     ['Vehicles on the floor', $openJobs,
-     $openWeek > 0 ? ['+' . (int)$openWeek . ' this week', 'up', 'job cards opened in the last seven days'] : null,
-     'fa-car-side',       't1', BASE_URL . '/modules/jobs/index.php'],
+     $openWeek > 0 ? ['+' . (int)$openWeek . ' this week', 'up', 'cars that came in over the last seven days'] : null,
+     'fa-car-side',       't1', BASE_URL . '/modules/cars/index.php?section=workshop'],
 
     ['Bookings this month',   $bookMonth,
      wkChipPct(wkDelta($bookMonth, $bookPrev)),

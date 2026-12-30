@@ -142,7 +142,8 @@ if ($role === 'mechanic') {
 
 } elseif (in_array($role, ['super_admin', 'workshop_manager', 'admin'])) {
     $stats['total_cars']       = (int)$db->query("SELECT COUNT(*) FROM cars")->fetchColumn();
-    $stats['in_workshop']      = (int)$db->query("SELECT COUNT(*) FROM cars WHERE status='in_workshop'")->fetchColumn();
+    require_once __DIR__ . '/includes/workshop_floor.php';
+    $stats['in_workshop']      = wsFloorCount($db);   // on the floor: checked in with a job card under way
     $stats['open_jobs']        = (int)$db->query("SELECT COUNT(*) FROM workshop_jobs WHERE status NOT IN ('completed','cancelled')")->fetchColumn();
     $stats['low_stock']        = (int)$db->query("SELECT COUNT(*) FROM inventory WHERE quantity <= reorder_level")->fetchColumn();
     $stats['revenue_month']    = (float)$db->query("SELECT COALESCE(SUM(total),0) FROM invoices WHERE status='paid' AND MONTH(created_at)=MONTH(NOW()) AND YEAR(created_at)=YEAR(NOW())")->fetchColumn();

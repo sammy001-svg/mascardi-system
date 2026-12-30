@@ -126,6 +126,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $extra = $jstat === 'completed' ? ', end_date=COALESCE(end_date,CURDATE())' : '';
             $db->prepare("UPDATE workshop_jobs SET status=?{$extra}, updated_at=NOW() WHERE id=? AND car_id=?")
                ->execute([$jstat, $jid, $id]);
+            // The car leaves the floor once none of its job cards is still under way.
+            if (in_array($jstat, ['completed', 'cancelled'], true)) {
+                require_once __DIR__ . '/../../includes/workshop_floor.php';
+                wsCarAfterJobClosed($db, $id, $jstat === 'cancelled');
+            }
             bkSyncForJob($db, $jid, 'job card saved as ' . str_replace('_', ' ', $jstat));
             setFlash('success','Job status updated.');
         }

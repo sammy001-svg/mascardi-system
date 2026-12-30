@@ -135,7 +135,9 @@ $locFilter = $supLocId ? " AND location_id = " . (int)$supLocId : '';
 // Tab badge counts — scoped for supervisors
 $cntInv  = (int)$db->query("SELECT COUNT(*) FROM cars WHERE car_type='inventory' AND (status IS NULL OR status NOT IN ('delivered','sold'))$locFilter")->fetchColumn();
 $cntCli  = (int)$db->query("SELECT COUNT(*) FROM cars WHERE car_type='client'$locFilter")->fetchColumn();
-$cntWork = (int)$db->query("SELECT COUNT(*) FROM cars WHERE status='in_workshop'$locFilter")->fetchColumn();
+require_once __DIR__ . '/../../includes/workshop_floor.php';
+// The Workshop tab: cars on the floor (checked in with a job card under way), as every dashboard counts them.
+$cntWork = wsFloorCount($db, $locFilter);
 // Consignment vehicles (trade-in / sale on behalf) belong to customers; without
 // their own tab they would appear in none of the sections above.
 $cntCons = 0;
@@ -153,7 +155,7 @@ if (!canAccess('trade_in')) unset($sections['consignment']);
 
 // Where each section's cars come from (the same rules as api/list.php).
 $baseWhere = match ($section) {
-    'workshop'    => "c.status = 'in_workshop'",
+    'workshop'    => wsFloorWhere('c'),
     'consignment' => "c.car_type IN ('trade_in','sale_on_behalf')",
     'client'      => "c.car_type = 'client'",
     default       => "c.car_type = 'inventory' AND (c.status IS NULL OR c.status NOT IN ('delivered','sold'))",

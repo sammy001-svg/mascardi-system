@@ -578,13 +578,11 @@ if ($__glass) $__bodyClass = trim($__bodyClass . ' glass');
         <?php
         require_once __DIR__ . '/notifications.php';
         $__notifCount = getUnreadNotificationCount((int)$__user['id']);
-        try { $__ls = getDashboardStats()['low_stock']; } catch (Exception $e) { $__ls = 0; }
-        if ($__ls > 0): ?>
-        <a href="<?= BASE_URL ?>/modules/inventory/reorder.php"
-           class="topbar-alert d-none d-md-flex">
-            <i class="fa fa-triangle-exclamation"></i> <?= $__ls ?> low stock
-        </a>
-        <?php endif; ?>
+        /* The "N low stock" chip that sat here is gone from the top bar: it ran
+           into the search box, and low stock has its own homes (Inventory's
+           Low Stock figure and filter, the reorder list, and the low-stock
+           notifications). */
+        ?>
 
         <?php if ($__adm):
             /* The database's date, not PHP's: PHP runs UTC here, so after

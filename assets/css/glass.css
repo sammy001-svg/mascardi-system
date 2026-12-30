@@ -26,13 +26,13 @@
 body.glass { background: transparent !important; }
 body.glass .glass-bg {
     display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background-color: #f3eaec;
+    background-color: #f1f5f9;
     background-image: var(--glass-photo, none), var(--glass-scene, none);
     background-size: cover, cover;
     background-position: center, center;
     background-repeat: no-repeat;
 }
-[data-theme="dark"] body.glass .glass-bg { background-color: #0d0809; }
+[data-theme="dark"] body.glass .glass-bg { background-color: #0a0f1e; }
 /* The veil: a wash of the theme's own colour over the picture, so text on a
    busy photograph still reads. */
 body.glass .glass-bg::after {
@@ -242,11 +242,11 @@ body.glass :is(.ld-head, .lb-head, .vc-head, .wk-top, .adm-head) :is(h1, h2, h3,
 .ap-scene input { position: absolute; opacity: 0; pointer-events: none; }
 .ap-swatch {
     display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 10; border-radius: 14px;
-    background-color: #f3eaec; background-image: var(--glass-scene, none); background-size: cover; background-position: center;
+    background-color: #f1f5f9; background-image: var(--glass-scene, none); background-size: cover; background-position: center;
     border: 2px solid var(--border); box-shadow: var(--sh-sm); color: var(--text-3); font-size: 22px;
     transition: border-color .2s, box-shadow .2s, transform .2s;
 }
-[data-theme="dark"] .ap-swatch { background-color: #0d0809; }
+[data-theme="dark"] .ap-swatch { background-color: #0a0f1e; }
 .ap-scene b { font-size: 13px; color: var(--text); margin-top: 5px; }
 .ap-scene small { font-size: 11.5px; color: var(--text-3); line-height: 1.3; }
 .ap-scene:hover .ap-swatch { transform: translateY(-2px); box-shadow: var(--sh); }

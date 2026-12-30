@@ -134,8 +134,12 @@ function finNav(): array
          'url' => $b . '/modules/sales/index.php', 'match' => '/modules/sales/'],
 
         ['key' => 'installments', 'label' => 'Receivables', 'icon' => 'fa-hand-holding-dollar',
-         'url' => $b . '/modules/finance/receivables.php', 'match' => ['/finance/receivables', '/finance/account.php'],
-         'badge' => $creditOverdue, 'badge_tone' => 'bad'],
+         'url' => $b . '/modules/finance/receivables.php', 'match' => ['/finance/receivables', '/finance/account.php', '/finance/debtors'],
+         'badge' => $creditOverdue, 'badge_tone' => 'bad',
+         // Who owes on the book, aged: moved here from the Customer Relations portal.
+         'children' => [
+            ['label' => 'Debtors & collections', 'url' => $b . '/modules/finance/debtors.php', 'match' => '/finance/debtors'],
+         ]],
 
         ['key' => 'installments', 'label' => 'Monthly Collection', 'icon' => 'fa-calendar-check',
          'url' => $b . '/modules/finance/month.php', 'match' => '/finance/month.php'],
@@ -229,6 +233,22 @@ function finSidebar(): void
             <span class="wk-nav-badge wk-nav-badge-<?= $tone ?>"><?= $badge ?></span>
             <?php endif; ?>
         </a>
+        <?php /* Pages that belong to an item, drawn under it as the workshop
+                 menu draws its own (modules/workshop/_shell.php). */
+        if (!empty($item['children'])): ?>
+        <div class="wk-sub">
+            <?php foreach ($item['children'] as $c):
+                $con = false;
+                foreach ((array)$c['match'] as $m) {
+                    if (str_contains($uri, $m)) { $con = true; break; }
+                }
+            ?>
+            <a class="wk-sub-item<?= $con ? ' on' : '' ?>" href="<?= e($c['url']) ?>"<?= $con ? ' aria-current="page"' : '' ?>>
+                <span class="wk-sub-dot" aria-hidden="true"></span><?= e($c['label']) ?>
+            </a>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
     <?php endforeach; ?>
     </nav>
 

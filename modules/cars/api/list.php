@@ -69,7 +69,9 @@ $orderSQL = isset($colMap[$oCol]) ? "{$colMap[$oCol]} {$oDir}" : 'c.created_at D
 
 // ── Base WHERE (section filter) ───────────────────────────────────────────────
 if ($section === 'workshop') {
-    $baseWhere = "c.status = 'in_workshop'";
+    // Cars on the floor: checked in with a job card under way (includes/workshop_floor.php).
+    require_once __DIR__ . '/../../../includes/workshop_floor.php';
+    $baseWhere = wsFloorWhere('c');
 } elseif ($section === 'inventory') {
     $baseWhere = "c.car_type = 'inventory' AND (c.status IS NULL OR c.status NOT IN ('delivered','sold'))";
 } elseif ($section === 'consignment') {

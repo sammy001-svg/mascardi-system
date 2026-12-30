@@ -337,7 +337,8 @@ function getDashboardStats(): array {
     $stats = [];
     $stats['total_cars']         = $db->query("SELECT COUNT(*) FROM cars")->fetchColumn();
     $stats['in_transit']         = $db->query("SELECT COUNT(*) FROM cars WHERE status='in_transit'")->fetchColumn();
-    $stats['in_workshop']        = $db->query("SELECT COUNT(*) FROM cars WHERE status='in_workshop'")->fetchColumn();
+    require_once __DIR__ . '/workshop_floor.php';
+    $stats['in_workshop']        = wsFloorCount($db);   // on the floor: checked in with a job card under way
     $stats['completed']          = $db->query("SELECT COUNT(*) FROM cars WHERE status='completed'")->fetchColumn();
     $stats['open_jobs']          = $db->query("SELECT COUNT(*) FROM workshop_jobs WHERE status NOT IN ('completed','cancelled')")->fetchColumn();
     $stats['unpaid_invoices']    = $db->query("SELECT COUNT(*) FROM invoices WHERE status='unpaid'")->fetchColumn();

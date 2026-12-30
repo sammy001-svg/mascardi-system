@@ -41,7 +41,8 @@ try {
 
 // In workshop
 try {
-    $inWorkshop = (int)$db->query("SELECT COUNT(*) FROM cars WHERE status='in_workshop'")->fetchColumn();
+    require_once __DIR__ . '/../../includes/workshop_floor.php';
+    $inWorkshop = wsFloorCount($db);   // on the floor: checked in with a job card under way
 } catch (\Throwable $_) { $inWorkshop = 0; }
 
 // Unpaid invoices

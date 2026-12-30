@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/workshop_floor.php';
 requireLogin();
 requireRole('admin');
 
@@ -63,10 +64,8 @@ try {
           AND end_date < CURDATE() AND end_date IS NOT NULL
     ")->fetchColumn();
 
-    // Vehicles currently in workshop
-    $s['in_workshop']       = (int)$db->query("
-        SELECT COUNT(*) FROM cars WHERE status = 'in_workshop'
-    ")->fetchColumn();
+    // Vehicles on the floor now: checked in with a job card under way (includes/workshop_floor.php)
+    $s['in_workshop']       = wsFloorCount($db);
 
 } catch (\Throwable $_) {
     foreach (['total_revenue','pending_revenue','bookings_today','pending_bookings','low_stock',
@@ -195,7 +194,7 @@ try {
             WHERE car_id = c.id AND status NOT IN ('cancelled','completed')
             ORDER BY created_at DESC LIMIT 1
         )
-        WHERE c.status = 'in_workshop'
+        WHERE " . wsFloorWhere('c') . "
         ORDER BY wj.priority DESC, c.created_at DESC
     ")->fetchAll(PDO::FETCH_ASSOC);
 } catch (\Throwable $_) { $workshopVehicles = []; }

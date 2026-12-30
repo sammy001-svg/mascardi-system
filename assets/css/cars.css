@@ -10,6 +10,10 @@
    The panes are translucent whether or not the system-wide glass is on
    (Settings › Appearance), so the page keeps its look either way; with it on,
    they frost over the chosen background. Neon and lift come from theme.css.
+
+   Colours are the house palette (theme.css): the panes are the same navy as
+   every other surface by night (glass.css's 16, 26, 48), and a car picked to
+   compare is marked in the house blue.
    ─────────────────────────────────────────────────────────────────────────── */
 
 .vc {
@@ -17,13 +21,15 @@
     --vc-rgb: 255, 255, 255;
     --vc-a: .74;
     --vc-edge: rgba(255, 255, 255, .7);
-    --vc-lime: #c6f432;
-    --vc-lime-ink: #2a3600;
+    --vc-pick: var(--brand);          /* a car picked to compare */
+    --vc-pick-ink: #fff;
+    --vc-shade: 7, 11, 22;            /* the frosted chips over a photo */
 }
 [data-theme="dark"] .vc {
-    --vc-rgb: 30, 17, 23;
+    --vc-rgb: 16, 26, 48;
     --vc-a: .62;
     --vc-edge: rgba(255, 255, 255, .10);
+    --vc-pick: #3b82f6;
 }
 body.glass .vc { --vc-a: var(--g-a, .7); }
 
@@ -142,7 +148,7 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 @keyframes vcIn { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }
 .vc-card:hover { transform: translateY(-4px); box-shadow: 0 22px 50px rgba(15, 23, 42, .18), inset 0 1px 0 rgba(255, 255, 255, .55); }
 .vc-card:hover, .vc-card:focus-within { z-index: 3; }
-.vc-card.is-cmp { border-color: var(--vc-lime); box-shadow: 0 0 0 2px rgba(198, 244, 50, .55), 0 14px 36px rgba(15, 23, 42, .16); }
+.vc-card.is-cmp { border-color: var(--vc-pick); box-shadow: 0 0 0 2px rgba(var(--brand-rgb), .55), 0 14px 36px rgba(15, 23, 42, .16); }
 
 /* The photo, melting into the pane */
 .vc-media {
@@ -161,7 +167,7 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 .vc-card:hover .vc-media img { transform: scale(1.06); }
 .vc-media::before {
     content: ''; position: absolute; inset: 0 0 auto; height: 46%; z-index: 1; pointer-events: none;
-    background: linear-gradient(180deg, rgba(10, 4, 7, .45), transparent);
+    background: linear-gradient(180deg, rgba(var(--vc-shade), .45), transparent);
 }
 .vc-none { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-3); }
 .vc-none i { font-size: 56px; opacity: .55; filter: drop-shadow(0 14px 12px rgba(0, 0, 0, .25)); }
@@ -174,7 +180,7 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
     position: absolute; left: 12px; bottom: 10px; z-index: 2; max-width: calc(100% - 24px);
     display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px;
     font-size: 11px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    background: rgba(12, 5, 8, .42); border: 1px solid rgba(255, 255, 255, .16);
+    background: rgba(var(--vc-shade), .42); border: 1px solid rgba(255, 255, 255, .16);
     -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
 
@@ -189,13 +195,13 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 .vc-chip, .vc-cmp, .vc-ico {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border-radius: 999px;
     font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap;
-    background: rgba(18, 8, 12, .42); border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(var(--vc-shade), .42); border: 1px solid rgba(255, 255, 255, .18);
     -webkit-backdrop-filter: blur(12px) saturate(150%); backdrop-filter: blur(12px) saturate(150%);
     box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
 }
 .vc-chip { padding: 0 11px; }
-.vc-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--vc-lime); box-shadow: 0 0 0 3px rgba(198, 244, 50, .22); }
-.vc-chip.new { background: rgba(198, 244, 50, .2); border-color: rgba(198, 244, 50, .45); }
+.vc-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #93c5fd; box-shadow: 0 0 0 3px rgba(147, 197, 253, .25); }
+.vc-chip.new { background: rgba(var(--brand-rgb), .42); border-color: rgba(147, 197, 253, .5); }
 .vc-chip.deal { background: rgba(18, 163, 127, .42); border-color: rgba(95, 230, 180, .45); }
 .vc-chip.deal .dot { background: #6ff0bf; box-shadow: 0 0 0 3px rgba(111, 240, 191, .22); }
 .vc-chip.state { background: rgba(var(--s-rgb), .55); border-color: rgba(255, 255, 255, .25); }
@@ -205,13 +211,13 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 .vc-chip.s-workshop   { --s-rgb: 214, 140, 18; }
 .vc-chip.s-done       { --s-rgb: 18, 163, 127; }
 .vc-chip.s-arrived    { --s-rgb: 14, 148, 160; }
-.vc-chip.s-sold       { --s-rgb: 90, 80, 86; }
+.vc-chip.s-sold       { --s-rgb: 71, 85, 105; }
 .vc-cmp { padding: 0 12px; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
-.vc-cmp:hover { background: rgba(18, 8, 12, .62); }
-.vc-cmp.on { background: var(--vc-lime); border-color: var(--vc-lime); color: var(--vc-lime-ink); }
+.vc-cmp:hover { background: rgba(var(--vc-shade), .62); }
+.vc-cmp.on { background: var(--vc-pick); border-color: var(--vc-pick); color: var(--vc-pick-ink); }
 .vc-ico { width: 34px; height: 34px; padding: 0; cursor: pointer; font-size: 13px; transition: background .2s, color .2s, transform .2s; }
-.vc-ico:hover { background: rgba(18, 8, 12, .62); transform: scale(1.06); }
-.vc-fav.on { color: var(--vc-lime); }
+.vc-ico:hover { background: rgba(var(--vc-shade), .62); transform: scale(1.06); }
+.vc-fav.on { color: #fb7185; }
 .vc-fav.busy { opacity: .6; pointer-events: none; }
 .vc-tools .dropdown-menu { min-width: 200px; font-size: 13px; border-radius: 12px; }
 .vc-tools .dropdown-item { display: flex; align-items: center; gap: 9px; }
@@ -262,7 +268,7 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 .vc-tray {
     position: fixed; left: 50%; bottom: 20px; z-index: 1045; width: max-content; max-width: calc(100vw - 24px);
     display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 20px; color: #fff;
-    background: rgba(20, 10, 15, .8); border: 1px solid rgba(255, 255, 255, .12);
+    background: rgba(13, 20, 36, .82); border: 1px solid rgba(255, 255, 255, .12);
     -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
     box-shadow: 0 24px 60px rgba(0, 0, 0, .4);
     transform: translate(-50%, calc(100% + 40px)); visibility: hidden;
@@ -283,7 +289,7 @@ body.glass .vc { --vc-a: var(--g-a, .7); }
 }
 .vc-tray .go {
     height: 38px; padding: 0 16px; border-radius: 12px; border: 0; cursor: pointer; font-size: 13px; font-weight: 800;
-    background: var(--vc-lime); color: var(--vc-lime-ink); display: inline-flex; align-items: center; gap: 7px;
+    background: var(--vc-pick); color: var(--vc-pick-ink); display: inline-flex; align-items: center; gap: 7px;
 }
 .vc-tray .go:disabled { opacity: .45; cursor: default; }
 .vc-tray .x { height: 38px; width: 38px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08); color: #fff; cursor: pointer; }

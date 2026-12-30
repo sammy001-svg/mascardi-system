@@ -1,6 +1,6 @@
 <?php
 /**
- * Every client's money at once, for the client list and the debtors page.
+ * Every client's money at once, for the client list.
  *
  * caAccount() (_account.php) works out one client in full: every row, every
  * receipt. Run for every client that would be hundreds of queries, so this
@@ -18,8 +18,10 @@
  *   charges    registration and the like on a purchase, vs paid;
  *   finance    each plan's instalments vs what has been paid on them.
  *
- * Every unpaid amount also gets the date it fell (or falls) due, so the debtors
- * page can age the balances: not yet due, 1–30, 31–60, 61–90, over 90 days.
+ * Every unpaid amount also gets the date it fell (or falls) due, so balances
+ * can be aged: not yet due, 1–30, 31–60, 61–90, over 90 days. (Debtors &
+ * collections now lives in the finance portal, modules/finance/debtors.php,
+ * and reads the Receivables book instead.)
  *
  *   caRegister($db)            [client id => figures]
  *   caAgeBuckets()             the age groups, in order, with labels
