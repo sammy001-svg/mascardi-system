@@ -252,19 +252,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlash('success', $on === '1' ? 'Automatic messages will use the approved templates.' : 'Templates switched off: automatic messages go as plain text only.');
         } elseif ($action === 'meta_tpl_sync') {
             $r = waMetaSync($db);
-            setFlash($r['ok'] ? 'success' : 'error', $r['ok'] ? 'Template statuses refreshed from Meta.' : 'Could not read the templates from Meta: ' . $r['error']);
+            $fix = null;
+            if (!$r['ok'] && !empty($r['wrong_target'])) {
+                // The business account id was refused: find the right one once, then read again.
+                $fix = waMetaRepairTarget($db);
+                if ($fix['fixed']) $r = waMetaSync($db, $fix['waba_id']);
+            }
+            $note = $fix && $fix['fixed'] ? ' The WhatsApp Business Account ID ' . (!empty($fix['saved']) ? 'was corrected to ' : 'should be ') . $fix['waba_id']
+                                          . ($fix['was'] !== '' ? ' (it was ' . $fix['was'] . ')' : '')
+                                          . (!empty($fix['saved']) ? '.' : ', but it could not be saved: enter it in the Official API settings below.') : '';
+            setFlash($r['ok'] ? 'success' : 'error', $r['ok']
+                ? 'Template statuses refreshed from Meta.' . $note
+                : 'Could not read the templates from Meta: ' . ($fix && !$fix['fixed'] ? $fix['error'] : $r['error']));
         } else {
             $keys = ($_POST['tkey'] ?? '') === 'all' ? array_keys(waMetaCatalog()) : array_intersect([(string)($_POST['tkey'] ?? '')], array_keys(waMetaCatalog()));
-            $ok = []; $bad = [];
+            $ok = []; $bad = []; $fix = null; $target = null; $refused = [];
             foreach ($keys as $tk) {
-                $r = waMetaSubmit($db, $tk);
                 $lbl = waMetaCatalog()[$tk]['label'];
-                if ($r['ok']) $ok[] = $lbl; else $bad[] = $lbl . ': ' . $r['error'];
+                $r = waMetaSubmit($db, $tk, $target);
+                // Meta refused the business account id: find the right one once
+                // (not once per template), and send again to it.
+                if (!$r['ok'] && !empty($r['wrong_target']) && $fix === null) {
+                    $fix = waMetaRepairTarget($db);
+                    if ($fix['fixed']) {
+                        $target = $fix['waba_id'];
+                        $r = waMetaSubmit($db, $tk, $target);
+                    }
+                }
+                if ($r['ok'])                                 $ok[] = $lbl;
+                elseif (!empty($r['wrong_target']) && $fix)   $refused[] = $lbl;
+                else                                          $bad[] = $lbl . ': ' . $r['error'];
             }
-            logActivity('update', 'settings', 0, 'WhatsApp templates submitted to Meta by ' . $me['name'] . ': ' . ($ok ? implode(', ', $ok) : 'none') . ($bad ? '; failed: ' . implode('; ', $bad) : '') . '.');
-            setFlash($bad ? ($ok ? 'warning' : 'error') : 'success',
-                     ($ok ? 'Sent to Meta for review: ' . implode(', ', $ok) . '. Approval usually takes minutes to a day.' : '')
-                     . ($bad ? ' Not accepted: ' . implode('; ', $bad) : ''));
+            $fixNote = $fix && $fix['fixed'] ? 'The WhatsApp Business Account ID ' . (!empty($fix['saved']) ? 'was corrected to ' : 'should be ') . $fix['waba_id']
+                                             . ($fix['was'] !== '' ? ' (it was ' . $fix['was'] . ', which Meta would not accept)' : '')
+                                             . (!empty($fix['saved']) ? '. ' : ', but it could not be saved: enter it in the Official API settings below. ') : '';
+            $refusedNote = $refused ? 'Not sent (' . implode(', ', $refused) . '): ' . ($fix && !$fix['fixed'] ? $fix['error'] : 'Meta would not accept the business account.') . ' ' : '';
+            logActivity('update', 'settings', 0, 'WhatsApp templates submitted to Meta by ' . $me['name'] . ': ' . ($ok ? implode(', ', $ok) : 'none')
+                . ($refused ? '; refused: ' . implode(', ', $refused) : '') . ($bad ? '; failed: ' . implode('; ', $bad) : '') . '.');
+            setFlash(($bad || $refused) ? ($ok ? 'warning' : 'error') : 'success',
+                     trim($fixNote
+                     . ($ok ? 'Sent to Meta for review: ' . implode(', ', $ok) . '. Approval usually takes minutes to a day. ' : '')
+                     . $refusedNote
+                     . ($bad ? 'Not accepted: ' . implode('; ', $bad) : '')));
         }
         redirect($back . '#templates');
     }

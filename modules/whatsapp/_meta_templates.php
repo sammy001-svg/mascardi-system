@@ -125,12 +125,12 @@ function waMetaSave(PDO $db, string $key, string $name, string $status, ?string 
  * Sends one template to Meta for review.
  * @return array{ok:bool, error:string, status:string}
  */
-function waMetaSubmit(PDO $db, string $key): array
+function waMetaSubmit(PDO $db, string $key, ?string $waba = null): array
 {
     $cat = waMetaCatalog()[$key] ?? null;
-    if (!$cat) return ['ok' => false, 'error' => 'Unknown template.', 'status' => ''];
-    $waba = trim((string)(waConfig()['waba_id'] ?? ''));
-    if ($waba === '') return ['ok' => false, 'error' => 'The WhatsApp Business Account ID is not set.', 'status' => ''];
+    if (!$cat) return ['ok' => false, 'error' => 'Unknown template.', 'status' => '', 'wrong_target' => false];
+    $waba = trim((string)($waba ?? waConfig()['waba_id'] ?? ''));
+    if ($waba === '') return ['ok' => false, 'error' => 'The WhatsApp Business Account ID is not set.', 'status' => '', 'wrong_target' => false];
     $r = waCloudGraph('POST', $waba . '/message_templates', [], [
         'name' => $cat['name'], 'language' => $cat['lang'], 'category' => $cat['category'],
         'components' => [['type' => 'BODY', 'text' => $cat['body'], 'example' => ['body_text' => [$cat['example']]]]],
@@ -138,28 +138,118 @@ function waMetaSubmit(PDO $db, string $key): array
     if ($r['ok'] && !empty($r['data']['id'])) {
         $status = (string)($r['data']['status'] ?? 'PENDING');
         waMetaSave($db, $key, $cat['name'], $status, (string)($r['data']['category'] ?? $cat['category']), (string)$r['data']['id'], null);
-        return ['ok' => true, 'error' => '', 'status' => $status];
+        return ['ok' => true, 'error' => '', 'status' => $status, 'wrong_target' => false];
+    }
+    // Not a business account this token can manage: the caller repairs it once (waMetaRepairTarget).
+    if (waMetaWrongTarget($r)) {
+        return ['ok' => false, 'error' => (string)($r['data']['error']['message'] ?? $r['error']), 'status' => '', 'wrong_target' => true];
     }
     $msg = (string)($r['data']['error']['error_user_msg'] ?? $r['data']['error']['message'] ?? $r['error']);
     // Already there (submitted before, from here or by hand): read where it stands.
     if (stripos($msg, 'already') !== false || in_array((int)($r['data']['error']['error_subcode'] ?? 0), [2388023, 2388024], true)) {
-        waMetaSync($db);
+        waMetaSync($db, $waba);
         $st = waMetaStatuses($db)[$key]['status'] ?? 'PENDING';
-        return ['ok' => true, 'error' => '', 'status' => $st];
+        return ['ok' => true, 'error' => '', 'status' => $st, 'wrong_target' => false];
     }
-    return ['ok' => false, 'error' => $msg !== '' ? $msg : 'Meta did not accept the template.', 'status' => ''];
+    return ['ok' => false, 'error' => $msg !== '' ? $msg : 'Meta did not accept the template.', 'status' => '', 'wrong_target' => false];
+}
+
+/**
+ * Meta's answer when the id the templates were sent to is not a WhatsApp
+ * Business Account this token can manage: "(#100) Unsupported post request.
+ * Object with ID '…' does not exist, cannot be loaded due to missing
+ * permissions, or does not support this operation" (code 100, subcode 33), or
+ * "Tried accessing nonexisting field". Usually the phone number id, the app id
+ * or the business portfolio id saved in place of the account id; sometimes a
+ * token without the whatsapp_business_management permission.
+ */
+function waMetaWrongTarget(array $r): bool
+{
+    $e   = (array)($r['data']['error'] ?? []);
+    $msg = strtolower((string)($e['message'] ?? $r['error'] ?? ''));
+    if ((int)($e['code'] ?? 0) !== 100) return false;
+    return (int)($e['error_subcode'] ?? 0) === 33
+        || str_contains($msg, 'does not exist')
+        || str_contains($msg, 'nonexisting field')
+        || str_contains($msg, 'unsupported post request')
+        || str_contains($msg, 'unsupported get request');
+}
+
+/** The permissions the access token carries, or null if Meta would not say. */
+function waMetaTokenScopes(): ?array
+{
+    $c = waConfig();
+    if (($c['token'] ?? '') === '') return null;
+    $d = waCloudGraph('GET', 'debug_token', ['input_token' => $c['token']]);
+    if (!$d['ok'] || !isset($d['data']['data']['scopes'])) return null;
+    return array_values(array_map('strval', (array)$d['data']['data']['scopes']));
+}
+
+/**
+ * After Meta has refused the business account id: find the right one and save
+ * it, or say plainly what is wrong. Run once per click, not once per template.
+ *
+ * The account is looked up as the connect page looks it up (waCloudFindWaba():
+ * Meta's own webhook calls, the token, the business portfolio), and is only
+ * believed if it lists this phone number.
+ *
+ * @return array{fixed:bool, waba_id:string, was:string, saved?:bool, error:string}
+ */
+function waMetaRepairTarget(PDO $db): array
+{
+    $c     = waConfig();
+    $saved = (string)(preg_replace('/\D+/', '', (string)($c['waba_id'] ?? '')) ?? '');
+    $f     = waCloudFindWaba();
+    if ($f['ok'] && $f['waba_id'] !== '' && $f['waba_id'] !== $saved) {
+        // Used for this click whether or not it can be saved; saved so the next one uses it too.
+        $kept = true;
+        try {
+            $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('wa_cloud_waba_id', ?)
+                          ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+               ->execute([$f['waba_id']]);
+            if (function_exists('logActivity')) {
+                logActivity('update', 'settings', 0, 'WhatsApp business account id corrected to ' . $f['waba_id']
+                    . ', found ' . $f['how'] . ($saved !== '' ? ' (it was ' . $saved . ', which Meta would not accept for templates)' : '') . '.');
+            }
+        } catch (\Throwable $e) {
+            $kept = false;
+            error_log('waMetaRepairTarget: ' . $e->getMessage());
+        }
+        return ['fixed' => true, 'waba_id' => $f['waba_id'], 'was' => $saved, 'saved' => $kept, 'error' => ''];
+    }
+
+    $scopes = waMetaTokenScopes();
+    $noMgmt = $scopes !== null && !in_array('whatsapp_business_management', $scopes, true);
+    if ($saved !== '' && $saved === (string)($c['phone_id'] ?? '')) {
+        $why = 'The WhatsApp Business Account ID saved below (' . $saved . ') is the phone number ID. '
+             . 'In Meta\'s WhatsApp Manager the WhatsApp Business Account ID is a different number, shown at the top of the account.';
+    } elseif ($noMgmt) {
+        $why = 'The access token is not allowed to manage message templates: it does not carry the whatsapp_business_management permission. '
+             . 'In Meta Business Settings, create a System User token with whatsapp_business_management and whatsapp_business_messaging, '
+             . 'give that system user the WhatsApp account, and paste the token in the Official API settings below.';
+    } elseif ($f['ok']) {
+        // The account found is the one saved: the id is right, the token may not change it.
+        $why = 'Business account ' . $saved . ' is the right one, but Meta would not let this access token add templates to it. '
+             . 'The token needs full control of that WhatsApp account with the whatsapp_business_management permission '
+             . '(a System User token in Meta Business Settings, with the WhatsApp account assigned to the system user).';
+    } else {
+        $why = ($saved !== '' ? $saved . ' is not' : 'There is no') . ' WhatsApp Business Account that this access token can reach. '
+             . 'Check the ID in Meta\'s WhatsApp Manager: it is the WhatsApp Business Account ID, not the phone number ID, the app ID '
+             . 'or the business portfolio ID.' . ($f['error'] !== '' ? ' (Looking it up: ' . $f['error'] . ')' : '');
+    }
+    return ['fixed' => false, 'waba_id' => $saved, 'was' => $saved, 'saved' => false, 'error' => $why];
 }
 
 /**
  * Reads every template's status from Meta.
  * @return array{ok:bool, error:string}
  */
-function waMetaSync(PDO $db): array
+function waMetaSync(PDO $db, ?string $waba = null): array
 {
-    $waba = trim((string)(waConfig()['waba_id'] ?? ''));
-    if ($waba === '') return ['ok' => false, 'error' => 'The WhatsApp Business Account ID is not set.'];
+    $waba = trim((string)($waba ?? waConfig()['waba_id'] ?? ''));
+    if ($waba === '') return ['ok' => false, 'error' => 'The WhatsApp Business Account ID is not set.', 'wrong_target' => false];
     $r = waCloudGraph('GET', $waba . '/message_templates', ['fields' => 'name,status,category,language,rejected_reason,id', 'limit' => 200]);
-    if (!$r['ok']) return ['ok' => false, 'error' => (string)($r['data']['error']['message'] ?? $r['error'])];
+    if (!$r['ok']) return ['ok' => false, 'error' => (string)($r['data']['error']['message'] ?? $r['error']), 'wrong_target' => waMetaWrongTarget($r)];
     $byName = [];
     foreach ((array)($r['data']['data'] ?? []) as $t) if (($t['language'] ?? '') === 'en') $byName[(string)$t['name']] = $t;
     foreach (waMetaCatalog() as $key => $cat) {
@@ -169,7 +259,7 @@ function waMetaSync(PDO $db): array
             waMetaSave($db, $key, $cat['name'], (string)$t['status'], (string)($t['category'] ?? ''), (string)($t['id'] ?? ''), $why !== '' && $why !== 'NONE' ? $why : null);
         }
     }
-    return ['ok' => true, 'error' => ''];
+    return ['ok' => true, 'error' => '', 'wrong_target' => false];
 }
 
 /** Whether the customer wrote in the last 23 hours (an hour's margin on Meta's 24). */
