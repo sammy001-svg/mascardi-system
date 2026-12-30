@@ -226,7 +226,7 @@ wfRail(wfStepOf('lpo'), wfContext([
         <a href="?id=<?= $id ?>&status=received" class="btn btn-sm btn-success" onclick="return confirm('Mark as received and update inventory?')"><i class="fa fa-check me-1"></i>Mark Received</a>
         <?php endif; ?>
         <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
-        <?php if (hasRole('admin')): ?>
+        <?php if (canDelete('lpo')): ?>
         <a href="delete.php?id=<?= $id ?>" class="btn btn-sm btn-danger"
            onclick="return confirm('Permanently delete LPO <?= e($lpo['lpo_number']) ?>? This cannot be undone.')">
             <i class="fa fa-trash me-1"></i>Delete

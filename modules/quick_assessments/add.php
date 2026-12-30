@@ -33,6 +33,17 @@ $isEdit = (bool)$existing;
 // desk = 'cs'; see _schema.php. A CS is one of the workshop's five checks, so
 // whoever may record those may record it.
 $csMode  = ($assessDesk ?? '') === 'cs' || ($_GET['desk'] ?? '') === 'cs' || qaIsCs($existing);
+/* The workshop no longer has a Quick Assessment of its own: on the workshop
+   portal this form is the CS, and a new one opened here (an old bookmark, a
+   link from elsewhere) is opened as a CS, with whatever it was given to fill
+   in. Records already made as Quick Assessments still open and edit as such. */
+if (!$csMode && !$isEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    require_once __DIR__ . '/../workshop/_shell.php';
+    if (wkChromeActive()) {
+        $__qs = array_intersect_key($_GET, array_flip(['booking_id', 'car_id', 'client_id']));
+        redirect(BASE_URL . '/modules/assessments/cs.php' . ($__qs ? '?' . http_build_query($__qs) : ''));
+    }
+}
 if (!qaCanSee($csMode)) die('Access denied.');
 if (!qaCanWrite($csMode)) die('Permission denied.');
 $docName   = $csMode ? 'Client Service Assessment' : 'Quick Assessment';
@@ -179,7 +190,39 @@ $overallOptions = [
     'critical'        => ['danger',  'fa-circle-xmark',         'Critical',        'Urgent attention required'],
 ];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+// The photographs already attached, for the photograph panel on the form.
+$qaPhotos = $isEdit ? qaImages($db, $editId) : [];
+
+/* Saves what the photograph panel sent: removals first, then new files.
+   Returns a sentence for the confirmation, and any problems. */
+$savePhotos = static function (int $qaId) use ($db): array {
+    $notes = []; $problems = [];
+    try {
+        $gone = qaImagesRemove($db, $qaId, (array)($_POST['photo_remove'] ?? []));
+        if ($gone) $notes[] = $gone . ' photograph' . ($gone === 1 ? '' : 's') . ' removed';
+    } catch (\Throwable $e) {
+        $problems[] = 'Some photographs could not be removed: ' . $e->getMessage();
+    }
+    if (!empty($_FILES['photos']['name']) && is_array($_FILES['photos']['name'])) {
+        $before   = count(qaImages($db, $qaId));
+        $problems = array_merge($problems, qaImagesSave($db, $qaId, $_FILES['photos'],
+                        (array)($_POST['photo_caption'] ?? []), (array)($_POST['photo_source'] ?? []),
+                        authUser()['id'] ?? null));
+        $added = count(qaImages($db, $qaId)) - $before;
+        if ($added > 0) array_unshift($notes, $added . ' photograph' . ($added === 1 ? '' : 's') . ' attached');
+    }
+    return [$notes ? ' ' . ucfirst(implode(', ', $notes)) . '.' : '', $problems];
+};
+
+/* More than the server takes in one request (photographs, usually): PHP then
+   drops the whole form, fields and all, without a word. Say so, rather than
+   complain that the make is missing. */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $errors[] = 'The photographs were more than the server accepts in one go (' . ini_get('post_max_size')
+              . '), so nothing was saved. Attach fewer photographs at a time and save again.';
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
     $bookingId   = (int)($_POST['service_booking_id'] ?? 0) ?: null;
     $carMake     = trim($_POST['car_make']  ?? '');
     $carModel    = trim($_POST['car_model'] ?? '');
@@ -237,9 +280,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $overall, $observations, $recommended, $assessedBy,
                 $editId,
             ]);
+            [$photoNote, $photoProblems] = $savePhotos($editId);
             logActivity('update', 'quick_assessments', $editId,
-                "Edited " . strtolower($docName) . " {$existing['assessment_number']}");
-            setFlash('success', "{$docName} {$existing['assessment_number']} updated.");
+                "Edited " . strtolower($docName) . " {$existing['assessment_number']}" . ($photoNote !== '' ? ',' . strtolower(rtrim($photoNote, '.')) : ''));
+            if ($photoProblems) {
+                setFlash('warning', "{$docName} {$existing['assessment_number']} updated, but some photographs did not attach: "
+                                  . implode('; ', array_slice($photoProblems, 0, 3)));
+            } else {
+                setFlash('success', "{$docName} {$existing['assessment_number']} updated." . $photoNote);
+            }
             redirect(BASE_URL . '/modules/quick_assessments/view.php?id=' . $editId);
         } catch (\Throwable $e) {
             $errors[] = $e->getMessage();
@@ -270,8 +319,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $overall, $observations, $recommended, $assessedBy, authUser()['id'] ?? null,
             ]);
             $newId = (int)$db->lastInsertId();
-            logActivity('create', 'quick_assessments', $newId, "New " . strtolower($docName) . " {$num}");
-            setFlash('success', "{$docName} {$num} saved. Print it for the customer to sign, with the Terms of Business.");
+            [$photoNote, $photoProblems] = $savePhotos($newId);
+            logActivity('create', 'quick_assessments', $newId, "New " . strtolower($docName) . " {$num}" . ($photoNote !== '' ? ',' . strtolower(rtrim($photoNote, '.')) : ''));
+            if ($photoProblems) {
+                setFlash('warning', "{$docName} {$num} saved, but some photographs did not attach: "
+                                  . implode('; ', array_slice($photoProblems, 0, 3)) . '. Open it and add them again.');
+            } else {
+                setFlash('success', "{$docName} {$num} saved." . $photoNote . ' Print it or download it as a PDF for the customer to sign.');
+            }
             redirect(BASE_URL . '/modules/quick_assessments/view.php?id=' . $newId);
         } catch (\Throwable $e) {
             $errors[] = $e->getMessage();
@@ -308,7 +363,7 @@ include __DIR__ . '/../../includes/header.php';
 <div class="alert alert-danger"><ul class="mb-0"><?php foreach ($errors as $e2) echo '<li>'.e($e2).'</li>'; ?></ul></div>
 <?php endif; ?>
 
-<form method="POST">
+<form method="POST" enctype="multipart/form-data">
 <?php if ($isEdit): ?><input type="hidden" name="edit_id" value="<?= $editId ?>"><?php endif; ?>
 <?php if ($preCarId): ?><input type="hidden" name="car_id" value="<?= (int)$preCarId ?>"><?php endif; ?>
 
@@ -473,6 +528,15 @@ include __DIR__ . '/../../includes/header.php';
                     </div>
                 </div>
             </div>
+
+            <?php /* Photographs of the vehicle as found: chosen from the device or
+                     taken here with its camera. The panel is the one the other
+                     checks use; it reads its photographs from $existing, which on
+                     this page is the assessment itself, so it is lent the
+                     photographs for the moment it is drawn. */
+            $__qaRow = $existing; $existing = $qaPhotos;
+            include __DIR__ . '/../assessments/_photos.php';
+            $existing = $__qaRow; unset($__qaRow); ?>
 
         </div><!-- /col-lg-7 -->
 

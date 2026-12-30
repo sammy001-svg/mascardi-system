@@ -121,6 +121,34 @@ if ($preAssessId) {
     }
 }
 
+/* Raised from a Client Service Assessment (or an older Quick Assessment): what
+   it found and what it recommends become the job's description, as a checklist
+   assessment's issues do above, and it names the vehicle if the link did not. */
+if ($preQuickId) {
+    try {
+        $qq = $db->prepare("SELECT id, assessment_number, car_id, observations, recommended_services, check_dents
+                              FROM quick_assessments WHERE id = ?");
+        $qq->execute([$preQuickId]);
+        $qaSrc = $qq->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!$qaSrc) {
+            $preQuickId = 0;
+        } else {
+            if (!$preCarId && !empty($qaSrc['car_id'])) $preCarId = (int)$qaSrc['car_id'];
+            if ($preDescription === '') {
+                $parts = [];
+                foreach (['observations' => 'Found at assessment ' . $qaSrc['assessment_number'] . ':',
+                          'check_dents' => 'Dents / scratches:', 'recommended_services' => 'Recommended:'] as $k => $head) {
+                    $v = trim((string)($qaSrc[$k] ?? ''));
+                    if ($v !== '') $parts[] = $head . "\n" . $v;
+                }
+                $preDescription = implode("\n\n", $parts);
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('jobs/add quick assessment prefill: ' . $e->getMessage());
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $carId    = (int)($_POST['car_id'] ?? 0);
     $mechId   = $_POST['mechanic_id'] ? (int)$_POST['mechanic_id'] : null;

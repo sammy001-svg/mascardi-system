@@ -45,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && canWrite('issues')) {
         redirect(BASE_URL . '/modules/issues/view.php?id=' . $id);
     }
 
-    if ($action === 'delete' && hasRole('admin')) {
+    if ($action === 'delete' && canDelete('issues')) {
         $db->prepare("DELETE FROM car_issues WHERE id=?")->execute([$id]);
         logActivity('delete', 'issues', $id, "Deleted issue {$issue['issue_number']}");
         setFlash('success', 'Issue deleted.');
@@ -243,7 +243,7 @@ include __DIR__ . '/../../includes/header.php';
         </div>
         <?php endif; ?>
 
-        <?php if (hasRole('admin') && $issue['status'] === 'closed'): ?>
+        <?php if (canDelete('issues') && $issue['status'] === 'closed'): ?>
         <div class="card border-danger mt-3">
             <div class="card-header text-danger"><i class="fa fa-trash me-2"></i>Danger Zone</div>
             <div class="card-body">

@@ -139,7 +139,7 @@ include __DIR__ . '/../../includes/header.php';
                             <i class="fa fa-pen"></i>
                         </a>
                         <?php endif; ?>
-                        <?php if (hasRole('admin')): ?>
+                        <?php if (canDelete('parts_requests')): ?>
                         <a href="delete.php?id=<?= $r['id'] ?>" class="btn btn-xs btn-outline-danger"
                            onclick="return confirm('Delete quote request <?= e($r['request_number']) ?>? This cannot be undone.')"
                            title="Delete">

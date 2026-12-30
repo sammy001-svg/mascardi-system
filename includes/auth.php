@@ -460,8 +460,8 @@ function canAccess(string $module): bool {
             'assessments','quick_assessments','inspections',
             'cars','car_documents','service_bookings',
             // The workshop bills its own work: quote the repair, invoice the
-            // finished job, and know whose car it is. Deleting any of the three is
-            // still admin-only — that guard lives in each module's delete.php.
+            // finished job, and know whose car it is. Deleting follows canDelete():
+            // the workshop's own records, never the stock (cars, parts).
             'clients','quotations','invoices',
             'attendance','team','reports','chat','meetings',
             'whatsapp',
@@ -608,6 +608,44 @@ function requireWrite(string $module): void {
 // Only admins may delete records
 function canEditDelete(): bool {
     return hasRole('admin');
+}
+
+/**
+ * The records a Workshop Manager may delete: everything on the workshop portal
+ * (see modules/workshop/_shell.php). The stock is not on this list, so cars and
+ * parts stay with the administrators: 'cars', 'inventory' and 'car_documents'
+ * are deliberately absent.
+ */
+function workshopDeletableModules(): array {
+    return [
+        'clients', 'service_bookings', 'assessments', 'quick_assessments', 'inspections',
+        'jobs', 'parts_requests', 'quotations', 'lpo', 'invoices', 'issues',
+    ];
+}
+
+/**
+ * May this person delete records of $module?
+ *
+ * Administrators may delete anything, as before (canEditDelete). A Workshop
+ * Manager may delete the workshop's own records, never the stock, and only in
+ * a module they can open. Each module's delete page still applies its own
+ * safeguards (an invoice with confirmed payments, a job card with quotations,
+ * invoices or LPOs), whoever is asking.
+ */
+function canDelete(string $module): bool {
+    if (canEditDelete()) return true;
+    return authRole() === 'workshop_manager'
+        && in_array($module, workshopDeletableModules(), true)
+        && canAccess($module);
+}
+
+/** For a delete page: stops the request, back to $back, unless canDelete($module). */
+function requireDelete(string $module, string $back): void {
+    requireLogin();
+    if (!canDelete($module)) {
+        setFlash('error', 'You do not have permission to delete this record.');
+        redirect($back);
+    }
 }
 
 /**

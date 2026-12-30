@@ -230,7 +230,7 @@ wfRail(wfStepOf('parts_requests'), wfContext([
             <i class="fa fa-print me-1"></i>Print
         </a>
         <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
-        <?php if (hasRole('admin')): ?>
+        <?php if (canDelete('parts_requests')): ?>
         <a href="delete.php?id=<?= $id ?>" class="btn btn-sm btn-danger"
            onclick="return confirm('Permanently delete quote request <?= e($req['request_number']) ?>? This cannot be undone.')">
             <i class="fa fa-trash me-1"></i>Delete

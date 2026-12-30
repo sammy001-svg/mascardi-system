@@ -41,7 +41,7 @@ include __DIR__ . '/../../includes/header.php';
                         <a href="view.php?id=<?= $l['id'] ?>#lpoPayments" class="btn btn-xs btn-outline-success" title="Record payment"><i class="fa fa-money-bill-wave"></i></a>
                         <?php endif; ?>
                         <a href="print.php?id=<?= $l['id'] ?>" class="btn btn-xs btn-outline-dark" target="_blank" title="Print / PDF"><i class="fa fa-print"></i></a>
-                        <?php if (hasRole('admin')): ?>
+                        <?php if (canDelete('lpo')): ?>
                         <a href="delete.php?id=<?= $l['id'] ?>" class="btn btn-xs btn-outline-danger"
                            onclick="return confirm('Delete LPO <?= e($l['lpo_number']) ?>? This cannot be undone.')">
                             <i class="fa fa-trash"></i>

@@ -90,7 +90,7 @@ wfRail(wfStepOf('jobs'), wfContext([
         <a href="<?= BASE_URL ?>/modules/quotations/add.php?car_id=<?= $job['car_id'] ?>&job_id=<?= $id ?>" class="btn btn-sm btn-outline-info"><i class="fa fa-file-lines me-1"></i>New Quotation</a>
         <a href="<?= BASE_URL ?>/modules/lpo/add.php?job_id=<?= $id ?>" class="btn btn-sm btn-outline-warning"><i class="fa fa-file-import me-1"></i>New LPO</a>
         <?php endif; ?>
-        <?php if (isSuperAdmin()): ?>
+        <?php if (canDelete('jobs')): ?>
         <?php
             // Surface what would block the delete so it is clear before clicking,
             // rather than only after the attempt bounces back.

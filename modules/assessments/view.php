@@ -183,7 +183,7 @@ wfRail(wfStepOf('assessments'), wfContext([
             <i class="fa fa-pen me-1"></i>Edit
         </a>
         <?php endif; ?>
-        <?php if (canEditDelete()): ?>
+        <?php if (canDelete('assessments')): ?>
         <a href="delete.php?id=<?= $id ?>" class="btn btn-sm btn-outline-danger confirm-delete">
             <i class="fa fa-trash me-1"></i>Delete
         </a>

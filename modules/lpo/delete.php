@@ -1,8 +1,7 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/_lpo.php';
-requireLogin();
-requireRole('admin');
+requireDelete('lpo', BASE_URL . '/modules/lpo/index.php');
 $db = getDB();
 lpoSchemaEnsure($db);
 
@@ -24,6 +23,7 @@ try {
     $db->prepare("DELETE FROM lpo_items WHERE lpo_id = ?")->execute([$id]);
     $db->prepare("DELETE FROM lpo WHERE id = ?")->execute([$id]);
     $db->commit();
+    logActivity('delete', 'lpo', $id, 'Deleted LPO ' . $lpo['lpo_number']);
     setFlash('success', 'LPO ' . $lpo['lpo_number'] . ' deleted.');
 } catch (\Throwable $e) {
     if ($db->inTransaction()) $db->rollBack();

@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
-requireLogin();
-requireRole('admin');
+requireDelete('parts_requests', BASE_URL . '/modules/parts_requests/index.php');
 $db = getDB();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -20,6 +19,7 @@ try {
     $db->prepare("DELETE FROM parts_request_items WHERE request_id = ?")->execute([$id]);
     $db->prepare("DELETE FROM parts_requests WHERE id = ?")->execute([$id]);
     $db->commit();
+    logActivity('delete', 'parts_requests', $id, 'Deleted parts request ' . $req['request_number']);
     setFlash('success', 'Quote request ' . $req['request_number'] . ' deleted.');
 } catch (\Throwable $e) {
     if ($db->inTransaction()) $db->rollBack();

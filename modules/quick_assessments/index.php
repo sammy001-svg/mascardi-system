@@ -1,6 +1,11 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_schema.php';
+require_once __DIR__ . '/../workshop/_shell.php';
 requireLogin();
+// The workshop has no Quick Assessment of its own: there this form is the CS,
+// and its list (which shows these records too) is the CS list.
+if (wkChromeActive()) redirect(BASE_URL . '/modules/assessments/index.php?type=client_service');
 canAccess('quick_assessments') || die('Access denied.');
 $pageTitle = 'Quick Assessments';
 $db = getDB();
@@ -79,13 +84,13 @@ include __DIR__ . '/../../includes/header.php';
                         <a href="view.php?id=<?= $a['id'] ?>" class="btn btn-xs btn-outline-primary">
                             <i class="fa fa-eye"></i>
                         </a>
-                        <?php // Editing follows create rights; deleting stays with admins. ?>
+                        <?php // Editing follows create rights; deleting follows canDelete(). ?>
                         <?php if (canWrite('quick_assessments')): ?>
                         <a href="<?= ($a['desk'] ?? '') === 'cs' ? BASE_URL . '/modules/assessments/cs.php?id=' . (int)$a['id'] : 'add.php?id=' . (int)$a['id'] ?>" class="btn btn-xs btn-outline-secondary ms-1" title="Edit">
                             <i class="fa fa-pen"></i>
                         </a>
                         <?php endif; ?>
-                        <?php if (canEditDelete()): ?>
+                        <?php if (qaCanDelete(($a['desk'] ?? '') === 'cs')): ?>
                         <a href="delete.php?id=<?= $a['id'] ?>" class="btn btn-xs btn-outline-danger confirm-delete ms-1">
                             <i class="fa fa-trash"></i>
                         </a>

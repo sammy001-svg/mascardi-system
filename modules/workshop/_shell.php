@@ -10,7 +10,7 @@
  * what has to happen to it next without being asked to know the software.
  *
  * So this menu carries the workshop's own work and nothing else: those steps,
- * the checks around them (cars arriving from the port, quick assessments,
+ * the checks around them (cars arriving from the port, the five assessments,
  * inspections), its faults and its reports. No imports, no payroll, no
  * showroom transfers. Those exist and the people who need them can
  * reach them; they are not the workshop's business and they are not on its wall.
@@ -133,6 +133,7 @@ function wkNav(): array
            are the house's own abbreviations, not new vocabulary. */
         ['key' => 'assessments',   'label' => 'Assessments',      'icon' => 'fa-clipboard-check',
          'url' => $b . '/modules/assessments/index.php',    'match' => '/modules/assessments/',
+         'match_also' => ['/modules/quick_assessments/'],
          /* 'gloss' is what fits in a 236px menu; 'title' is the whole name,
             which the tooltip carries. A gloss cut off mid-word explains less
             than a shorter one that finishes. */
@@ -144,13 +145,14 @@ function wkNav(): array
             ['label' => 'MQC', 'gloss' => 'Mechanical Check', 'title' => 'Mechanical Quality Check',
              'url' => $b . '/modules/assessments/index.php?type=workshop',       'match' => ['type=workshop', '/assessments/mqc.php']],
             ['label' => 'CS',  'gloss' => 'Client Service',   'title' => 'Client Service Assessment',
-             'url' => $b . '/modules/assessments/index.php?type=client_service', 'match' => ['type=client_service', '/assessments/cs.php']],
+             'url' => $b . '/modules/assessments/index.php?type=client_service', 'match' => ['type=client_service', '/assessments/cs.php', '/modules/quick_assessments/']],
             ['label' => 'Insurance', 'gloss' => 'Assessment', 'title' => 'Insurance Assessment',
              'url' => $b . '/modules/assessments/index.php?type=insurance',      'match' => ['type=insurance', '/assessments/insurance.php']],
          ]],
 
-        ['key' => 'quick_assessments', 'label' => 'Quick Assessment', 'icon' => 'fa-magnifying-glass-chart',
-         'url' => $b . '/modules/quick_assessments/index.php', 'match' => '/modules/quick_assessments/'],
+        /* No Quick Assessment here: its form is the CS (Assessments › CS), and
+           a CS record opens on the quick assessment pages, so they light up
+           Assessments rather than an item of their own. */
 
         ['key' => 'inspections',   'label' => 'Inspections',      'icon' => 'fa-clipboard-list',
          'url' => $b . '/modules/inspections/index.php',    'match' => '/modules/inspections/'],
@@ -225,6 +227,7 @@ function wkSidebar(): void
     <?php foreach (wkNav() as $item):
         if ($item['key'] !== '' && !canAccess($item['key'])) continue;
         $on = str_contains($uri, $item['match'])
+           || array_filter((array)($item['match_also'] ?? []), static fn($m) => str_contains($uri, $m))
            // The dashboard is also /modules/workshop/ with no file named.
            || ($item['key'] === '' && preg_match('~/modules/workshop/(\?|$)~', $uri));
     ?>

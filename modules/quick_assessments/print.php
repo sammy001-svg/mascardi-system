@@ -73,11 +73,26 @@ $overall = $overallMap[$a['overall_condition']] ?? ['color' => '#64748b', 'bg' =
 
 // Helper: truthy non-empty value
 function filled($v): bool { return isset($v) && trim((string)$v) !== ''; }
+
+// The photographs of the vehicle as found, for the photographic record.
+$photos = qaImages($db, $id);
+
+// Staff go back to the record; a customer from the client portal goes back
+// to wherever they came from.
+$isStaff  = function_exists('isLoggedIn') && isLoggedIn();
+$backHref = $isStaff ? 'view.php?id=' . $id : 'javascript:history.back()';
+
+// Named the way the browser will name the saved PDF: reference, document and
+// plate, e.g. "CS-0012 Client Service Assessment KDA 123A".
+$docTitle = trim($a['assessment_number'] . ' ' . qaTitle($a) . ' '
+          . strtoupper((string)($a['car_registration'] ?: ($a['registration_number'] ?? ''))));
+$logo     = function_exists('companyLogo') ? companyLogo() : ['exists' => false, 'url' => ''];
+$autoPrint = !empty($_GET['print']) || !empty($_GET['pdf']);
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title><?= e($a['assessment_number']) ?> — <?= e(qaTitle($a)) ?></title>
+    <title><?= e($docTitle) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -139,14 +154,26 @@ function filled($v): bool { return isset($v) && trim((string)$v) !== ''; }
         /* Print controls */
         .no-print-bar {
             position: sticky; top: 0; z-index: 100;
-            background: #1e293b; padding: 12px 24px;
-            display: flex; align-items: center; gap: 12px;
+            background: rgba(15, 23, 42, .94); padding: 12px 24px;
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, .2);
         }
+        .no-print-bar .t { color: #fff; font-weight: 700; font-size: 14px; }
+        .no-print-bar .t span { font-weight: 500; opacity: .65; font-size: 12px; margin-left: 6px; }
+        .no-print-tip { max-width: 850px; margin: 14px auto -16px; font-size: 12px; color: #64748b; text-align: center; }
+
+        /* The photographic record: three to a row, each kept whole on its page. */
+        .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+        .photo-card { margin: 0; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; background: #f8fafc; }
+        .photo-card img { display: block; width: 100%; height: 150px; object-fit: cover; background: #f1f5f9; }
+        .photo-card figcaption { padding: 5px 8px; font-size: 11px; color: #475569; border-top: 1px solid #e2e8f0; line-height: 1.35; }
+        .photo-card figcaption b { color: #0f172a; margin-right: 4px; }
 
         @media print {
             body  { background: #fff; margin: 0; font-size: 12px; }
             .print-wrapper { box-shadow: none; margin: 0; padding: 20px 24px; border-radius: 0; max-width: 100%; }
-            .no-print-bar { display: none !important; }
+            .no-print-bar, .no-print-tip { display: none !important; }
+            .photo-card img { height: 120px; }
             @page { margin: 15mm 12mm; }
         }
     </style>
@@ -155,23 +182,26 @@ function filled($v): bool { return isset($v) && trim((string)$v) !== ''; }
 
 <!-- Print toolbar -->
 <div class="no-print-bar">
-    <button onclick="window.print()" class="btn btn-primary btn-sm px-4">
-        <i class="fa fa-print me-2"></i>Print / Save PDF
-    </button>
-    <a href="view.php?id=<?= $id ?>" class="btn btn-outline-light btn-sm">
+    <a href="<?= e($backHref) ?>" class="btn btn-outline-light btn-sm">
         <i class="fa fa-arrow-left me-1"></i>Back
     </a>
-    <span class="text-white-50 small ms-auto">Only filled sections will appear on the printout</span>
+    <div class="t me-auto"><?= e(qaTitle($a)) ?><span><?= e($a['assessment_number']) ?><?= $photos ? ' · ' . count($photos) . ' photograph' . (count($photos) === 1 ? '' : 's') : '' ?></span></div>
+    <button type="button" onclick="window.print()" class="btn btn-outline-light btn-sm px-3">
+        <i class="fa fa-print me-1"></i>Print
+    </button>
+    <button type="button" onclick="window.print()" class="btn btn-primary btn-sm px-3">
+        <i class="fa fa-file-pdf me-1"></i>Download PDF
+    </button>
 </div>
+<p class="no-print-tip">To download, choose <b>Save as PDF</b> as the destination in the print window. For a clean page, open <b>More settings</b> and untick <b>Headers and footers</b>. Only the sections that were filled in appear.</p>
 
 <div class="print-wrapper">
 
     <!-- ── Document Header ─────────────────────────────────────────────────── -->
     <div class="row mb-4">
         <div class="col-7">
-            <?php $__logo = getSetting('company_logo', ''); ?>
-            <?php if ($__logo && file_exists(BASE_PATH . '/assets/images/' . $__logo)): ?>
-            <img src="<?= BASE_URL ?>/assets/images/<?= e($__logo) ?>"
+            <?php if (!empty($logo['exists'])): ?>
+            <img src="<?= e($logo['url']) ?>"
                  alt="<?= e($company['name']) ?>"
                  style="height:48px;max-width:170px;object-fit:contain;margin-bottom:6px;display:block">
             <?php else: ?>
@@ -341,6 +371,22 @@ function filled($v): bool { return isset($v) && trim((string)$v) !== ''; }
         </div>
     </div>
 
+    <!-- ── Photographic record ──────────────────────────────────────────────── -->
+    <?php if ($photos): ?>
+    <div class="mb-5">
+        <div class="section-heading"><i class="fa fa-camera me-1"></i>Photographic Record
+            <span style="text-transform:none;letter-spacing:0;font-weight:600;color:#94a3b8;margin-left:6px">the vehicle as found, <?= count($photos) ?> photograph<?= count($photos) === 1 ? '' : 's' ?></span></div>
+        <div class="photo-grid">
+            <?php foreach ($photos as $n => $ph): ?>
+            <figure class="photo-card">
+                <img src="<?= e(qaImagePrintUrl($ph['file_path'])) ?>" alt="<?= e($ph['caption'] ?: 'Assessment photograph ' . ($n + 1)) ?>">
+                <figcaption><b><?= $n + 1 ?>.</b><?= e($ph['caption'] ?: ($ph['source'] === 'camera' ? 'Taken at the assessment' : 'Photograph')) ?></figcaption>
+            </figure>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- ── Signatures ───────────────────────────────────────────────────────── -->
     <div class="row g-5 mt-4 pt-3" style="border-top:1px solid #f1f5f9">
         <div class="col-6">
@@ -368,5 +414,12 @@ function filled($v): bool { return isset($v) && trim((string)$v) !== ''; }
     <?= termsOfBusinessHtml(['sign' => true, 'client' => (string)($a['client_name'] ?? ''), 'ref' => (string)$a['assessment_number']]) ?>
 
 </div><!-- /print-wrapper -->
+<?php if ($autoPrint): ?>
+<script>
+// Opened from Print or Download PDF: bring up the print window once the
+// photographs have loaded, so none of them is missing from the page.
+window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 350); });
+</script>
+<?php endif; ?>
 </body>
 </html>

@@ -436,7 +436,7 @@ include __DIR__ . '/../../includes/header.php';
     <div class="card-body p-0">
         <div class="alert alert-info rounded-0 mb-0 py-2 px-4 border-0 border-bottom small">
             <i class="fa fa-info-circle me-1"></i>
-            Changes take effect at the user's next page load. <strong>Delete</strong> is always Admin-only regardless of these settings.
+            Changes take effect at the user's next page load. <strong>Delete</strong> is Admin-only regardless of these settings, except that a Workshop Manager may delete the workshop's own records (never cars or parts stock).
         </div>
         <div class="table-responsive">
             <table class="table table-hover mb-0" style="font-size:13.5px">

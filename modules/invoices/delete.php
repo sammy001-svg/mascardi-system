@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
-requireLogin();
-requireRole('admin');
+requireDelete('invoices', BASE_URL . '/modules/invoices/index.php');
 $db = getDB();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -16,9 +15,6 @@ if (!$inv) {
 }
 
 // Block deletion if confirmed payments exist — those funds are real records
-$confirmedPayments = (int)$db->prepare("SELECT COUNT(*) FROM payments WHERE invoice_id = ? AND status = 'confirmed'")
-    ->execute([$id]) ? $db->query("SELECT COUNT(*) FROM payments WHERE invoice_id = {$id} AND status = 'confirmed'")->fetchColumn() : 0;
-
 $stmt2 = $db->prepare("SELECT COUNT(*) FROM payments WHERE invoice_id = ? AND status = 'confirmed'");
 $stmt2->execute([$id]);
 $confirmedPayments = (int)$stmt2->fetchColumn();
@@ -36,6 +32,7 @@ try {
     $db->prepare("DELETE FROM invoice_items WHERE invoice_id = ?")->execute([$id]);
     $db->prepare("DELETE FROM invoices WHERE id = ?")->execute([$id]);
     $db->commit();
+    logActivity('delete', 'invoices', $id, 'Deleted invoice ' . $inv['invoice_number']);
     setFlash('success', 'Invoice ' . $inv['invoice_number'] . ' deleted.');
 } catch (\Throwable $e) {
     if ($db->inTransaction()) $db->rollBack();

@@ -166,7 +166,7 @@ include __DIR__ . '/../../includes/header.php';
                     <td><span class="badge bg-<?= $statusColors[$b['status']] ?? 'secondary' ?>"><?= ucwords(str_replace('_',' ',$b['status'])) ?></span></td>
                     <td>
                         <a href="view.php?id=<?= $b['id'] ?>" class="btn btn-xs btn-outline-primary"><i class="fa fa-eye"></i></a>
-                        <?php if (hasRole('admin')): ?>
+                        <?php if (canDelete('service_bookings')): ?>
                         <a href="delete.php?id=<?= $b['id'] ?>" class="btn btn-xs btn-outline-danger"
                            onclick="return confirm('Delete booking <?= e($b['booking_number']) ?>? This cannot be undone.')">
                             <i class="fa fa-trash"></i>

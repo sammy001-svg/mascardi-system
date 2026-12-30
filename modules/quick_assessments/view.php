@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/_schema.php';
+require_once __DIR__ . '/../../includes/images.php';
 requireLogin();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -57,6 +58,18 @@ if (isset($_GET['action']) && $_GET['action'] === 'check_in') {
 }
 
 $pageTitle = ($isCs ? 'CS' : 'QA') . " — {$a['assessment_number']}";
+$photos    = qaImages($db, $id);
+$canEdit   = qaCanWrite($isCs);
+
+// The job card raised from this assessment, if there is one: the next step of
+// the workshop's flow, so it is offered here as it is on the other checks.
+$job = null;
+try {
+    $jq = $db->prepare("SELECT id, job_number, status FROM workshop_jobs WHERE quick_assessment_id = ? ORDER BY id DESC LIMIT 1");
+    $jq->execute([$id]);
+    $job = $jq->fetch(PDO::FETCH_ASSOC) ?: null;
+} catch (\Throwable $_) { /* the column arrives with includes/workflow.php */ }
+$jobCarId = (int)($workshopCarId ?: 0);
 include __DIR__ . '/../../includes/header.php';
 
 $conditionMeta = [
@@ -88,7 +101,7 @@ $checkItems = [
             <?php if ($isCs): ?><span class="badge me-1" style="background:#7c3aed;font-size:12px"><i class="fa fa-user-check me-1"></i>CS</span><?php endif; ?>
             <?= e(qaTitle($a)) ?>: <?= e($a['assessment_number']) ?>
         </h5>
-        <div class="text-muted small">Recorded on <?= fmtDate($a['assessment_date']) ?> · print it for the customer to sign, with the Terms of Business</div>
+        <div class="text-muted small">Recorded on <?= fmtDate($a['assessment_date']) ?><?= $photos ? ' · ' . count($photos) . ' photograph' . (count($photos) === 1 ? '' : 's') : '' ?> · print it or download it as a PDF for the customer to sign, with the Terms of Business</div>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($workshopCarStatus === 'in_workshop'): ?>
@@ -102,13 +115,24 @@ $checkItems = [
             <i class="fa fa-screwdriver-wrench me-1"></i>Check In to Workshop
         </a>
         <?php endif; ?>
+        <?php if ($job && canAccess('jobs')): ?>
+        <a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$job['id'] ?>" class="btn btn-sm btn-outline-primary" title="The job card raised from this assessment">
+            <i class="fa fa-toolbox me-1"></i><?= e($job['job_number'] ?: 'Job card') ?>
+        </a>
+        <?php elseif ($jobCarId && canAccess('jobs') && canWrite('jobs')): ?>
+        <a href="<?= BASE_URL ?>/modules/jobs/add.php?car_id=<?= $jobCarId ?>&amp;quick_assessment_id=<?= $id ?><?= !empty($a['service_booking_id']) ? '&amp;booking_id=' . (int)$a['service_booking_id'] : '' ?>"
+           class="btn btn-sm btn-outline-primary">
+            <i class="fa fa-toolbox me-1"></i>Create Job Card
+        </a>
+        <?php endif; ?>
         <a href="<?= e(qaListUrl($a)) ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
-        <a href="print.php?id=<?= $id ?>" target="_blank" class="btn btn-sm btn-primary"><i class="fa fa-print me-1"></i>Print for signature</a>
-        <?php if (qaCanWrite($isCs)): ?>
+        <a href="print.php?id=<?= $id ?>&amp;print=1" target="_blank" class="btn btn-sm btn-outline-dark" title="Print the report, with the Terms of Business, for the customer to sign"><i class="fa fa-print me-1"></i>Print</a>
+        <a href="print.php?id=<?= $id ?>&amp;pdf=1" target="_blank" class="btn btn-sm btn-primary" title="Opens the report: choose Save as PDF in the print window"><i class="fa fa-file-pdf me-1"></i>Download PDF</a>
+        <?php if ($canEdit): ?>
         <a href="<?= e(qaEditUrl($a)) ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
         <?php endif; ?>
-        <?php if (canEditDelete()): ?>
-        <a href="delete.php?id=<?= $a['id'] ?>" class="btn btn-sm btn-outline-danger confirm-delete"><i class="fa fa-trash"></i></a>
+        <?php if (qaCanDelete($isCs)): ?>
+        <a href="delete.php?id=<?= $a['id'] ?>" class="btn btn-sm btn-outline-danger confirm-delete" title="Delete this assessment and its photographs"><i class="fa fa-trash"></i></a>
         <?php endif; ?>
     </div>
 </div>
@@ -209,6 +233,49 @@ $checkItems = [
 
             </div>
         </div>
+
+        <!-- Photographs of the vehicle as found -->
+        <div class="card mb-4" id="qaPhotos">
+            <div class="card-header bg-white fw-bold d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                <span><i class="fa fa-camera me-2 text-primary"></i>Photographs
+                    <?php if ($photos): ?><span class="badge bg-secondary ms-1"><?= count($photos) ?></span><?php endif; ?></span>
+                <?php if ($canEdit): ?>
+                <a href="<?= e(qaEditUrl($a)) ?>#asPhotoCard" class="btn btn-xs btn-outline-primary"><i class="fa fa-plus me-1"></i><?= $photos ? 'Add or remove' : 'Add photographs' ?></a>
+                <?php endif; ?>
+            </div>
+            <div class="card-body">
+                <?php if ($photos): ?>
+                <div class="qa-view-grid">
+                    <?php foreach ($photos as $ph): ?>
+                    <figure class="qa-view-photo">
+                        <a href="<?= e(imgBestUrl('assessments', $ph['file_path'])) ?>" target="_blank" title="Open full size">
+                            <img src="<?= e(thumbUrl('assessments', $ph['file_path'])) ?>"
+                                 srcset="<?= e(imgSrcset('assessments', $ph['file_path'])) ?>"
+                                 sizes="(max-width: 600px) 45vw, 220px"
+                                 alt="<?= e($ph['caption'] ?: 'Assessment photograph') ?>"
+                                 width="220" height="165" loading="lazy">
+                        </a>
+                        <?php if ($ph['source'] === 'camera'): ?>
+                        <span class="qa-view-src" title="Taken with the device camera at the time of the assessment"><i class="fa fa-camera"></i></span>
+                        <?php endif; ?>
+                        <?php if ($ph['caption']): ?><figcaption><?= e($ph['caption']) ?></figcaption><?php endif; ?>
+                    </figure>
+                    <?php endforeach; ?>
+                </div>
+                <?php else: ?>
+                <div class="text-muted small fst-italic">No photographs attached.<?= $canEdit ? ' Add them from the device, or take them with its camera, so the report shows the vehicle as it was found.' : '' ?></div>
+                <?php endif; ?>
+            </div>
+        </div>
+        <style>
+        .qa-view-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+        .qa-view-photo { position: relative; margin: 0; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--surface-alt); }
+        .qa-view-photo img { display: block; width: 100%; height: 150px; object-fit: cover; transition: transform .25s ease; }
+        .qa-view-photo a { display: block; overflow: hidden; }
+        .qa-view-photo a:hover img { transform: scale(1.04); }
+        .qa-view-photo figcaption { padding: 7px 9px; font-size: 12px; color: var(--text-2); border-top: 1px solid var(--border); word-break: break-word; }
+        .qa-view-src { position: absolute; top: 8px; left: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: rgba(15,23,42,.72); color: #fff; font-size: 11px; }
+        </style>
 
     </div>
 

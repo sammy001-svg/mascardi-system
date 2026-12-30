@@ -121,6 +121,12 @@ include __DIR__ . '/../../includes/header.php';
         <a href="index.php" class="btn btn-sm btn-outline-secondary">
             <i class="fa fa-arrow-left me-1"></i>Back
         </a>
+        <?php if (canDelete('inspections')): ?>
+        <a href="delete.php?id=<?= $id ?>" class="btn btn-sm btn-outline-danger"
+           onclick="return confirm('Delete this inspection checklist and all its items? This cannot be undone.')">
+            <i class="fa fa-trash me-1"></i>Delete
+        </a>
+        <?php endif; ?>
     </div>
 </div>
 

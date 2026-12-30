@@ -1,6 +1,7 @@
 <?php
 /**
- * Delete a workshop job card — Super Admin only.
+ * Delete a workshop job card: administrators and the Workshop Manager
+ * (canDelete('jobs')).
  *
  * Job cards sit at the centre of the workshop paper trail, so this refuses to
  * delete one that still carries financial or procurement records:
@@ -15,8 +16,8 @@
 require_once __DIR__ . '/../../includes/functions.php';
 requireLogin();
 
-if (!isSuperAdmin()) {
-    setFlash('error', 'Only a Super Admin can delete job cards.');
+if (!canDelete('jobs')) {
+    setFlash('error', 'You do not have permission to delete job cards.');
     redirect(BASE_URL . '/modules/jobs/index.php');
 }
 

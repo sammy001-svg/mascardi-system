@@ -35,20 +35,25 @@ $stmt  = $db->prepare("
 $stmt->execute($filterType !== '' ? [$filterType] : []);
 $assessments = $stmt->fetchAll();
 
-/* Client Service Assessments are recorded on the Quick Assessment form now
-   (cs.php) and kept with the quick assessments, so the CS list shows those as
-   well as the ones recorded here before. */
+/* Client Service Assessments are recorded on their own form (cs.php, the form
+   that was the Quick Assessment) and kept in quick_assessments, so the CS list
+   shows those as well as the ones recorded here before. The Quick Assessment
+   is no longer on the workshop's menu, so the quick assessments made on that
+   form before it became the CS (numbered QA-) are listed here too, marked as
+   such: the workshop keeps every record of a client car's condition in one
+   place. Only the CS ones count as CS in the workshop's figures. */
 $quickCs = [];
+$qaPhotoN = [];
 if ($filterType === '' || $filterType === 'client_service') {
     require_once __DIR__ . '/../quick_assessments/_schema.php';
     qaEnsureSchema($db);
     try {
-        $quickCs = $db->query("SELECT qa.id, qa.assessment_number, qa.assessment_date, qa.car_make, qa.car_model, qa.car_registration,
+        $quickCs = $db->query("SELECT qa.id, qa.desk, qa.assessment_number, qa.assessment_date, qa.car_make, qa.car_model, qa.car_registration,
                                       qa.overall_condition, qa.check_mileage, qa.assessed_by, qa.client_name, c.chassis_number
                                  FROM quick_assessments qa LEFT JOIN cars c ON c.id = qa.car_id
-                                WHERE qa.desk = 'cs'
                              ORDER BY qa.assessment_date DESC, qa.id DESC")->fetchAll(PDO::FETCH_ASSOC);
     } catch (\Throwable $e) { $quickCs = []; }
+    $qaPhotoN = qaImageCounts($db, array_column($quickCs, 'id'));
 }
 
 include __DIR__ . '/../../includes/header.php';
@@ -105,15 +110,21 @@ $filterDesk = $filterType !== '' ? assessmentDeskByType($filterType) : null;
                     <td><?= e(trim($q['car_make'] . ' ' . $q['car_model'])) ?>
                         <?php if ($q['car_registration']): ?><span class="badge bg-dark ms-1" style="font-size:10px"><?= e($q['car_registration']) ?></span><?php endif; ?>
                         <?php if ($q['client_name']): ?><div class="text-muted small"><?= e($q['client_name']) ?></div><?php endif; ?></td>
-                    <td><span class="badge <?= $typeMeta['client_service'][1] ?>"><?= e($typeMeta['client_service'][0]) ?></span>
-                        <div class="text-muted small"><?= e($q['assessment_number']) ?></div></td>
+                    <td><?php if (($q['desk'] ?? '') === 'cs'): ?>
+                        <span class="badge <?= $typeMeta['client_service'][1] ?>"><?= e($typeMeta['client_service'][0]) ?></span>
+                        <?php else: ?>
+                        <span class="badge bg-light text-dark border" title="Recorded as a Quick Assessment, on the form the CS now uses">Quick Assessment</span>
+                        <?php endif; ?>
+                        <div class="text-muted small"><?= e($q['assessment_number']) ?>
+                            <?php if (!empty($qaPhotoN[$q['id']])): ?><span class="ms-1" title="Photographs attached"><i class="fa fa-camera"></i> <?= (int)$qaPhotoN[$q['id']] ?></span><?php endif; ?></div></td>
                     <td><?= statusBadge(qaConditionAsStatus($q['overall_condition'])) ?></td>
                     <td><?= is_numeric($q['check_mileage']) && (float)$q['check_mileage'] > 0 ? number_format((float)$q['check_mileage']) . ' km' : '—' ?></td>
                     <td class="text-muted small"><?= e($q['assessed_by'] ?: '—') ?></td>
                     <td>
                         <a href="<?= BASE_URL ?>/modules/quick_assessments/view.php?id=<?= (int)$q['id'] ?>" class="btn btn-xs btn-outline-primary"><i class="fa fa-eye"></i></a>
-                        <a href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$q['id'] ?>" target="_blank" class="btn btn-xs btn-outline-secondary" title="Print for signature"><i class="fa fa-print"></i></a>
-                        <?php if (canEditDelete()): ?>
+                        <a href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$q['id'] ?>&amp;print=1" target="_blank" class="btn btn-xs btn-outline-secondary" title="Print for signature"><i class="fa fa-print"></i></a>
+                        <a href="<?= BASE_URL ?>/modules/quick_assessments/print.php?id=<?= (int)$q['id'] ?>&amp;pdf=1" target="_blank" class="btn btn-xs btn-outline-danger" title="Download PDF"><i class="fa fa-file-pdf"></i></a>
+                        <?php if (qaCanDelete(($q['desk'] ?? '') === 'cs')): ?>
                         <a href="<?= BASE_URL ?>/modules/quick_assessments/delete.php?id=<?= (int)$q['id'] ?>" class="btn btn-xs btn-outline-danger confirm-delete"><i class="fa fa-trash"></i></a>
                         <?php endif; ?>
                     </td>
@@ -133,7 +144,7 @@ $filterDesk = $filterType !== '' ? assessmentDeskByType($filterType) : null;
                     <td class="text-muted small"><?= e($assessedBy) ?></td>
                     <td>
                         <a href="view.php?id=<?= $a['id'] ?>" class="btn btn-xs btn-outline-primary"><i class="fa fa-eye"></i></a>
-                        <?php if (canEditDelete()): ?>
+                        <?php if (canDelete('assessments')): ?>
                         <a href="delete.php?id=<?= $a['id'] ?>" class="btn btn-xs btn-outline-danger confirm-delete"><i class="fa fa-trash"></i></a>
                         <?php endif; ?>
                     </td>

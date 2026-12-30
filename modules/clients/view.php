@@ -301,7 +301,7 @@ wfRail(wfStepOf('clients'), wfContext(['client_id' => $id])); ?>
             <a href="edit.php?id=<?= $id ?>" class="acx-btn icon" title="Edit client"><i class="fa fa-pen"></i></a>
             <?php endif; ?>
             <a href="index.php" class="acx-btn icon" title="All clients"><i class="fa fa-arrow-left"></i></a>
-            <?php if (hasRole('admin')): ?>
+            <?php if (canDelete('clients')): ?>
             <a href="delete.php?id=<?= $id ?>" class="acx-btn icon danger" title="Delete client"
                onclick="return confirm('Permanently delete client &quot;<?= e($client['name']) ?>&quot;? This cannot be undone.')"><i class="fa fa-trash"></i></a>
             <?php endif; ?>

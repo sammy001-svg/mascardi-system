@@ -151,6 +151,12 @@ include __DIR__ . '/../../includes/header.php';
                         <a href="print.php?id=<?= $cl['id'] ?>" target="_blank" class="btn btn-xs btn-outline-secondary">
                             <i class="fa fa-print"></i>
                         </a>
+                        <?php if (canDelete('inspections')): ?>
+                        <a href="delete.php?id=<?= $cl['id'] ?>" class="btn btn-xs btn-outline-danger" title="Delete checklist"
+                           onclick="return confirm('Delete this inspection checklist and all its items? This cannot be undone.')">
+                            <i class="fa fa-trash"></i>
+                        </a>
+                        <?php endif; ?>
                     </div>
                 </td>
             </tr>

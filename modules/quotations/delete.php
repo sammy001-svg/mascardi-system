@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
-requireLogin();
-requireRole('admin');
+requireDelete('quotations', BASE_URL . '/modules/quotations/index.php');
 $db = getDB();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -22,6 +21,7 @@ try {
     $db->prepare("DELETE FROM quotation_items WHERE quotation_id = ?")->execute([$id]);
     $db->prepare("DELETE FROM quotations WHERE id = ?")->execute([$id]);
     $db->commit();
+    logActivity('delete', 'quotations', $id, 'Deleted quotation ' . $q['quotation_number']);
     setFlash('success', 'Quotation ' . $q['quotation_number'] . ' deleted.');
 } catch (\Throwable $e) {
     if ($db->inTransaction()) $db->rollBack();
