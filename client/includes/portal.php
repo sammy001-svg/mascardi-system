@@ -107,6 +107,7 @@ function cpStatus(string $s): array
         'waiting_parts' => ['Waiting for parts', 'orange'],
         'on_hold'       => ['On hold', 'slate'],
         'completed'     => ['Completed', 'emerald'],
+        'collected'     => ['Paid & collected', 'emerald'],
         'cancelled'     => ['Cancelled', 'slate'],
         // invoices and quotations
         'unpaid'        => ['Unpaid', 'rose'],
@@ -323,13 +324,22 @@ function cpBookings(PDO $db, int $cid, ?int $carId = null, ?int $limit = null): 
                           FROM service_bookings sb
                      LEFT JOIN cars c ON c.id = sb.car_id
                          WHERE sb.client_id = ?$carSql
-                      ORDER BY (sb.status IN ('completed','cancelled')) ASC, sb.created_at DESC, sb.id DESC"
+                      ORDER BY (sb.status IN ('completed','collected','cancelled')) ASC, sb.created_at DESC, sb.id DESC"
                       . ($limit ? ' LIMIT ' . (int)$limit : ''), $args);
 }
 
+/** The four steps a customer follows a booking through, as the workshop does
+ *  (includes/booking_status.php): [label, icon]. */
+function cpBookingSteps(): array
+{
+    return [['Booked', 'fa-calendar-check'], ['Accepted', 'fa-screwdriver-wrench'],
+            ['Completed', 'fa-flag-checkered'], ['Paid & collected', 'fa-circle-check']];
+}
+
 /**
- * Where a booking stands, in four steps the customer can follow:
- * received → confirmed → in the workshop → ready.
+ * Where a booking stands, in those four steps:
+ * booked → accepted (in the workshop) → completed (ready) → paid & collected.
+ * The booking's own status leads; the job card fills in while it catches up.
  * @return array{0:int, 1:string, 2:string} step index, label, tone
  */
 function cpBookingStage(array $b): array
@@ -337,12 +347,25 @@ function cpBookingStage(array $b): array
     $bs = (string)($b['status'] ?? 'pending');
     $js = (string)($b['job_status'] ?? '');
     if ($bs === 'cancelled') return [-1, 'Cancelled', 'slate'];
-    if ($bs === 'completed' || $js === 'completed') return [3, 'Ready / completed', 'emerald'];
-    if (in_array($js, ['in_progress', 'waiting_parts', 'on_hold', 'pending'], true)) {
-        return [2, match ($js) { 'waiting_parts' => 'In the workshop: waiting for parts', 'on_hold' => 'In the workshop: on hold', default => 'In the workshop' }, 'violet'];
+    if ($bs === 'collected') return [3, 'Paid & collected', 'emerald'];
+    if ($bs === 'completed' || $js === 'completed') return [2, 'Completed: ready for collection', 'teal'];
+    if (in_array($bs, ['accepted', 'in_progress'], true) || in_array($js, ['in_progress', 'waiting_parts', 'on_hold'], true)) {
+        return [1, match ($js) { 'waiting_parts' => 'Accepted: waiting for parts', 'on_hold' => 'Accepted: on hold', default => 'Accepted: in the workshop' }, 'violet'];
     }
-    if ($bs === 'confirmed') return [1, 'Confirmed', 'sky'];
-    return [0, 'Request received', 'amber'];
+    return [0, $bs === 'confirmed' ? 'Booked: confirmed' : 'Booked', 'amber'];
+}
+
+/** Still to come back to the customer: not cancelled or collected, and not a
+ *  car finished more than a month ago. */
+function cpBookingOpen(array $b): bool
+{
+    $bs = (string)($b['status'] ?? '');
+    if (in_array($bs, ['cancelled', 'collected'], true)) return false;
+    if ($bs === 'completed') {
+        $at = (string)($b['completed_at'] ?? '') ?: (string)($b['updated_at'] ?? '');
+        return $at !== '' && strtotime($at) >= strtotime('-30 days');
+    }
+    return true;
 }
 
 function cpAssessments(PDO $db, int $cid): array

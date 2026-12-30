@@ -1,12 +1,20 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/booking_status.php';
 requireLogin();
 canAccess('service_bookings') || die('Access denied.');
-$pageTitle = 'Service Bookings';
+$pageTitle  = 'Service Bookings';
+$pageStyles = ['booking_status.css'];
 $db   = getDB();
 $user = authUser();
 
+/* Every booking still on its way is brought up to date with its job cards and
+   invoices before the list is drawn: Pending → Accepted → Completed →
+   Paid & Collected (includes/booking_status.php). */
+bkSyncOpen($db);
+
 $fStatus   = $_GET['status'] ?? '';
+if ($fStatus !== '' && !isset(bkStages()[$fStatus])) $fStatus = '';
 $fSearch   = trim($_GET['q'] ?? '');
 $fRange    = $_GET['range'] ?? '';
 $fDateFrom = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['date_from'] ?? '') ? $_GET['date_from'] : '';
@@ -26,7 +34,7 @@ if ($fRange === 'today') {
 $where  = ['1=1'];
 $params = [];
 
-if ($fStatus)   { $where[] = 'sb.status = ?'; $params[] = $fStatus; }
+if ($fStatus)   { $where[] = 'sb.status IN (' . bkSqlIn(bkValues($fStatus)) . ')'; }
 if ($fSearch)  {
     $where[]  = '(sb.client_name LIKE ? OR sb.client_phone LIKE ? OR sb.booking_number LIKE ? OR ca.registration_number LIKE ? OR sb.car_registration LIKE ?)';
     $s = "%{$fSearch}%";
@@ -50,17 +58,38 @@ try {
     $bookings = $stmt->fetchAll();
 } catch (\Throwable $_) { $bookings = []; }
 
-$statusColors = ['pending'=>'warning','confirmed'=>'info','in_progress'=>'primary','completed'=>'success','cancelled'=>'danger'];
-$pending = array_filter($bookings, fn($b) => $b['status'] === 'pending');
+$pending = array_filter($bookings, fn($b) => bkStage($b['status']) === 'pending');
+
+/* How many bookings are at each stage, over every booking (not just the ones
+   the filters leave), so the counts read the same whatever is filtered. */
+$stageCounts = array_fill_keys(array_keys(bkStages()), 0);
+try {
+    foreach ($db->query("SELECT status, COUNT(*) n FROM service_bookings GROUP BY status")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $stageCounts[bkStage($r['status'])] += (int)$r['n'];
+    }
+} catch (\Throwable $_) {}
+$countLink = static function (string $stage) use ($fSearch, $fRange, $fDateFrom, $fDateTo, $fStatus): string {
+    $q = array_filter(['status' => $fStatus === $stage ? '' : $stage, 'q' => $fSearch, 'range' => $fRange,
+                       'date_from' => $fDateFrom, 'date_to' => $fDateTo], static fn($v) => $v !== '');
+    return 'index.php' . ($q ? '?' . http_build_query($q) : '');
+};
 
 include __DIR__ . '/../../includes/header.php';
 ?>
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <div>
         <h5 class="mb-1"><i class="fa fa-calendar-check me-2 text-primary"></i>Service Bookings</h5>
-        <div class="text-muted small"><?= count($pending) ?> pending booking<?= count($pending) !== 1 ? 's' : '' ?></div>
+        <div class="text-muted small"><?= count($pending) ?> pending booking<?= count($pending) !== 1 ? 's' : '' ?> · the status moves on its own as each car is checked in, completed and paid for</div>
     </div>
     <a href="add.php" class="btn btn-primary btn-sm"><i class="fa fa-plus me-1"></i>New Booking</a>
+</div>
+
+<div class="bks-counts" aria-label="Bookings at each stage">
+    <?php foreach (bkStages() as $k => $m): ?>
+    <a class="bks-count t-<?= $m['tone'] ?><?= $fStatus === $k ? ' on' : '' ?>" href="<?= e($countLink($k)) ?>" title="<?= e($m['hint']) ?>">
+        <i class="fa <?= $m['icon'] ?>" aria-hidden="true"></i><?= e($m['label']) ?> <b><?= number_format($stageCounts[$k]) ?></b>
+    </a>
+    <?php endforeach; ?>
 </div>
 
 <form method="GET" class="card card-body mb-3 py-2">
@@ -73,8 +102,8 @@ include __DIR__ . '/../../includes/header.php';
             <label class="form-label mb-1 text-muted" style="font-size:11px;font-weight:600">Status</label>
             <select name="status" class="form-select form-select-sm">
                 <option value="">All Statuses</option>
-                <?php foreach (['pending','confirmed','in_progress','completed','cancelled'] as $st): ?>
-                <option value="<?= $st ?>" <?= $fStatus === $st ? 'selected' : '' ?>><?= ucfirst(str_replace('_', ' ', $st)) ?></option>
+                <?php foreach (bkStages() as $st => $m): ?>
+                <option value="<?= $st ?>" <?= $fStatus === $st ? 'selected' : '' ?>><?= e($m['label']) ?></option>
                 <?php endforeach; ?>
             </select>
         </div>
@@ -121,7 +150,7 @@ include __DIR__ . '/../../includes/header.php';
 <?php if (count($pending)): ?>
 <div class="alert alert-warning d-flex align-items-center gap-2 mb-3">
     <i class="fa fa-bell"></i>
-    <span><?= count($pending) ?> service booking<?= count($pending)!==1?'s':'' ?> awaiting confirmation.</span>
+    <span><?= count($pending) ?> booking<?= count($pending)!==1?'s':'' ?> still Pending: booked, with the car not yet checked in on a job card.</span>
 </div>
 <?php endif; ?>
 
@@ -163,7 +192,15 @@ include __DIR__ . '/../../includes/header.php';
                     </td>
                     <td class="text-muted small"><?= e($b['service_type'] ?? '—') ?></td>
                     <td class="text-muted small"><?= $b['preferred_date'] ? fmtDate($b['preferred_date']) : '—' ?></td>
-                    <td><span class="badge bg-<?= $statusColors[$b['status']] ?? 'secondary' ?>"><?= ucwords(str_replace('_',' ',$b['status'])) ?></span></td>
+                    <?php
+                    $bStage = bkStage($b['status']);
+                    $bSince = ['accepted' => $b['accepted_at'] ?? null, 'completed' => $b['completed_at'] ?? null,
+                               'collected' => $b['collected_at'] ?? null][$bStage] ?? null;
+                    ?>
+                    <td data-order="<?= bkMeta($b['status'])['rank'] ?>">
+                        <?= bkBadge($b['status']) ?>
+                        <?php if ($bSince): ?><span class="bks-since">since <?= fmtDate($bSince) ?></span><?php endif; ?>
+                    </td>
                     <td>
                         <a href="view.php?id=<?= $b['id'] ?>" class="btn btn-xs btn-outline-primary"><i class="fa fa-eye"></i></a>
                         <?php if (canDelete('service_bookings')): ?>

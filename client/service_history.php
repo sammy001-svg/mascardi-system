@@ -13,7 +13,7 @@ $db  = getDB();
 $cars   = cpCars($db, $cid);
 $carId  = (int)($_GET['car'] ?? 0);
 if ($carId && !in_array($carId, array_map(static fn($c) => (int)$c['id'], $cars), true)) $carId = 0;
-$visits = array_values(array_filter(cpBookings($db, $cid, $carId ?: null), static fn($b) => $b['status'] === 'completed' || ($b['job_status'] ?? '') === 'completed'));
+$visits = array_values(array_filter(cpBookings($db, $cid, $carId ?: null), static fn($b) => in_array($b['status'], ['completed', 'collected'], true) || ($b['job_status'] ?? '') === 'completed'));
 
 // The invoice raised for each visit: the same car, within a month of it.
 $invoices = cpInvoices($db, $cid);

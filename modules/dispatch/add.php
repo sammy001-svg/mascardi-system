@@ -30,7 +30,7 @@ $cars      = $db->query("SELECT c.id, c.make, c.model, c.year, c.registration_nu
 $drivers   = $db->query("SELECT * FROM drivers WHERE status='active' ORDER BY name")->fetchAll();
 $clients   = $db->query("SELECT id, name, phone FROM clients WHERE status='active' ORDER BY name")->fetchAll();
 $locations = $db->query("SELECT * FROM locations WHERE status='active' ORDER BY name")->fetchAll();
-$bookings  = $db->query("SELECT sb.id, sb.booking_number, sb.client_name, c.make, c.model FROM service_bookings sb LEFT JOIN cars c ON c.id=sb.car_id WHERE sb.status NOT IN ('completed','cancelled') ORDER BY sb.created_at DESC LIMIT 100")->fetchAll();
+$bookings  = $db->query("SELECT sb.id, sb.booking_number, sb.client_name, c.make, c.model FROM service_bookings sb LEFT JOIN cars c ON c.id=sb.car_id WHERE sb.status NOT IN ('completed','collected','cancelled') ORDER BY sb.created_at DESC LIMIT 100")->fetchAll();
 $sales     = $db->query("SELECT cs.id, cs.sale_number, cs.buyer_name, c.make, c.model FROM car_sales cs JOIN cars c ON c.id=cs.car_id WHERE cs.status='active' AND cs.delivered_at IS NULL ORDER BY cs.created_at DESC LIMIT 100")->fetchAll();
 
 // ── POST handler ──────────────────────────────────────────────────────────────

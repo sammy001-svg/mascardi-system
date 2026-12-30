@@ -193,7 +193,7 @@ function crPlan(PDO $db, ?array $cfg = null): array
                                      COALESCE(NULLIF(c.client_id, 0), c.service_client_id) AS cid,
                                      (SELECT MAX(COALESCE(b.preferred_date, b.booking_date, DATE(b.created_at))) FROM service_bookings b
                                        WHERE b.car_id = c.id AND b.status = 'completed') AS last_svc,
-                                     (SELECT COUNT(*) FROM service_bookings b WHERE b.car_id = c.id AND b.status IN ('pending','confirmed','in_progress')) AS open_bk
+                                     (SELECT COUNT(*) FROM service_bookings b WHERE b.car_id = c.id AND b.status IN ('pending','confirmed','accepted','in_progress')) AS open_bk
                                 FROM cars c
                                WHERE (c.client_id > 0 OR c.service_client_id > 0)
                               HAVING last_svc IS NOT NULL AND open_bk = 0

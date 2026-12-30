@@ -18,7 +18,10 @@
  *
  *   job card   by its booking (workshop_jobs.booking_id), its CS
  *              (quick_assessment_id) or its checklist assessment
- *              (assessment_id, where that assessment names the booking)
+ *              (assessment_id, where that assessment names the booking);
+ *              and, for a booking with none of those, a job card raised on
+ *              the same car without a booking, within 30 days of the booking
+ *              (vsAdoptJobs)
  *   quotation  by its job card
  *   LPO        by its job card, its quotation or its parts request
  *   invoice    by its job card or its quotation
@@ -111,6 +114,79 @@ function vsStatuses(): array
 }
 
 /**
+ * The job cards a booking is taken to own although nothing links them to it.
+ *
+ * A job card opened straight from the vehicle, rather than from the booking,
+ * its CS or its assessment, carries no booking. When a booking has no job card
+ * of its own, the car's unlinked job cards raised from the day before it was
+ * booked to 30 days after are taken to be its own, which is what the floor did
+ * with the car it booked in. Each such job card goes to one booking only: the
+ * latest booking of that car whose window it falls in. A job card that names
+ * another booking, through its CS or its assessment, is never taken.
+ *
+ * @param array $bookings visit key => service_bookings row (with car_id)
+ * @return array visit key => list of job rows
+ */
+function vsAdoptJobs(PDO $db, array $bookings, bool $hasJQ): array
+{
+    $cars = vsIn(array_map(static fn($b) => (int)($b['car_id'] ?? 0), $bookings));
+    if ($cars === '0') return [];
+    try {
+        $jobs = $db->query("SELECT j.id, j.job_number, j.car_id, j.status, j.start_date, j.end_date, j.assessment_id, j.booking_id,
+                                   " . ($hasJQ ? 'j.quick_assessment_id' : 'NULL AS quick_assessment_id') . ",
+                                   j.created_at, m.name AS mechanic
+                              FROM workshop_jobs j LEFT JOIN mechanics m ON m.id = j.mechanic_id
+                             WHERE j.car_id IN ($cars) AND (j.booking_id IS NULL OR j.booking_id = 0)
+                               AND j.status <> 'cancelled'
+                          ORDER BY j.id")->fetchAll(PDO::FETCH_ASSOC);
+        if (!$jobs) return [];
+
+        // Job cards that belong to another booking through their CS or assessment.
+        $tiedQa = $tiedCa = [];
+        $qaIds = vsIn(array_column($jobs, 'quick_assessment_id'));
+        if ($qaIds !== '0') {
+            foreach ($db->query("SELECT id FROM quick_assessments WHERE id IN ($qaIds) AND service_booking_id > 0")->fetchAll(PDO::FETCH_COLUMN) as $id) $tiedQa[(int)$id] = true;
+        }
+        $caIds = vsIn(array_column($jobs, 'assessment_id'));
+        if ($caIds !== '0' && vsHasCol($db, 'car_assessments', 'booking_id')) {
+            foreach ($db->query("SELECT id FROM car_assessments WHERE id IN ($caIds) AND booking_id > 0")->fetchAll(PDO::FETCH_COLUMN) as $id) $tiedCa[(int)$id] = true;
+        }
+
+        // Every live booking of these cars: where one visit's window ends and the next begins.
+        $all = $db->query("SELECT id, car_id, booking_date, created_at FROM service_bookings
+                            WHERE car_id IN ($cars) AND (status IS NULL OR status <> 'cancelled')")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e) { error_log('vsAdoptJobs: ' . $e->getMessage()); return []; }
+
+    $keysOf = [];
+    foreach ($bookings as $k => $b) $keysOf[(int)$b['id']][] = $k;
+    $byCar = [];
+    foreach ($all as $b) {
+        $start = substr((string)($b['booking_date'] ?: $b['created_at']), 0, 10);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $start)) continue;
+        $byCar[(int)$b['car_id']][] = [
+            'id'    => (int)$b['id'],
+            'start' => $start,
+            'from'  => date('Y-m-d', strtotime($start . ' -1 day')),
+            'to'    => date('Y-m-d', strtotime($start . ' +30 days')),
+        ];
+    }
+    foreach ($byCar as &$list) usort($list, static fn($a, $b) => [$a['start'], $a['id']] <=> [$b['start'], $b['id']]);
+    unset($list);
+
+    $out = [];
+    foreach ($jobs as $j) {
+        if (!empty($tiedQa[(int)$j['quick_assessment_id']]) || !empty($tiedCa[(int)$j['assessment_id']])) continue;
+        $d = substr((string)$j['created_at'], 0, 10);
+        $owner = null;
+        foreach ($byCar[(int)$j['car_id']] ?? [] as $o) {
+            if ($o['from'] <= $d && $d <= $o['to']) $owner = $o['id'];   // sorted, so the latest wins
+        }
+        foreach ($keysOf[$owner] ?? [] as $k) $out[$k][] = $j;
+    }
+    return $out;
+}
+
+/**
  * Everything on a set of visits, gathered in one pass.
  *
  * @param array $visits  from vsBookingVisit()/vsBlank(), each with a unique key
@@ -192,6 +268,23 @@ function vsCollect(PDO $db, array $visits): array
             $keysOf($by['ca'], $r['assessment_id']), $keysOf($by['car'], $r['car_id'])));
         $jobKeys[(int)$r['id']] = $keys;
         foreach ($keys as $k) $out[$k]['jobs'][(int)$r['id']] = $r;
+    }
+
+    /* ── Job cards raised on the car and never tied to its booking ──────── */
+    $orphans = [];
+    foreach ($visits as $v) {
+        if (!empty($v['booking']) && (int)($v['booking']['car_id'] ?? 0) > 0 && empty($v['whole_car']) && !$out[$v['key']]['jobs']) {
+            $orphans[$v['key']] = $v['booking'];
+        }
+    }
+    if ($orphans && $hasJB && vsHasCol($db, 'workshop_jobs', 'created_at')) {
+        foreach (vsAdoptJobs($db, $orphans, $hasJQ) as $k => $rows) {
+            foreach ($rows as $r) {
+                $r['adopted'] = true;
+                $out[$k]['jobs'][(int)$r['id']] = $r;
+                $jobKeys[(int)$r['id']] = array_values(array_unique(array_merge($jobKeys[(int)$r['id']] ?? [], [$k])));
+            }
+        }
     }
     $J = vsIn(array_keys($jobKeys));
 

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/portal_auth.php';
+require_once __DIR__ . '/../includes/booking_status.php';
 $pageTitle = 'Dashboard';
 $db     = getDB();
 $client = portalClient();
@@ -30,7 +31,7 @@ $vehicles = $db->prepare("SELECT * FROM cars WHERE client_id=? ORDER BY created_
 $vehicles->execute([$cid]); $vehicles = $vehicles->fetchAll();
 
 // Active bookings count
-$activeBk = $db->prepare("SELECT COUNT(*) FROM service_bookings WHERE client_id=? AND status IN ('pending','confirmed','in_progress')");
+$activeBk = $db->prepare("SELECT COUNT(*) FROM service_bookings WHERE client_id=? AND status IN ('pending','confirmed','accepted','in_progress')");
 $activeBk->execute([$cid]); $activeBk = (int)$activeBk->fetchColumn();
 
 // Recent bookings
@@ -179,7 +180,7 @@ include __DIR__ . '/header.php';
                             <div class="fw-semibold small"><?= e($bk['booking_number']) ?></div>
                             <div style="font-size:11.5px;color:#64748b"><?= fmtDate($bk['preferred_date'] ?: $bk['booking_date']) ?></div>
                         </div>
-                        <?= statusBadge($bk['status']) ?>
+                        <?= bkBadge($bk['status']) ?>
                     </div>
                     <?php if ($bk['service_type']): ?>
                     <div style="font-size:12px;color:#94a3b8;margin-top:3px"><?= e($bk['service_type']) ?></div>

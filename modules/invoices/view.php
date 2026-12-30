@@ -45,6 +45,9 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['send_email'])){
 if(isset($_GET['status'])){
     canWrite('invoices') || die('Permission denied.');
     $db->prepare("UPDATE invoices SET status=? WHERE id=?")->execute([$_GET['status'],$id]);
+    // Marked paid (or back): the car's booking follows (includes/booking_status.php).
+    require_once __DIR__ . '/../../includes/booking_status.php';
+    bkSyncForInvoice($db, $id, 'invoice ' . $inv['invoice_number'] . ' marked ' . preg_replace('/[^a-z_]/', '', (string)$_GET['status']));
     redirect('view.php?id='.$id);
 }
 

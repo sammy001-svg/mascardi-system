@@ -120,12 +120,6 @@ function wkNav(): array
         ['key' => 'service_bookings', 'label' => 'Service Bookings', 'icon' => 'fa-calendar-check',
          'url' => $b . '/modules/service_bookings/index.php', 'match' => '/modules/service_bookings/'],
 
-        /* Imported cars arriving from the port, before their first check. The
-           admin portal's Operations menu used to carry this and the two checks
-           below; they are the workshop's, so they live here now. */
-        ['key' => 'intake',        'label' => 'Mombasa Intake',   'icon' => 'fa-anchor',
-         'url' => $b . '/modules/intake/index.php',         'match' => '/modules/intake/'],
-
         /* The four checks the workshop carries out, under the names the floor
            uses for them. Three of the four already existed in the system under
            their long names — the list page calls `arrival` a Vehicle Intake

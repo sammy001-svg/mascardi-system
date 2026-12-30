@@ -22,7 +22,6 @@ $moduleGroups = [
         ['key' => 'inspections',        'label' => 'Inspections',         'icon' => 'fa-clipboard-list'],
     ],
     'Logistics' => [
-        ['key' => 'intake',             'label' => 'Mombasa Intake',      'icon' => 'fa-anchor'],
         ['key' => 'assessments',        'label' => 'Assessments',         'icon' => 'fa-clipboard-check'],
         ['key' => 'quick_assessments',  'label' => 'Quick Assessment',    'icon' => 'fa-magnifying-glass-chart'],
     ],
@@ -358,7 +357,6 @@ function permDesc(string $key): string {
         'car_documents'    => 'Manage vehicle documents and paperwork',
         'car_costs'        => 'View vehicle import and running costs (read-only)',
         'inspections'      => 'Conduct and record vehicle inspections',
-        'intake'           => 'Record and confirm Mombasa port arrivals',
         'assessments'      => 'Conduct and view vehicle assessments',
         'quick_assessments'=> 'Perform quick walk-in vehicle assessments',
         'jobs'             => 'Create and manage workshop job cards',
@@ -395,7 +393,7 @@ function permDesc(string $key): string {
             write:  []
         },
         general_manager: {
-            access: ['cars','mechanics','drivers','intake','assessments','jobs','parts_requests','issues',
+            access: ['cars','mechanics','drivers','assessments','jobs','parts_requests','issues',
                      'quick_assessments','lpo','inventory','suppliers','car_documents','car_costs',
                      'inspections','attendance','payroll','chat','reports','clients','service_bookings',
                      'crm','payments','invoices','quotations','sales','installments','expenses'],

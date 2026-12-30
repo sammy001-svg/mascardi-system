@@ -376,7 +376,7 @@ function canAccess(string $module): bool {
     $map = [
         // ── Management ─────────────────────────────────────────────────────────
         'general_manager'   => [
-            'cars','mechanics','drivers','intake','assessments','jobs','parts_requests','issues',
+            'cars','mechanics','drivers','assessments','jobs','parts_requests','issues',
             'quick_assessments','lpo','inventory','suppliers','car_documents','car_costs',
             'inspections','attendance','payroll','hr','chat','reports','clients','service_bookings',
             'crm','payments','invoices','quotations','sales','installments','expenses','imports','trade_in','meetings',
@@ -495,7 +495,7 @@ function canAccess(string $module): bool {
 
         // ── Legacy ─────────────────────────────────────────────────────────────
         'manager'           => [
-            'cars','mechanics','drivers','intake','assessments','jobs','quotations','invoices',
+            'cars','mechanics','drivers','assessments','jobs','quotations','invoices',
             'lpo','inventory','suppliers','reports','parts_requests','clients','service_bookings',
             'issues','chat','car_documents','crm','car_costs','installments','expenses',
             'inspections','attendance','payroll','hr','quick_assessments','sales',
@@ -554,7 +554,7 @@ function canWrite(string $module): bool {
         'inventory_manager' => ['inventory','suppliers','lpo','parts_requests','meetings'],
         'procurement_officer' => ['lpo','suppliers','inventory','parts_requests','meetings'],
         'hr_manager'        => ['hr','attendance','payroll','team','meetings','callcenter'],
-        'manager'           => ['cars','jobs','assessments','mechanics','drivers','inventory','parts_requests','intake','issues','lpo','quotations','invoices','clients','service_bookings','car_documents','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales','crm','imports','meetings','callcenter','whatsapp','logbook_transfers'],
+        'manager'           => ['cars','jobs','assessments','mechanics','drivers','inventory','parts_requests','issues','lpo','quotations','invoices','clients','service_bookings','car_documents','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales','crm','imports','meetings','callcenter','whatsapp','logbook_transfers'],
     ];
     $role = authRole();
     return in_array($module, $map[$role] ?? []);

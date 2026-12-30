@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/booking_status.php';
 requireRole('supervisor');
 $pageTitle = 'Service Bookings';
 $db    = getDB();
+bkSyncOpen($db, 120);   // statuses follow the workshop records (includes/booking_status.php)
 $locId = supervisorLocationId();
 
 if (!$locId) { header('Location: ' . BASE_URL . '/modules/supervisor/dashboard.php'); exit; }
@@ -12,6 +14,7 @@ $location->execute([$locId]);
 $locName = $location->fetchColumn() ?: 'Location';
 
 $fStatus   = $_GET['status'] ?? '';
+if ($fStatus !== '' && !isset(bkStages()[$fStatus])) $fStatus = '';
 $fSearch   = trim($_GET['q'] ?? '');
 $fRange    = $_GET['range'] ?? '';
 $fDateFrom = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['date_from'] ?? '') ? $_GET['date_from'] : '';
@@ -44,8 +47,7 @@ $whereClauses = [
 $params = [];
 
 if ($fStatus !== '') {
-    $whereClauses[] = "sb.status = ?";
-    $params[] = $fStatus;
+    $whereClauses[] = "sb.status IN (" . bkSqlIn(bkValues($fStatus)) . ")";
 }
 if ($fSearch !== '') {
     $whereClauses[] = "(sb.client_name LIKE ? OR sb.client_phone LIKE ? OR sb.booking_number LIKE ? OR c.registration_number LIKE ? OR sb.car_registration LIKE ?)";
@@ -104,8 +106,8 @@ include __DIR__ . '/../../includes/header.php';
             <label class="form-label mb-1 text-muted" style="font-size:11px;font-weight:600">Status</label>
             <select name="status" class="form-select form-select-sm">
                 <option value="">All Statuses</option>
-                <?php foreach (['pending','confirmed','in_progress','completed','cancelled'] as $st): ?>
-                <option value="<?= $st ?>" <?= $fStatus === $st ? 'selected' : '' ?>><?= ucfirst(str_replace('_', ' ', $st)) ?></option>
+                <?php foreach (bkStages() as $st => $m): ?>
+                <option value="<?= $st ?>" <?= $fStatus === $st ? 'selected' : '' ?>><?= e($m['label']) ?></option>
                 <?php endforeach; ?>
             </select>
         </div>
@@ -178,7 +180,7 @@ include __DIR__ . '/../../includes/header.php';
                         </td>
                         <td class="small"><?= e(implode(', ', array_slice(explode(', ', $bk['service_type'] ?? ''), 0, 2))) ?></td>
                         <td class="small text-muted"><?= $bk['preferred_date'] ? fmtDate($bk['preferred_date'], 'd M Y') : '—' ?></td>
-                        <td><?= statusBadge($bk['status']) ?></td>
+                        <td><?= bkBadge($bk['status']) ?></td>
                     </tr>
                     <?php endforeach; ?>
                     <?php if (empty($bookings)): ?>

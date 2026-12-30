@@ -17,8 +17,8 @@ $open     = array_values(array_filter($leads, static fn($l) => $l['stage'] !== '
 $buy      = $open ? cpPurchase($db, $open[0]) : null;
 $bookings = cpBookings($db, $cid, null, 12);
 $inShop   = null;
-foreach ($bookings as $b) { if (cpBookingStage($b)[0] === 2) { $inShop = $b; break; } }
-$activeN  = count(array_filter($bookings, static fn($b) => !in_array($b['status'], ['completed', 'cancelled'], true)));
+foreach ($bookings as $b) { if (in_array(cpBookingStage($b)[0], [1, 2], true) && cpBookingOpen($b)) { $inShop = $b; break; } }
+$activeN  = count(array_filter($bookings, static fn($b) => cpBookingOpen($b)));
 $credit   = cpCredit($db, $cid);
 $nextDue  = null;
 foreach ($credit as $a) { if ($a['next'] && (!$nextDue || $a['next']['due_date'] < $nextDue['due_date'])) $nextDue = $a['next'] + ['ref' => $a['reference']]; }
@@ -103,7 +103,7 @@ include __DIR__ . '/includes/header.php';
     </div>
     <div class="cp-card-b">
         <div class="cp-steps">
-            <?php foreach ([['Received', 'fa-inbox'], ['Confirmed', 'fa-calendar-check'], ['In the workshop', 'fa-screwdriver-wrench'], ['Ready', 'fa-flag-checkered']] as $i => [$l, $ic]): ?>
+            <?php foreach (cpBookingSteps() as $i => [$l, $ic]): ?>
             <div class="cp-step <?= $i < $stage ? 'done' : ($i === $stage ? 'now' : '') ?>"><div class="dot"><i class="fa <?= $i < $stage ? 'fa-check' : $ic ?>"></i></div><div><b><?= e($l) ?></b></div></div>
             <?php endforeach; ?>
         </div>

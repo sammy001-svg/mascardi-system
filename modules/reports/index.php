@@ -151,34 +151,23 @@ $overdueInvoices = $db->query("
     LIMIT 10
 ")->fetchAll();
 
-// ── Vehicle lifecycle (days from intake to delivery) ─────────────────────────
-$lifecycleData = $db->prepare("
+// ── Vehicle lifecycle (days from being added to delivery) ────────────────────
+/* Stock cars only, counted from the day each was added to the system. (This
+   used to count from the Mombasa Intake record, a module since removed.) */
+$lifecycleData = $db->query("
     SELECT c.id, c.make, c.model, c.chassis_number,
-           ci.intake_date,
-           c.created_at AS added_date,
-           MAX(CASE WHEN c.status = 'delivered' THEN c.updated_at END) AS delivered_date,
-           DATEDIFF(COALESCE(MAX(CASE WHEN c.status = 'delivered' THEN c.updated_at END), NOW()), ci.intake_date) AS days_in_system
+           DATE(c.created_at) AS added_date,
+           DATEDIFF(CASE WHEN c.status = 'delivered' THEN c.updated_at ELSE NOW() END, c.created_at) AS days_in_system
     FROM cars c
-    LEFT JOIN car_intake ci ON ci.car_id = c.id
-    WHERE ci.intake_date IS NOT NULL
-    GROUP BY c.id, c.make, c.model, c.chassis_number, ci.intake_date, c.created_at
+    WHERE COALESCE(NULLIF(c.car_type, ''), 'inventory') = 'inventory'
     ORDER BY days_in_system DESC
     LIMIT 8
-");
-$lifecycleData->execute();
-$lifecycleData = $lifecycleData->fetchAll();
+")->fetchAll();
 
 $avgLifecycle = $db->query("
-    SELECT AVG(days) AS avg_days
-    FROM (
-        SELECT DATEDIFF(
-            COALESCE(MAX(CASE WHEN c.status = 'delivered' THEN c.updated_at END), NOW()),
-            MIN(ci.intake_date)
-        ) AS days
-        FROM cars c
-        JOIN car_intake ci ON ci.car_id = c.id
-        GROUP BY c.id
-    ) t
+    SELECT AVG(DATEDIFF(CASE WHEN c.status = 'delivered' THEN c.updated_at ELSE NOW() END, c.created_at))
+    FROM cars c
+    WHERE COALESCE(NULLIF(c.car_type, ''), 'inventory') = 'inventory'
 ")->fetchColumn();
 
 // ── Inventory turnover ────────────────────────────────────────────────────────
@@ -781,24 +770,24 @@ include __DIR__ . '/_nav.php';
     <div class="col-lg-6">
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <span><i class="fa fa-route me-2 text-primary"></i>Vehicle Lifecycle (Intake → Delivery)</span>
+                <span><i class="fa fa-route me-2 text-primary"></i>Vehicle Lifecycle (Added → Delivery)</span>
                 <?php if ($avgLifecycle): ?>
                 <span class="badge bg-info">Avg: <?= round((float)$avgLifecycle) ?> days</span>
                 <?php endif; ?>
             </div>
             <div class="card-body p-0">
                 <table class="table table-hover mb-0">
-                    <thead><tr><th class="ps-3">Vehicle</th><th>Chassis</th><th>Intake Date</th><th class="text-end pe-3">Days in System</th></tr></thead>
+                    <thead><tr><th class="ps-3">Vehicle</th><th>Chassis</th><th>Date Added</th><th class="text-end pe-3">Days in System</th></tr></thead>
                     <tbody>
                         <?php if (empty($lifecycleData)): ?>
-                        <tr><td colspan="4" class="text-center text-muted py-4">No intake records found</td></tr>
+                        <tr><td colspan="4" class="text-center text-muted py-4">No stock cars found</td></tr>
                         <?php else: ?>
                         <?php foreach ($lifecycleData as $lv): ?>
                         <?php $daysColor = $lv['days_in_system'] > 90 ? 'danger' : ($lv['days_in_system'] > 45 ? 'warning' : 'success'); ?>
                         <tr>
                             <td class="ps-3 fw-medium small"><?= e($lv['make'] . ' ' . $lv['model']) ?></td>
                             <td><code style="font-size:10px"><?= e($lv['chassis_number']) ?></code></td>
-                            <td class="text-muted small"><?= fmtDate($lv['intake_date']) ?></td>
+                            <td class="text-muted small"><?= fmtDate($lv['added_date']) ?></td>
                             <td class="text-end pe-3">
                                 <span class="badge bg-<?= $daysColor ?>"><?= $lv['days_in_system'] ?> days</span>
                             </td>

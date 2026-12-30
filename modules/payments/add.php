@@ -156,6 +156,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $totalPaid = (float)$paidQ->fetchColumn();
                     $invStatus = $totalPaid >= (float)$invRow['total'] ? 'paid' : 'partial';
                     $db->prepare("UPDATE invoices SET status=?, amount_paid=? WHERE id=?")->execute([$invStatus, $totalPaid, $invoiceId]);
+                    // Paid in full: the car's booking becomes Paid & Collected (includes/booking_status.php).
+                    require_once __DIR__ . '/../../includes/booking_status.php';
+                    bkSyncForInvoice($db, (int)$invoiceId, 'payment ' . $payNum . ' recorded');
                 }
             }
             logActivity('create', 'payments', $newPayId, "Recorded payment {$payNum} — KES {$amount} via {$method} for {$clientName}");

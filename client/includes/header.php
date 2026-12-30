@@ -18,7 +18,7 @@ $__nav  = $cpNav ?? '';
 
 // What the menu needs: counts, and which sections this customer has at all.
 $__unread   = cpUnreadNotices($__db, $__cid);
-$__active   = (int)cpVal($__db, "SELECT COUNT(*) FROM service_bookings WHERE client_id = ? AND status NOT IN ('completed','cancelled')", [$__cid], 0);
+$__active   = (int)cpVal($__db, "SELECT COUNT(*) FROM service_bookings WHERE client_id = ? AND status NOT IN ('completed','collected','cancelled')", [$__cid], 0);
 $__hasBuy   = (int)cpVal($__db, "SELECT COUNT(*) FROM crm_leads WHERE client_id = ? AND stage IN ('reserved','import_order','delivered')", [$__cid], 0) > 0
            || (int)cpVal($__db, "SELECT COUNT(*) FROM consignments WHERE client_id = ?", [$__cid], 0) > 0;
 $__hasCred  = (int)cpVal($__db, "SELECT COUNT(*) FROM credit_agreements WHERE client_id = ? OR lead_id IN (SELECT id FROM crm_leads WHERE client_id = ?)", [$__cid, $__cid], 0) > 0;

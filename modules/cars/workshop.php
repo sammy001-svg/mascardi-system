@@ -66,6 +66,25 @@ if ($activeJob) {
 }
 
 // ── POST handlers ─────────────────────────────────────────────
+require_once __DIR__ . '/../../includes/booking_status.php';
+
+/* The car has left the workshop: its booking moves on from its records
+   (Completed, or Paid & Collected when the invoice is paid). A booking with
+   no job card to say so is marked Completed by hand, which is what this
+   button means; a cancelled one is left alone. */
+function wsBookingOutOfWorkshop(PDO $db, $booking, int $carId, string $why): void
+{
+    bkSyncForCar($db, $carId, $why);
+    if (!$booking) return;
+    $st = $db->prepare("SELECT status FROM service_bookings WHERE id = ?");
+    $st->execute([(int)$booking['id']]);
+    $now = (string)$st->fetchColumn();
+    if (bkStage($now) !== 'cancelled' && bkMeta($now)['rank'] < 2 && bkSetManual($db, (int)$booking['id'], 'completed')) {
+        logActivity('update', 'service_bookings', (int)$booking['id'],
+            ($booking['booking_number'] ?? 'Booking') . ' status ' . bkLabel($now) . ' → Completed: ' . $why);
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $canAct = canWrite('jobs') || canWrite('service_bookings');
@@ -74,10 +93,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'complete_service') {
         $db->prepare("UPDATE workshop_jobs SET status='completed', end_date=COALESCE(end_date,CURDATE()), updated_at=NOW() WHERE car_id=? AND status NOT IN ('completed','cancelled')")
            ->execute([$id]);
-        if ($booking) {
-            $db->prepare("UPDATE service_bookings SET status='completed', updated_at=NOW() WHERE id=?")->execute([$booking['id']]);
-        }
         $db->prepare("UPDATE cars SET status='completed', updated_at=NOW() WHERE id=?")->execute([$id]);
+        wsBookingOutOfWorkshop($db, $booking, $id, 'service marked complete');
         logActivity('update','cars',$id,"Service completed: {$car['make']} {$car['model']}");
         require_once __DIR__ . '/../../includes/notifications.php';
         notifyRoles(
@@ -94,10 +111,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'checkout') {
         $db->prepare("UPDATE workshop_jobs SET status='completed', end_date=COALESCE(end_date,CURDATE()), updated_at=NOW() WHERE car_id=? AND status NOT IN ('completed','cancelled')")
            ->execute([$id]);
-        if ($booking && !in_array($booking['status'], ['completed','cancelled'])) {
-            $db->prepare("UPDATE service_bookings SET status='completed', updated_at=NOW() WHERE id=?")->execute([$booking['id']]);
-        }
         $db->prepare("UPDATE cars SET status='completed', updated_at=NOW() WHERE id=?")->execute([$id]);
+        wsBookingOutOfWorkshop($db, $booking, $id, 'vehicle checked out of the workshop');
         logActivity('update','cars',$id,"Vehicle checked out of workshop: {$car['make']} {$car['model']}");
         setFlash('success','Vehicle checked out from the workshop successfully.');
         redirect(BASE_URL . '/modules/cars/index.php');
@@ -111,6 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $extra = $jstat === 'completed' ? ', end_date=COALESCE(end_date,CURDATE())' : '';
             $db->prepare("UPDATE workshop_jobs SET status=?{$extra}, updated_at=NOW() WHERE id=? AND car_id=?")
                ->execute([$jstat, $jid, $id]);
+            bkSyncForJob($db, $jid, 'job card saved as ' . str_replace('_', ' ', $jstat));
             setFlash('success','Job status updated.');
         }
         redirect('workshop.php?id='.$id);
@@ -130,8 +146,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ── Determine progress steps ──────────────────────────────────
 $isCheckedOut  = in_array($car['status'], ['completed','delivered','sold']);
-$isComplete    = $isCheckedOut || ($booking && $booking['status'] === 'completed');
-$hasJobRunning = $activeJob || ($booking && in_array($booking['status'], ['in_progress']));
+$isComplete    = $isCheckedOut || ($booking && in_array(bkStage($booking['status']), ['completed', 'collected'], true));
+$hasJobRunning = $activeJob || ($booking && bkStage($booking['status']) === 'accepted');
 $isCheckedIn   = $car['status'] === 'in_workshop' || $hasJobRunning;
 $hasAssessment = !empty($booking['qa_id']);
 $hasBooking    = !empty($booking);
@@ -415,7 +431,7 @@ $condColor = fn($v) => match($v) {
     <div class="card mb-4" style="border-top:3px solid #2563eb">
         <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
             <span><i class="fa fa-calendar-check me-2 text-primary"></i>Service Booking — <?= e($booking['booking_number']) ?></span>
-            <?= statusBadge($booking['status']) ?>
+            <?= bkBadge($booking['status']) ?>
         </div>
         <div class="card-body">
             <div class="row g-3">

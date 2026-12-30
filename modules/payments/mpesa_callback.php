@@ -111,6 +111,15 @@ try {
 
     $db->commit();
 
+    // Paid in full: the car's booking becomes Paid & Collected. Never allowed
+    // to get in the way of the payment itself, which is already saved.
+    if ($inv) {
+        try {
+            require_once __DIR__ . '/../../includes/booking_status.php';
+            bkSyncForInvoice($db, (int)$inv['id'], 'M-Pesa payment ' . $mpesaCode);
+        } catch (\Throwable $e) { error_log('M-Pesa callback booking status: ' . $e->getMessage()); }
+    }
+
     // Thank the client, on their channels, with the receipt; and tell the team.
     // After the reply to Safaricom has gone, so a slow mail server cannot make
     // them think the callback failed and send it again.

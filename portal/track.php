@@ -11,6 +11,7 @@
  */
 
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/booking_status.php';
 // No requireLogin() — this is a public page
 
 $db         = getDB();
@@ -24,51 +25,34 @@ $error     = '';
 
 if ($query !== '') {
     $searched = true;
-    $sanitized = preg_replace('/[^A-Za-z0-9\-\s]/', '', $query);
-    $phoneSanitized = preg_replace('/[^0-9+]/', '', $query);
+    $ref    = strtoupper(preg_replace('/[^A-Za-z0-9\-]/', '', $query));
+    $digits = preg_replace('/\D/', '', $query);
+    // A phone number is matched on its last nine digits (0712 345 678, +254 712 345 678),
+    // and only a whole number: part of one, or a name, finds nothing, so nobody can
+    // look through other people's bookings from this public page.
+    $phone9 = strlen($digits) >= 9 ? substr($digits, -9) : '';
 
     try {
-        // Search by booking reference OR phone OR client name
+        $hasJB = (bool)$db->query("SHOW COLUMNS FROM workshop_jobs LIKE 'booking_id'")->fetch();
+        $jobOf = static fn(string $col): string => $hasJB
+            ? "(SELECT j.$col FROM workshop_jobs j WHERE j.booking_id = sb.id AND j.status <> 'cancelled' ORDER BY j.id DESC LIMIT 1)"
+            : 'NULL';
         $stmt = $db->prepare("
-            SELECT
-                sb.id,
-                sb.booking_number,
-                sb.client_name,
-                sb.client_phone,
-                sb.service_type,
-                sb.preferred_date,
-                sb.confirmed_date,
-                sb.status AS booking_status,
-                sb.notes AS booking_notes,
-                sb.created_at AS booked_at,
-                c.make,
-                c.model,
-                c.year,
-                c.chassis_number,
-                c.status AS car_status,
-                c.registration_number,
-                -- Active job card for this booking (if any)
-                (SELECT j.status FROM workshop_jobs j WHERE j.car_id = sb.car_id
-                 AND j.status NOT IN ('cancelled') ORDER BY j.created_at DESC LIMIT 1) AS job_status,
-                (SELECT j.job_number FROM workshop_jobs j WHERE j.car_id = sb.car_id
-                 AND j.status NOT IN ('cancelled') ORDER BY j.created_at DESC LIMIT 1) AS job_number,
-                (SELECT j.updated_at FROM workshop_jobs j WHERE j.car_id = sb.car_id
-                 AND j.status NOT IN ('cancelled') ORDER BY j.created_at DESC LIMIT 1) AS job_updated
-            FROM service_bookings sb
-            LEFT JOIN cars c ON c.id = sb.car_id
-            WHERE
-                sb.booking_number = ?
-                OR sb.client_phone LIKE ?
-                OR (LENGTH(?) >= 3 AND sb.client_name LIKE ?)
-            ORDER BY sb.created_at DESC
-            LIMIT 10
+            SELECT sb.id, sb.booking_number, sb.client_name, sb.client_phone, sb.service_type,
+                   sb.preferred_date, sb.booking_date, sb.status AS booking_status, sb.created_at AS booked_at,
+                   sb.car_make, sb.car_model, sb.car_registration,
+                   c.make, c.model, c.year, c.registration_number,
+                   " . $jobOf('status') . " AS job_status,
+                   " . $jobOf('job_number') . " AS job_number,
+                   " . $jobOf('updated_at') . " AS job_updated
+              FROM service_bookings sb
+         LEFT JOIN cars c ON c.id = sb.car_id
+             WHERE sb.booking_number = ?
+                OR (? <> '' AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(sb.client_phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', ''), 9) = ?)
+          ORDER BY sb.created_at DESC
+             LIMIT 10
         ");
-        $stmt->execute([
-            $sanitized,
-            '%' . $phoneSanitized . '%',
-            $phoneSanitized,
-            '%' . $sanitized . '%',
-        ]);
+        $stmt->execute([$ref, $phone9, $phone9]);
         $results = $stmt->fetchAll();
     } catch (Throwable $e) {
         $error = 'Sorry, a lookup error occurred. Please try again.';
@@ -77,23 +61,25 @@ if ($query !== '') {
 }
 
 // ── Status helpers ─────────────────────────────────────────────────────────────
-function trackingStep(string $bookingStatus, ?string $carStatus, ?string $jobStatus): int {
-    // Returns 0-4 step index for the progress stepper
-    if ($bookingStatus === 'cancelled') return -1;
-    if ($bookingStatus === 'pending')   return 0;
-    if ($bookingStatus === 'confirmed' && !$jobStatus) return 1;
-    if ($jobStatus === 'in_progress')   return 2;
-    if ($jobStatus === 'completed' || $carStatus === 'completed') return 3;
-    if ($carStatus === 'delivered')     return 4;
-    return 1;
+/* The four stages the workshop uses (includes/booking_status.php): the
+   booking's status leads, and its job card fills in while it catches up. */
+function trackingStep(string $bookingStatus, ?string $jobStatus): int {
+    $stage = bkStage($bookingStatus);
+    if ($stage === 'cancelled') return -1;
+    $step = ['pending' => 0, 'accepted' => 1, 'completed' => 2, 'collected' => 3][$stage];
+    if ($step < 2 && $jobStatus === 'completed') $step = 2;
+    if ($step < 1 && in_array($jobStatus, ['in_progress', 'waiting_parts', 'on_hold'], true)) $step = 1;
+    return $step;
 }
 
-function stepLabel(int $step): string {
-    $labels = ['Booking Received', 'Booking Confirmed', 'In Workshop', 'Work Completed', 'Delivered'];
-    return $labels[$step] ?? '';
+/* The phone number on the page, with the middle hidden. */
+function trackMaskPhone(?string $p): string {
+    $d = preg_replace('/\D/', '', (string)$p);
+    if (strlen($d) < 7) return $d !== '' ? str_repeat('•', strlen($d)) : '—';
+    return substr($d, 0, 3) . str_repeat('•', strlen($d) - 6) . substr($d, -3);
 }
 
-$steps = ['Booking Received', 'Booking Confirmed', 'In Workshop', 'Work Completed', 'Delivered'];
+$steps = ['Booked', 'Accepted: in the workshop', 'Completed: ready for collection', 'Paid & collected'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -386,7 +372,7 @@ body    { background: #f1f5f9; min-height: 100vh; }
         </div>
 
         <?php foreach ($results as $r):
-            $step   = trackingStep($r['booking_status'], $r['car_status'], $r['job_status']);
+            $step   = trackingStep((string)$r['booking_status'], $r['job_status']);
             $isCancelled = $step === -1;
         ?>
         <div class="result-card">
@@ -401,10 +387,7 @@ body    { background: #f1f5f9; min-height: 100vh; }
                     </div>
                 </div>
                 <div class="text-end">
-                    <?= statusBadge($r['booking_status']) ?>
-                    <?php if ($r['car_status'] && $r['car_status'] !== $r['booking_status']): ?>
-                    <div class="mt-1"><?= statusBadge($r['car_status']) ?></div>
-                    <?php endif; ?>
+                    <?= bkBadge($r['booking_status']) ?>
                 </div>
             </div>
 
@@ -419,7 +402,7 @@ body    { background: #f1f5f9; min-height: 100vh; }
                 ?>
                 <div class="step <?= $cls ?>">
                     <div class="step-circle">
-                        <?php if ($i < $step): ?>
+                        <?php if ($i < $step || ($step === 3 && $i === 3)): ?>
                             <i class="fa fa-check" style="font-size:12px"></i>
                         <?php else: ?>
                             <?= $i + 1 ?>
@@ -445,20 +428,21 @@ body    { background: #f1f5f9; min-height: 100vh; }
                 <div class="info-row">
                     <i class="fa fa-phone text-success" style="width:16px"></i>
                     <span class="info-label">Phone</span>
-                    <span class="info-val"><?= e($r['client_phone'] ?? '—') ?></span>
+                    <span class="info-val"><?= e(trackMaskPhone($r['client_phone'] ?? '')) ?></span>
                 </div>
-                <?php if ($r['make']): ?>
+                <?php $tVeh = trim(($r['year'] ?? '') . ' ' . ($r['make'] ?: $r['car_make']) . ' ' . ($r['model'] ?: $r['car_model'])); $tReg = $r['registration_number'] ?: $r['car_registration']; ?>
+                <?php if ($tVeh !== ''): ?>
                 <div class="info-row">
                     <i class="fa fa-car text-primary" style="width:16px"></i>
                     <span class="info-label">Vehicle</span>
-                    <span class="info-val"><?= e(trim(($r['year'] ?? '') . ' ' . $r['make'] . ' ' . $r['model'])) ?></span>
+                    <span class="info-val"><?= e($tVeh) ?></span>
                 </div>
                 <?php endif; ?>
-                <?php if ($r['registration_number']): ?>
+                <?php if ($tReg): ?>
                 <div class="info-row">
                     <i class="fa fa-hashtag text-secondary" style="width:16px"></i>
                     <span class="info-label">Registration</span>
-                    <span class="info-val"><code><?= e($r['registration_number']) ?></code></span>
+                    <span class="info-val"><code><?= e($tReg) ?></code></span>
                 </div>
                 <?php endif; ?>
                 <div class="info-row">
@@ -469,7 +453,7 @@ body    { background: #f1f5f9; min-height: 100vh; }
                 <div class="info-row">
                     <i class="fa fa-calendar text-info" style="width:16px"></i>
                     <span class="info-label">Booked Date</span>
-                    <span class="info-val"><?= fmtDate($r['confirmed_date'] ?? $r['preferred_date'], 'd M Y') ?></span>
+                    <span class="info-val"><?= fmtDate($r['preferred_date'] ?: $r['booking_date'], 'd M Y') ?></span>
                 </div>
                 <?php if ($r['job_number']): ?>
                 <div class="info-row" style="background:#f0fdf4">

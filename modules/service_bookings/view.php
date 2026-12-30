@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/mailer.php';
 require_once __DIR__ . '/../../includes/workflow.php';
+require_once __DIR__ . '/../../includes/booking_status.php';
 requireLogin();
 canAccess('service_bookings') || die('Access denied.');
 $db   = getDB();
@@ -9,6 +10,11 @@ wfJobAssessmentMigrate($db);
 $user = authUser();
 $id   = (int)($_GET['id'] ?? 0);
 if (!$id) redirect('index.php');
+
+/* The status follows the workshop's records (includes/booking_status.php):
+   brought up to date before the booking is read, so the page shows where the
+   car really is. */
+bkSync($db, [$id], 'booking opened');
 
 $booking = $db->prepare("
     SELECT sb.*, cl.name AS client_link_name, cl.email AS client_link_email,
@@ -73,31 +79,68 @@ $bookingChecksDone = count($bookingAssessments) + count($bookingQuickCs);
 
 // Handle status update + notes
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && canWrite('service_bookings')) {
-    $newStatus   = $_POST['status']      ?? $booking['status'];
-    $adminNotes  = trim($_POST['admin_notes'] ?? '');
-    $db->prepare("UPDATE service_bookings SET status=?,admin_notes=?,updated_at=NOW() WHERE id=?")
-       ->execute([$newStatus, $adminNotes ?: $booking['admin_notes'], $id]);
+    /* Hand the status back to the records after it was set by hand. */
+    if (($_POST['action'] ?? '') === 'follow_records') {
+        $ch = bkFollowRecords($db, $id);
+        logActivity('update', 'service_bookings', $id, $booking['booking_number'] . ': status set to follow the workshop records');
+        setFlash('success', isset($ch[$id])
+            ? 'The status now follows the workshop records: ' . bkLabel($ch[$id]['to']) . ' (' . $ch[$id]['why'] . ').'
+            : 'The status now follows the workshop records.');
+        redirect('view.php?id=' . $id);
+    }
+
+    $was        = (string)$booking['status'];
+    $offered    = array_merge(['pending', 'accepted', 'completed', 'collected', 'cancelled'], $was === 'confirmed' ? ['confirmed'] : []);
+    $newStatus  = in_array($_POST['status'] ?? '', $offered, true) ? (string)$_POST['status'] : $was;
+    $adminNotes = trim($_POST['admin_notes'] ?? '');
+    $db->prepare("UPDATE service_bookings SET admin_notes=?, updated_at=NOW() WHERE id=?")
+       ->execute([$adminNotes ?: $booking['admin_notes'], $id]);
+
+    $final = $was;
+    $flash = ['success', 'Booking updated.'];
+    if ($newStatus !== $was && bkSetManual($db, $id, $newStatus)) {
+        logActivity('update', 'service_bookings', $id,
+            $booking['booking_number'] . ' status ' . bkLabel($was) . ' → ' . bkLabel($newStatus) . ' set by hand');
+        $final = $newStatus;
+        $flash = ['success', 'Status set to ' . bkLabel($newStatus) . '.'];
+        /* The records only move a status forward: set behind them, it goes
+           straight back to where they say, and the person is told why. */
+        $ch = bkSync($db, [$id], 'after a change by hand');
+        if (isset($ch[$id])) {
+            $final = $ch[$id]['to'];
+            $flash = ['warning', 'Saved as ' . bkLabel($newStatus) . ', but ' . $ch[$id]['why']
+                               . ', so the booking stays ' . bkLabel($final) . '.'];
+        }
+    }
 
     // Notify client by email if status changed
-    if ($newStatus !== $booking['status'] && $booking['client_email']) {
-        $labels = ['pending'=>'Pending','confirmed'=>'Confirmed','in_progress'=>'In Progress','completed'=>'Completed','cancelled'=>'Cancelled'];
-        $subj = 'Service Booking ' . $booking['booking_number'] . ' — ' . ($labels[$newStatus] ?? $newStatus);
+    if (bkStage($final) !== bkStage($was) && $booking['client_email']) {
+        $lbl  = bkLabel($final);
+        $subj = 'Service Booking ' . $booking['booking_number'] . ' — ' . $lbl;
         $body = '<p>Dear ' . htmlspecialchars($booking['client_name']) . ',</p>
-                 <p>Your service booking status has been updated to <strong>' . ($labels[$newStatus] ?? $newStatus) . '</strong>.</p>
+                 <p>Your service booking status has been updated to <strong>' . e($lbl) . '</strong>.</p>
                  <table class="data"><tr><th>Booking #</th><td>' . e($booking['booking_number']) . '</td></tr>
                  <tr><th>Service</th><td>' . e($booking['service_type'] ?? 'General Service') . '</td></tr></table>'
                  . ($adminNotes ? '<p>' . nl2br(e($adminNotes)) . '</p>' : '');
         sendMail($booking['client_email'], $booking['client_name'], $subj, mailTemplate($subj, $body), 'service_booking', $id);
     }
 
-    setFlash('success', 'Booking updated.');
+    setFlash($flash[0], $flash[1]);
     redirect('view.php?id=' . $id);
 }
 
-$statusColors = ['pending'=>['warning','fa-clock'],'confirmed'=>['info','fa-check'],'in_progress'=>['primary','fa-spinner'],'completed'=>['success','fa-flag-checkered'],'cancelled'=>['danger','fa-ban']];
-[$sc,$si] = $statusColors[$booking['status']] ?? ['secondary','fa-question'];
+/* What the records say, for the stepper: the visit's job cards and invoices,
+   gathered as the Vehicle Summary gathers them. */
+$bkF      = bkFacts($db, [$id])[$id] ?? null;
+$bkFacts  = $bkF['facts'] ?? null;
+$bkVisit  = $bkF['visit'] ?? ['jobs' => [], 'invoices' => []];
+$stageNow = bkStage($booking['status']);
+/* A job card raised on the car alone, taken to be this booking's, stands in
+   for the linked one the booking does not have. */
+if (empty($booking['job_id']) && !empty($bkFacts['jobs'])) $booking['job_id'] = (int)$bkFacts['jobs'][0]['id'];
 
-$pageTitle = $booking['booking_number'];
+$pageTitle  = $booking['booking_number'];
+$pageStyles = ['booking_status.css'];
 include __DIR__ . '/../../includes/header.php';
 ?>
 <?php
@@ -123,8 +166,8 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         <div class="text-muted small">Booked by <strong><?= e($booking['client_name']) ?></strong> on <?= fmtDate($booking['booking_date']) ?></div>
     </div>
     <div class="d-flex align-items-center gap-2">
-        <span class="badge bg-<?= $sc ?> fs-6 px-3 py-2"><i class="fa <?= $si ?> me-1"></i><?= ucwords(str_replace('_',' ',$booking['status'])) ?></span>
-        <?php if (canWrite('service_bookings') && !in_array($booking['status'], ['completed', 'cancelled'])): ?>
+        <?= bkBadge($booking['status'], 'fs-6 px-3 py-2') ?>
+        <?php if (canWrite('service_bookings') && !in_array($stageNow, ['completed', 'collected', 'cancelled'], true)): ?>
         <a href="edit.php?id=<?= $id ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-pen me-1"></i>Edit</a>
         <?php endif; ?>
         <a href="index.php" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i>Back</a>
@@ -208,6 +251,95 @@ wfRail(wfStepOf('service_bookings'), wfContext([
     </div>
 
     <div class="col-md-7">
+        <!-- Where the car is: Pending → Accepted → Completed → Paid & Collected -->
+        <?php
+        $bkS      = bkStages();
+        $rankNow  = $bkS[$stageNow]['rank'];
+        $source   = (string)($booking['status_source'] ?? '');
+        $stepSub  = ['pending' => 'Booked', 'accepted' => 'Checked in', 'completed' => 'Out of the workshop', 'collected' => 'Invoice paid'];
+        $stepAt   = ['pending'   => $booking['booking_date'] ?: $booking['created_at'],
+                     'accepted'  => $booking['accepted_at'] ?? null,
+                     'completed' => $booking['completed_at'] ?? null,
+                     'collected' => $booking['collected_at'] ?? null];
+        $recStage = $bkFacts['stage'] ?? null;
+        ?>
+        <div class="card mb-4">
+            <div class="card-header d-flex align-items-center justify-content-between gap-2">
+                <span><i class="fa fa-route me-2 text-primary"></i>Where the car is</span>
+                <?= bkBadge($booking['status']) ?>
+            </div>
+            <div class="bks">
+                <?php if ($stageNow === 'cancelled'): ?>
+                <div class="bks-now cancelled"><i class="fa fa-ban"></i>
+                    <div><b>This booking is cancelled.</b>
+                        <p>A cancelled booking is not moved automatically. Set it back to Pending below to put it on the way again.</p></div>
+                </div>
+                <?php else: ?>
+                <div class="bks-steps" role="list">
+                    <?php foreach (['pending', 'accepted', 'completed', 'collected'] as $k):
+                        $r    = $bkS[$k]['rank'];
+                        $done = $r < $rankNow || ($k === 'collected' && $rankNow === 3);
+                        $cls  = $done ? 'done' : ($r === $rankNow ? 'now' : '');
+                        $when = $r <= $rankNow && !empty($stepAt[$k]) ? fmtDate($stepAt[$k]) : $stepSub[$k];
+                    ?>
+                    <div class="bks-step <?= $cls ?>" role="listitem">
+                        <div class="bks-dot"><i class="fa <?= $done ? 'fa-check' : $bkS[$k]['icon'] ?>" aria-hidden="true"></i></div>
+                        <b><?= e($bkS[$k]['label']) ?></b>
+                        <small><?= e($when) ?></small>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="bks-now"><i class="fa fa-circle-info" aria-hidden="true"></i>
+                    <div>
+                        <b><?= e($bkS[$stageNow]['hint']) ?></b>
+                        <?php if ($source === 'auto' && !empty($bkFacts['why']) && $recStage === $stageNow): ?>
+                        Set from the records: <?= e($bkFacts['why']) ?>.
+                        <?php elseif ($source === 'manual'): ?>
+                        Set by hand.
+                        <?php endif; ?>
+                        <?php if ($bkS[$stageNow]['moves'] !== ''): ?><p><?= e($bkS[$stageNow]['moves']) ?></p><?php endif; ?>
+                    </div>
+                </div>
+                <?php if ($source === 'manual' && $recStage !== null && $recStage !== $stageNow): ?>
+                <div class="bks-manual">
+                    <span><i class="fa fa-hand me-1"></i>Set by hand to <b><?= e(bkLabel($booking['status'])) ?></b>. The workshop records say
+                        <b><?= e(bkLabel($recStage)) ?></b><?= !empty($bkFacts['why']) ? ' (' . e($bkFacts['why']) . ')' : '' ?>.</span>
+                    <?php if (canWrite('service_bookings')): ?>
+                    <form method="POST" onsubmit="return confirm('Let the workshop records set this booking\'s status from now on?')">
+                        <input type="hidden" name="action" value="follow_records">
+                        <button type="submit" class="btn btn-sm btn-outline-dark"><i class="fa fa-rotate me-1"></i>Follow the records</button>
+                    </form>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+                <?php endif; ?>
+
+                <?php $recJobs = $bkFacts['jobs'] ?? []; $recInv = $bkVisit['invoices'] ?? []; ?>
+                <?php if ($recJobs || $recInv): ?>
+                <ul class="bks-recs">
+                    <?php foreach ($recJobs as $j): ?>
+                    <li><i class="fa fa-toolbox text-muted"></i>
+                        <?php if (canAccess('jobs')): ?><a href="<?= BASE_URL ?>/modules/jobs/view.php?id=<?= (int)$j['id'] ?>"><?= e($j['job_number']) ?></a><?php else: ?><b><?= e($j['job_number']) ?></b><?php endif; ?>
+                        <?= statusBadge((string)$j['status']) ?>
+                        <?php if (!empty($j['adopted'])): ?><span class="bks-note">raised on the car and not linked to this booking; counted as its job card</span><?php endif; ?>
+                    </li>
+                    <?php endforeach; ?>
+                    <?php foreach ($recInv as $i): $left = max(0, (float)$i['total'] - (float)$i['amount_paid']); ?>
+                    <li><i class="fa fa-file-invoice-dollar text-muted"></i>
+                        <?php if (canAccess('invoices')): ?><a href="<?= BASE_URL ?>/modules/invoices/view.php?id=<?= (int)$i['id'] ?>"><?= e($i['invoice_number']) ?></a><?php else: ?><b><?= e($i['invoice_number']) ?></b><?php endif; ?>
+                        <?= money((float)$i['total']) ?>
+                        <?php if ($i['status'] === 'paid' || $left < 0.5): ?>
+                        <span class="badge bg-success">Paid</span>
+                        <?php else: ?>
+                        <span class="badge bg-warning"><?= money($left) ?> to pay</span>
+                        <?php endif; ?>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
+                <?php endif; ?>
+            </div>
+        </div>
+
         <!-- Update Status -->
         <?php if (canWrite('service_bookings')): ?>
         <div class="card mb-4" style="border-top:3px solid #2563eb">
@@ -217,10 +349,16 @@ wfRail(wfStepOf('service_bookings'), wfContext([
                     <div class="col-md-6">
                         <label class="form-label">Status</label>
                         <select name="status" class="form-select">
-                            <?php foreach (['pending','confirmed','in_progress','completed','cancelled'] as $s): ?>
-                            <option value="<?= $s ?>" <?= $booking['status']===$s?'selected':'' ?>><?= ucwords(str_replace('_',' ',$s)) ?></option>
+                            <?php
+                            $statusOpts = ['pending' => 'Pending — booked', 'accepted' => 'Accepted — in the workshop',
+                                           'completed' => 'Completed — out of the workshop', 'collected' => 'Paid & Collected',
+                                           'cancelled' => 'Cancelled'];
+                            if ($booking['status'] === 'confirmed') $statusOpts = ['confirmed' => 'Pending — confirmed with the client'] + $statusOpts;
+                            foreach ($statusOpts as $s => $sl): ?>
+                            <option value="<?= $s ?>" <?= $booking['status'] === $s ? 'selected' : '' ?>><?= e($sl) ?></option>
                             <?php endforeach; ?>
                         </select>
+                        <div class="form-text">Moves on its own as the job card and invoice move. Set it here only to correct it.</div>
                     </div>
                     <div class="col-md-6 d-flex align-items-end">
                         <button type="submit" class="btn btn-primary w-100"><i class="fa fa-save me-1"></i>Update Status</button>
@@ -252,13 +390,13 @@ wfRail(wfStepOf('service_bookings'), wfContext([
             <div class="card-body">
                 <p class="text-muted small mb-2">Schedule a driver to collect or return this vehicle.</p>
                 <div class="d-flex gap-2 flex-wrap">
-                    <?php if (in_array($booking['status'],['pending','confirmed'])): ?>
+                    <?php if ($stageNow === 'pending'): ?>
                     <a href="<?= BASE_URL ?>/modules/dispatch/add.php?type=client_pickup&booking_id=<?= $id ?><?= $booking['car_id'] ? '&car_id='.$booking['car_id'] : '' ?>"
                        class="btn btn-sm btn-outline-info">
                         <i class="fa fa-person-walking-arrow-right me-1"></i>Schedule Pickup
                     </a>
                     <?php endif; ?>
-                    <?php if ($booking['status'] === 'completed'): ?>
+                    <?php if ($stageNow === 'completed'): ?>
                     <a href="<?= BASE_URL ?>/modules/dispatch/add.php?type=client_return&booking_id=<?= $id ?><?= $booking['car_id'] ? '&car_id='.$booking['car_id'] : '' ?>"
                        class="btn btn-sm btn-outline-success">
                         <i class="fa fa-person-walking-arrow-loop-left me-1"></i>Schedule Return
@@ -364,7 +502,7 @@ wfRail(wfStepOf('service_bookings'), wfContext([
         <?php endif; ?>
 
         <!-- Create Job Card -->
-        <?php if (canAccess('jobs') && canWrite('jobs') && in_array($booking['status'], ['confirmed','in_progress'])): ?>
+        <?php if (canAccess('jobs') && canWrite('jobs') && $stageNow !== 'cancelled'): ?>
         <div class="card mb-4">
             <div class="card-header"><i class="fa fa-toolbox me-2"></i>Linked Job Card</div>
             <div class="card-body">
@@ -382,7 +520,7 @@ wfRail(wfStepOf('service_bookings'), wfContext([
 
         <!-- Locations + Return Transfer -->
         <?php if ($booking['intake_location_name'] || $booking['return_location_name']): ?>
-        <div class="card <?= ($booking['status'] === 'completed' && $booking['return_location_id'] && $booking['return_location_id'] != $booking['intake_location_id'] && !$booking['return_transfer_id']) ? 'border-warning' : '' ?>">
+        <div class="card <?= (in_array($stageNow, ['completed', 'collected'], true) && $booking['return_location_id'] && $booking['return_location_id'] != $booking['intake_location_id'] && !$booking['return_transfer_id']) ? 'border-warning' : '' ?>">
             <div class="card-header"><i class="fa fa-location-dot me-2"></i>Service Locations</div>
             <div class="card-body">
                 <div class="d-flex gap-4 flex-wrap mb-3">
@@ -400,7 +538,7 @@ wfRail(wfStepOf('service_bookings'), wfContext([
                     <?php endif; ?>
                 </div>
                 <?php
-                $needsReturn = $booking['status'] === 'completed'
+                $needsReturn = in_array($stageNow, ['completed', 'collected'], true)
                     && $booking['return_location_id']
                     && $booking['return_location_id'] != $booking['intake_location_id']
                     && !$booking['return_transfer_id'];

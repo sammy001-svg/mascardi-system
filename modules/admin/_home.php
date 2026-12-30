@@ -95,7 +95,7 @@ $extraJs = <<<'JS'
     try { data = JSON.parse(document.getElementById('admCalData').textContent || '{}'); } catch (e) {}
     if (!cal || !pop) return;
 
-    var statusLabel = { pending: 'Pending', confirmed: 'Confirmed', completed: 'Completed', in_progress: 'In progress' };
+    var statusLabel = { pending: 'Pending', confirmed: 'Pending', accepted: 'Accepted', in_progress: 'Accepted', completed: 'Completed', collected: 'Paid & Collected', cancelled: 'Cancelled' };
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
     var hideTimer = null, current = null;

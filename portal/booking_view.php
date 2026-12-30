@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/portal_auth.php';
+require_once __DIR__ . '/../includes/booking_status.php';
 $db     = getDB();
 $client = portalClient();
 $cid    = $client['id'];
@@ -26,11 +27,12 @@ if ($booking['invoice_id'] ?? null) {
 
 $pageTitle = $booking['booking_number'];
 
-// Status timeline
-$statusFlow = ['pending', 'confirmed', 'in_progress', 'completed'];
-$statusLabels = ['pending' => 'Pending', 'confirmed' => 'Confirmed', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
-$currentStatus = $booking['status'];
-$currentIdx = array_search($currentStatus, $statusFlow);
+// Status timeline: Pending → Accepted → Completed → Paid & Collected (includes/booking_status.php)
+$statusFlow = ['pending', 'accepted', 'completed', 'collected'];
+$statusLabels = array_map(static fn($m) => $m['label'], bkStages());
+$currentStatus = bkStage($booking['status']);
+$currentIdx = array_search($currentStatus, $statusFlow, true);
+if ($currentStatus === 'collected') $currentIdx = count($statusFlow);   // every step done
 
 include __DIR__ . '/header.php';
 ?>
@@ -53,7 +55,7 @@ include __DIR__ . '/header.php';
                 <div class="mx-auto rounded-circle d-flex align-items-center justify-content-center mb-1
                     <?= $isDone ? 'bg-success text-white' : ($isActive ? 'bg-primary text-white' : 'border bg-light text-muted') ?>"
                     style="width:38px;height:38px">
-                    <i class="fa <?= $isDone ? 'fa-check' : ['fa-clock','fa-thumbs-up','fa-wrench','fa-circle-check'][$si] ?> fa-sm"></i>
+                    <i class="fa <?= $isDone ? 'fa-check' : ['fa-clock','fa-screwdriver-wrench','fa-flag-checkered','fa-circle-check'][$si] ?> fa-sm"></i>
                 </div>
                 <div class="small fw-<?= $isActive ? 'bold' : 'normal' ?> <?= $isDone ? 'text-success' : ($isActive ? 'text-primary' : 'text-muted') ?>" style="font-size:11.5px">
                     <?= $statusLabels[$step] ?>
@@ -77,7 +79,7 @@ include __DIR__ . '/header.php';
             <div class="p-card-body">
                 <dl class="row mb-0" style="font-size:13.5px">
                     <dt class="col-5 text-muted">Booking #</dt><dd class="col-7 fw-semibold"><?= e($booking['booking_number']) ?></dd>
-                    <dt class="col-5 text-muted">Status</dt><dd class="col-7"><?= statusBadge($booking['status']) ?></dd>
+                    <dt class="col-5 text-muted">Status</dt><dd class="col-7"><?= bkBadge($booking['status']) ?></dd>
                     <dt class="col-5 text-muted">Booked On</dt><dd class="col-7"><?= fmtDate($booking['booking_date']) ?></dd>
                     <dt class="col-5 text-muted">Preferred Date</dt><dd class="col-7"><?= $booking['preferred_date'] ? fmtDate($booking['preferred_date']) : '—' ?></dd>
                     <dt class="col-5 text-muted">Preferred Time</dt><dd class="col-7"><?= $booking['preferred_time'] ? date('g:i A', strtotime($booking['preferred_time'])) : '—' ?></dd>

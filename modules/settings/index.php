@@ -379,7 +379,6 @@ $roleMatrix = [
 ];
 $matrixModules = [
     'cars'              => 'Vehicles',
-    'intake'            => 'Intake / Arrivals',
     'assessments'       => 'Assessments',
     'jobs'              => 'Workshop Jobs',
     'inventory'         => 'Inventory',

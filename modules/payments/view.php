@@ -37,6 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $db->prepare("UPDATE invoices SET status=?, amount_paid=? WHERE id=?")->execute([$newStatus, $totalPaid, $p['invoice_id']]);
         }
         logActivity('update', 'payments', $id, 'Payment ' . $p['payment_number'] . ' confirmed by ' . $actor);
+        if ($p['invoice_id']) {
+            require_once __DIR__ . '/../../includes/booking_status.php';
+            bkSyncForInvoice($db, (int)$p['invoice_id'], 'payment ' . $p['payment_number'] . ' confirmed');
+        }
         // Now the money is in: the client's receipt in their portal (and SMS /
         // WhatsApp as switched on). See modules/finance/_notify.php.
         try {
@@ -59,6 +63,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                ->execute([$newStatus, $totalPaid, $p['invoice_id']]);
         }
         logActivity('update', 'payments', $id, 'Payment ' . $p['payment_number'] . ' reversed by ' . $actor . ($reason !== '' ? '. Reason: ' . $reason : ''));
+        if ($p['invoice_id']) {
+            require_once __DIR__ . '/../../includes/booking_status.php';
+            bkSyncForInvoice($db, (int)$p['invoice_id'], 'payment ' . $p['payment_number'] . ' reversed');
+        }
         try {
             require_once __DIR__ . '/../finance/_notify.php';
             if (finNotifyConfig()['staff_changes']) {

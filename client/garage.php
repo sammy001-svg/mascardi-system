@@ -14,7 +14,7 @@ $db  = getDB();
 $cars = cpCars($db, $cid);
 $lastService = [];
 foreach (cpRows($db, "SELECT car_id, MAX(COALESCE(preferred_date, booking_date)) d FROM service_bookings
-                       WHERE client_id = ? AND status = 'completed' GROUP BY car_id", [$cid]) as $r) {
+                       WHERE client_id = ? AND status IN ('completed','collected') GROUP BY car_id", [$cid]) as $r) {
     $lastService[(int)$r['car_id']] = $r['d'];
 }
 

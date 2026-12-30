@@ -205,9 +205,13 @@ include __DIR__ . '/../../includes/header.php';
                 <i class="fa fa-person-walking-arrow-right" aria-hidden="true"></i> Walk-in
             </button>
             <?php endif; ?>
+            <?php /* The pipeline's money total is left off the Customer Relations
+                     portal for now; the main system's CRM dashboard keeps it. */ ?>
+            <?php if (!$inPortal): ?>
             <span class="crm-hero-pill" title="The budgets on every active lead">
                 <i class="fa fa-coins" aria-hidden="true"></i><?= e($short($D['pipeVal'])) ?> in the pipeline
             </span>
+            <?php endif; ?>
         </div>
     </div>
     <?php if (!$photos): ?>

@@ -14,8 +14,8 @@ $booking = $db->prepare("SELECT * FROM service_bookings WHERE id=?");
 $booking->execute([$id]); $booking = $booking->fetch();
 if (!$booking) { setFlash('error', 'Booking not found.'); redirect(BASE_URL . '/modules/service_bookings/index.php'); }
 
-if (in_array($booking['status'], ['completed', 'cancelled'])) {
-    setFlash('error', 'Completed or cancelled bookings cannot be edited.');
+if (in_array($booking['status'], ['completed', 'collected', 'cancelled'], true)) {
+    setFlash('error', 'Completed, collected or cancelled bookings cannot be edited.');
     redirect(BASE_URL . '/modules/service_bookings/view.php?id=' . $id);
 }
 

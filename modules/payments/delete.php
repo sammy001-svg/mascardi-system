@@ -35,6 +35,11 @@ try {
 
     $db->prepare("DELETE FROM payments WHERE id = ?")->execute([$id]);
     $db->commit();
+    // The invoice is no longer paid in full: the booking follows it back.
+    if ($pay['status'] === 'confirmed' && $pay['invoice_id']) {
+        require_once __DIR__ . '/../../includes/booking_status.php';
+        bkSyncForInvoice($db, (int)$pay['invoice_id'], 'payment ' . $pay['payment_number'] . ' deleted');
+    }
     setFlash('success', 'Payment ' . $pay['payment_number'] . ' deleted.');
 } catch (\Throwable $e) {
     if ($db->inTransaction()) $db->rollBack();

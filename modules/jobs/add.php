@@ -193,6 +193,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // The car is only physically checked into the workshop via the
             // explicit "Check In to Workshop" button on the job card view.
             logActivity('create', 'jobs', $jobId, "Created job card {$jobNumber}");
+            // A job card opened already under way moves its booking on.
+            require_once __DIR__ . '/../../includes/booking_status.php';
+            bkSyncForJob($db, (int)$jobId, 'job card ' . $jobNumber . ' raised');
             setFlash('success',"Job card {$jobNumber} created.");
             redirect(BASE_URL.'/modules/jobs/view.php?id='.$jobId);
         } catch (\PDOException $e) {

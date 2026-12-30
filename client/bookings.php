@@ -110,8 +110,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'book'
 }
 
 $bookings = cpBookings($db, $cid);
-$active   = array_values(array_filter($bookings, static fn($b) => !in_array($b['status'], ['completed', 'cancelled'], true)));
-$past     = array_values(array_filter($bookings, static fn($b) => in_array($b['status'], ['completed', 'cancelled'], true)));
+$active   = array_values(array_filter($bookings, static fn($b) => cpBookingOpen($b)));
+$past     = array_values(array_filter($bookings, static fn($b) => !cpBookingOpen($b)));
 $showForm = !empty($_GET['new']) || $errors || !$bookings;
 
 $pageTitle = 'Bookings';
@@ -187,7 +187,7 @@ include __DIR__ . '/includes/header.php';
 </section>
 
 <?php
-$stepNames = [['Received', 'fa-inbox'], ['Confirmed', 'fa-calendar-check'], ['In the workshop', 'fa-screwdriver-wrench'], ['Ready', 'fa-flag-checkered']];
+$stepNames = cpBookingSteps();
 $card = static function (array $b) use ($stepNames): void {
     [$stage, $lbl, $tone] = cpBookingStage($b); ?>
     <section class="cp-card" id="b<?= (int)$b['id'] ?>">

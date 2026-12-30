@@ -50,6 +50,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'check_in') {
     if ($workshopCarId) {
         $db->prepare("UPDATE cars SET status = 'in_workshop' WHERE id = ?")->execute([$workshopCarId]);
         logActivity('update', 'cars', $workshopCarId, 'Checked in to workshop via quick assessment #' . $id);
+        // The car's booking is now Accepted (includes/booking_status.php).
+        require_once __DIR__ . '/../../includes/booking_status.php';
+        bkSyncForCar($db, (int)$workshopCarId, 'checked in from ' . ($a['assessment_number'] ?? ('CS #' . $id)));
         setFlash('success', 'Vehicle checked in to Workshop.');
     } else {
         setFlash('error', 'No matching vehicle record found. Please link this assessment to a car first.');

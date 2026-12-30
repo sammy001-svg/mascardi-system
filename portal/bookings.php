@@ -1,13 +1,14 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/portal_auth.php';
+require_once __DIR__ . '/../includes/booking_status.php';
 $pageTitle = 'My Bookings';
 $db     = getDB();
 $client = portalClient();
 $cid    = $client['id'];
 
 $filterStatus = $_GET['status'] ?? '';
-$validStatuses = ['pending','confirmed','in_progress','completed','cancelled'];
+$validStatuses = array_keys(bkStages());
 
 $sql = "SELECT sb.*, ca.make, ca.model, ca.year, ca.registration_number
         FROM service_bookings sb
@@ -15,8 +16,7 @@ $sql = "SELECT sb.*, ca.make, ca.model, ca.year, ca.registration_number
         WHERE sb.client_id = ?";
 $params = [$cid];
 if ($filterStatus && in_array($filterStatus, $validStatuses)) {
-    $sql .= " AND sb.status = ?";
-    $params[] = $filterStatus;
+    $sql .= " AND sb.status IN (" . bkSqlIn(bkValues($filterStatus)) . ")";
 }
 $sql .= " ORDER BY sb.created_at DESC";
 
@@ -38,10 +38,10 @@ include __DIR__ . '/header.php';
     <div class="p-card-body py-2">
         <div class="d-flex gap-2 flex-wrap">
             <a href="bookings.php" class="btn btn-sm <?= !$filterStatus ? 'btn-dark' : 'btn-outline-secondary' ?>">All</a>
-            <?php foreach (['pending' => 'warning', 'confirmed' => 'success', 'in_progress' => 'primary', 'completed' => 'success', 'cancelled' => 'danger'] as $s => $c): ?>
+            <?php foreach (bkStages() as $s => $m): $c = $m['tone']; ?>
             <a href="bookings.php?status=<?= $s ?>"
                class="btn btn-sm <?= $filterStatus === $s ? 'btn-'.$c : 'btn-outline-secondary' ?>">
-                <?= ucwords(str_replace('_', ' ', $s)) ?>
+                <?= e($m['label']) ?>
             </a>
             <?php endforeach; ?>
         </div>
@@ -52,7 +52,7 @@ include __DIR__ . '/header.php';
 <div class="p-card">
     <div class="p-card-body text-center py-5 text-muted">
         <i class="fa fa-calendar-xmark fa-2x mb-3 d-block"></i>
-        No bookings found<?= $filterStatus ? ' with status "' . e(str_replace('_', ' ', $filterStatus)) . '"' : '' ?>.
+        No bookings found<?= $filterStatus ? ' with status "' . e(bkLabel($filterStatus)) . '"' : '' ?>.
     </div>
 </div>
 <?php else: ?>
@@ -83,7 +83,7 @@ include __DIR__ . '/header.php';
                     <?= e($bk['car_make'] . ' ' . $bk['car_model']) ?>
                     <?php else: ?>—<?php endif; ?>
                 </td>
-                <td class="py-3"><?= statusBadge($bk['status']) ?></td>
+                <td class="py-3"><?= bkBadge($bk['status']) ?></td>
                 <td class="py-3 pe-4 text-end">
                     <a href="booking_view.php?id=<?= $bk['id'] ?>" class="btn btn-xs btn-outline-primary">View</a>
                 </td>

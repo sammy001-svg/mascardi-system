@@ -18,6 +18,13 @@ if (!function_exists('carlServiceTypes')) {
 
 // ── What the workshop sells ──────────────────────────────────────────────────
 
+/** A booking status as the workshop names it (includes/booking_status.php). */
+function carlBookingLabel(string $status): string
+{
+    require_once __DIR__ . '/../../includes/booking_status.php';
+    return bkLabel($status);
+}
+
 /** The six services, spelled as the booking form spells them. */
 function carlServiceTypes(): array
 {
@@ -151,20 +158,20 @@ function carlSkillBookings(PDO $db, array $user, string $u): array
                     preferred_date, preferred_time,
                     DATEDIFF(preferred_date, CURDATE()) AS days_away
                FROM service_bookings
-              WHERE status IN ('pending','confirmed','in_progress')
+              WHERE status IN ('pending','confirmed','accepted','in_progress')
            ORDER BY preferred_date IS NULL, preferred_date, preferred_time
               LIMIT 20"
         )->fetchAll(PDO::FETCH_ASSOC);
 
         $today     = carlNum($db, "SELECT COUNT(*) FROM service_bookings
                                     WHERE preferred_date = CURDATE()
-                                      AND status IN ('pending','confirmed','in_progress')");
+                                      AND status IN ('pending','confirmed','accepted','in_progress')");
         $awaiting  = carlNum($db, "SELECT COUNT(*) FROM service_bookings WHERE status = 'pending'");
         $overdue   = carlNum($db, "SELECT COUNT(*) FROM service_bookings
                                     WHERE preferred_date < CURDATE()
                                       AND status IN ('pending','confirmed')");
         $doneMonth = carlNum($db, "SELECT COUNT(*) FROM service_bookings
-                                    WHERE status = 'completed'
+                                    WHERE status IN ('completed','collected')
                                       AND YEAR(updated_at) = YEAR(CURDATE())
                                       AND MONTH(updated_at) = MONTH(CURDATE())");
     } catch (\Throwable $e) {
@@ -199,7 +206,7 @@ function carlSkillBookings(PDO $db, array $user, string $u): array
                 . (int)$r['id'] . '">'
                 . '<b>' . e((string)$r['client_name']) . '</b>'
                 . '<span>' . e(($car !== '' ? $car . ' — ' : '') . $r['service_type']) . '</span>'
-                . '<em>' . e($when . ' · ' . str_replace('_', ' ', (string)$r['status'])) . '</em></a>';
+                . '<em>' . e($when . ' · ' . carlBookingLabel((string)$r['status'])) . '</em></a>';
     }
 
     $say = carlPlural(count($rows), 'booking is', 'bookings are') . ' open. '
@@ -552,7 +559,7 @@ function carlSkillConfirmBooking(PDO $db, array $user, string $u): array
     if ($b['status'] !== 'pending') {
         return ['skill' => 'confirm_booking', 'done' => true,
                 'say'   => $b['booking_number'] . ' is already '
-                         . str_replace('_', ' ', (string)$b['status'])
+                         . carlBookingLabel((string)$b['status'])
                          . ', so there is nothing to confirm.', 'html' => $diary];
     }
 

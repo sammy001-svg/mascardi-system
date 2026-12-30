@@ -26,6 +26,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'check
         $db->prepare("UPDATE workshop_jobs SET status='in_progress', start_date=COALESCE(start_date,CURDATE()) WHERE id=?")->execute([$id]);
     }
     logActivity('update', 'jobs', $id, "Car checked in to workshop for job {$job['job_number']}");
+    // The booking behind it is now Accepted (includes/booking_status.php).
+    require_once __DIR__ . '/../../includes/booking_status.php';
+    bkSyncForJob($db, $id, 'job card ' . $job['job_number'] . ' checked in');
     setFlash('success', $job['make'].' '.$job['model'].' checked in to workshop. Job is now In Progress.');
     redirect(BASE_URL . '/modules/jobs/view.php?id=' . $id);
 }
@@ -36,6 +39,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'mark_
     $db->prepare("UPDATE workshop_jobs SET status='completed', end_date=COALESCE(end_date,CURDATE()) WHERE id=?")->execute([$id]);
     $db->prepare("UPDATE cars SET status='completed' WHERE id=?")->execute([$job['car_id']]);
     logActivity('update', 'jobs', $id, "Marked job {$job['job_number']} as completed");
+    // The booking behind it is now Completed, or Paid & Collected if already paid.
+    require_once __DIR__ . '/../../includes/booking_status.php';
+    bkSyncForJob($db, $id, 'job card ' . $job['job_number'] . ' marked complete');
     require_once __DIR__ . '/../../includes/notifications.php';
     notifyRoles(['admin','general_manager','finance_manager','sales_manager','sales_officer'], 'job',
         "Job Completed: {$job['job_number']}",

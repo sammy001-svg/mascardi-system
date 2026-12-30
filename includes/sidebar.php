@@ -343,26 +343,18 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <!-- ══ OPERATIONS ═════════════════════════════════════════ -->
         <?php
         /* On the admin portal, Operations is the moving of cars and their papers:
-           Transfers, Key Runs and Logbook Transfers. Mombasa Intake, Assessments,
-           Quick Assessment and Inspections are the workshop's, and the admin
+           Transfers, Key Runs and Logbook Transfers. Assessments, Quick
+           Assessment and Inspections are the workshop's, and the admin
            portal reaches them through the Workshop Dashboard's own menu
            (wkNav() in modules/workshop/_shell.php). Everybody else keeps them
            here, having no workshop menu to find them in. */
         $__opsWorkshopItems = empty($__adm);
         ?>
-        <?php if (($__opsWorkshopItems && (canAccess('intake') || canAccess('assessments') || canAccess('quick_assessments') || canAccess('inspections')))
+        <?php if (($__opsWorkshopItems && (canAccess('assessments') || canAccess('quick_assessments') || canAccess('inspections')))
                   || canAccess('showroom_transfers') || canAccess('key_handovers') || canAccess('logbook_transfers')): ?>
         <div class="nav-section">Operations</div>
 
         <?php if ($__opsWorkshopItems): ?>
-        <?php if (canAccess('intake')): ?>
-        <a href="<?= BASE_URL ?>/modules/intake/index.php"
-           class="nav-item <?= isActive('/modules/intake/') ?>"
-           data-label="Mombasa Intake">
-            <i class="fa fa-anchor"></i><span>Mombasa Intake</span>
-        </a>
-        <?php endif; ?>
-
         <?php if (canAccess('assessments')): ?>
         <a href="<?= BASE_URL ?>/modules/assessments/index.php"
            class="nav-item <?= isActive('/modules/assessments/') ?>"

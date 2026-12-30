@@ -41,6 +41,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'check_in') {
     if ($carId) {
         $db->prepare("UPDATE cars SET status = 'in_workshop' WHERE id = ?")->execute([$carId]);
         logActivity('update', 'cars', $carId, 'Checked in to workshop via assessment #' . $id);
+        // The car's booking is now Accepted (includes/booking_status.php).
+        require_once __DIR__ . '/../../includes/booking_status.php';
+        bkSyncForCar($db, (int)$carId, 'checked in from assessment #' . $id);
         setFlash('success', 'Vehicle checked in to Workshop.');
     }
     redirect(BASE_URL . '/modules/assessments/view.php?id=' . $id);

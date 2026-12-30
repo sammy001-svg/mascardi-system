@@ -13,6 +13,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $db->prepare("UPDATE workshop_jobs SET mechanic_id=?,start_date=?,end_date=?,status=?,priority=?,description=?,notes=? WHERE id=?")->execute([...array_values($data),$id]);
     if($data['status']==='completed') $db->prepare("UPDATE cars SET status='completed' WHERE id=?")->execute([$job['car_id']]);
     logActivity('update', 'jobs', $id, "Updated job {$job['job_number']} — status: {$data['status']}");
+    // The booking behind it follows the job card (includes/booking_status.php).
+    require_once __DIR__ . '/../../includes/booking_status.php';
+    bkSyncForJob($db, $id, 'job card ' . $job['job_number'] . ' saved as ' . str_replace('_', ' ', $data['status']));
     if (in_array($data['status'], ['completed','in_progress'])) {
         require_once __DIR__ . '/../../includes/notifications.php';
         $statusLabel = $data['status'] === 'completed' ? 'Job Completed' : 'Job In Progress';

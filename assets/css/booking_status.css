@@ -1,0 +1,67 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Service booking status (includes/booking_status.php): the four stages on a
+   booking (Pending → Accepted → Completed → Paid & Collected) and the counts
+   above the bookings list. Uses the workshop's tokens where the page is in the
+   workshop portal, and the main system's otherwise, so it follows both themes.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* ── The stepper on a booking ────────────────────────────────────────────── */
+.bks { padding: 18px 20px 16px; }
+.bks-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 4px 0 14px; }
+.bks-step { position: relative; text-align: center; padding: 0 6px; }
+.bks-step::before { content: ""; position: absolute; top: 17px; left: calc(-50% + 22px); right: calc(50% + 22px); height: 3px; border-radius: 3px;
+    background: var(--wk-line, var(--border, #e2e8f0)); }
+.bks-step:first-child::before { display: none; }
+.bks-step.done::before, .bks-step.now::before { background: var(--wk-c-good-fg, #16a34a); }
+.bks-dot { width: 36px; height: 36px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; font-size: 14px;
+    background: var(--wk-surface-2, var(--surface-alt, #f1f5f9)); color: var(--wk-ink-3, var(--text-3, #94a3b8));
+    border: 2px solid var(--wk-line, var(--border, #e2e8f0)); position: relative; z-index: 1; }
+.bks-step.done .bks-dot { background: var(--wk-c-good-fg, #16a34a); border-color: var(--wk-c-good-fg, #16a34a); color: #fff; }
+.bks-step.now .bks-dot { background: var(--wk-blue, var(--brand, #2563eb)); border-color: var(--wk-blue, var(--brand, #2563eb)); color: #fff;
+    box-shadow: 0 0 0 5px var(--wk-blue-soft, var(--brand-soft, rgba(37, 99, 235, .15))); }
+.bks-step b { display: block; font-size: 12.5px; font-weight: 700; color: var(--wk-ink, var(--text, #0f172a)); }
+.bks-step small { display: block; font-size: 11px; margin-top: 2px; color: var(--wk-ink-3, var(--text-3, #94a3b8)); }
+.bks-step:not(.done):not(.now) b { color: var(--wk-ink-3, var(--text-3, #94a3b8)); font-weight: 600; }
+
+.bks-now { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px;
+    background: var(--wk-surface-2, var(--surface-alt, #f8fafc)); border: 1px solid var(--wk-line-soft, var(--border, #e2e8f0)); font-size: 13px; }
+.bks-now > i { margin-top: 2px; color: var(--wk-blue, var(--brand, #2563eb)); }
+.bks-now b { color: var(--wk-ink, var(--text, #0f172a)); }
+.bks-now p { margin: 2px 0 0; color: var(--wk-ink-2, var(--text-2, #475569)); font-size: 12.5px; }
+.bks-now.cancelled > i { color: var(--wk-c-crit-fg, #dc2626); }
+
+.bks-manual { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; border-radius: 12px; font-size: 12.5px;
+    background: var(--wk-c-warn-bg, #fef9c3); color: var(--wk-c-warn-fg, #854d0e); }
+.bks-manual form { margin: 0; }
+
+.bks-recs { list-style: none; margin: 12px 0 0; padding: 0; font-size: 12.5px; }
+.bks-recs li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px dashed var(--wk-line-soft, var(--border, #e2e8f0));
+    color: var(--wk-ink-2, var(--text-2, #475569)); flex-wrap: wrap; }
+.bks-recs li:first-child { border-top: 0; }
+.bks-recs a { font-weight: 700; text-decoration: none; }
+.bks-recs .bks-note { font-size: 11px; color: var(--wk-ink-3, var(--text-3, #94a3b8)); }
+
+@media (max-width: 575px) {
+    .bks-step b { font-size: 11px; }
+    .bks-step small { display: none; }
+    .bks-dot { width: 30px; height: 30px; font-size: 12px; }
+    .bks-step::before { top: 14px; }
+}
+
+/* ── The counts above the bookings list ──────────────────────────────────── */
+.bks-counts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.bks-count { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    text-decoration: none; border: 1px solid var(--wk-line, var(--border, #e2e8f0));
+    background: var(--wk-surface, var(--surface, #fff)); color: var(--wk-ink-2, var(--text-2, #475569)); }
+.bks-count b { font-size: 13.5px; color: var(--wk-ink, var(--text, #0f172a)); font-variant-numeric: tabular-nums; }
+.bks-count i { font-size: 11px; }
+.bks-count:hover, .bks-count.on { border-color: var(--wk-blue, var(--brand, #2563eb)); color: var(--wk-blue, var(--brand, #2563eb)); }
+.bks-count.t-warning i { color: #d97706; }
+.bks-count.t-primary i { color: #2563eb; }
+.bks-count.t-info i    { color: #0891b2; }
+.bks-count.t-success i { color: #16a34a; }
+.bks-count.t-danger i  { color: #dc2626; }
+
+/* The date under a status badge in a list */
+.bks-since { display: block; font-size: 10.5px; margin-top: 3px; color: var(--wk-ink-3, var(--text-3, #94a3b8)); white-space: nowrap; }

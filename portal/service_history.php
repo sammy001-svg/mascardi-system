@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/portal_auth.php';
 require_once __DIR__ . '/../includes/workflow.php';
+require_once __DIR__ . '/../includes/booking_status.php';
 $pageTitle = 'Service History';
 $db     = getDB();
 wfJobAssessmentMigrate($db);
@@ -155,9 +156,7 @@ include __DIR__ . '/header.php';
                 </td>
                 <td class="py-3 text-muted small"><?= fmtDate($b['preferred_date'] ?: $b['booking_date']) ?></td>
                 <td class="py-3">
-                    <span class="badge bg-<?= $bkColors[$b['status']] ?? 'secondary' ?>">
-                        <?= ucwords(str_replace('_', ' ', $b['status'])) ?>
-                    </span>
+                    <?= bkBadge($b['status']) ?>
                 </td>
                 <td class="py-3">
                     <?php if ($b['job_number']): ?>

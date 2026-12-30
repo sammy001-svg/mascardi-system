@@ -36,6 +36,12 @@ wkEnterWorkspace();
 
 $db = getDB();
 
+/* Booking statuses follow the job cards and invoices (includes/booking_status.php);
+   brought up to date at most every five minutes from here, so the no-shows
+   counted below are bookings whose car really never came in. */
+require_once __DIR__ . '/../../includes/booking_status.php';
+bkSyncOpen($db, 300);
+
 /** A single number, or 0 if the table it counts is not there yet. */
 function wkNum(PDO $db, string $sql, array $args = []): float
 {

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/booking_status.php';
 requireRole('supervisor');
 $pageTitle = 'Supervisor Dashboard';
 $db  = getDB();
@@ -428,7 +429,7 @@ include __DIR__ . '/../../includes/header.php';
                             <div class="text-muted" style="font-size:11px"><?= e(implode(', ', array_slice(explode(', ', $bk['service_type'] ?? ''), 0, 2))) ?></div>
                         </div>
                         <div class="text-end">
-                            <?= statusBadge($bk['status']) ?>
+                            <?= bkBadge($bk['status']) ?>
                             <div class="text-muted mt-1" style="font-size:10px"><?= $bk['preferred_date'] ? fmtDate($bk['preferred_date'], 'd M') : '—' ?></div>
                         </div>
                     </div>

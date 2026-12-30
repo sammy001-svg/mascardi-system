@@ -61,7 +61,7 @@ function caCars(PDO $db, array $client, array $leads, array $sales, array $cons)
     $cars = caRows($db, "SELECT c.*, l.name AS location_name,
                                 (SELECT file_path FROM car_images ci WHERE ci.car_id = c.id ORDER BY ci.is_primary DESC, ci.id ASC LIMIT 1) AS photo,
                                 (SELECT COUNT(*) FROM service_bookings b WHERE b.car_id = c.id) AS visits,
-                                (SELECT MAX(COALESCE(b.preferred_date, b.booking_date)) FROM service_bookings b WHERE b.car_id = c.id AND b.status = 'completed') AS last_service
+                                (SELECT MAX(COALESCE(b.preferred_date, b.booking_date)) FROM service_bookings b WHERE b.car_id = c.id AND b.status IN ('completed','collected')) AS last_service
                            FROM cars c LEFT JOIN locations l ON l.id = c.location_id
                           WHERE c.id IN (" . cpIn($ids) . ") ORDER BY c.make, c.model", $ids);
     foreach ($cars as &$c) $c['role'] = $roles[(int)$c['id']];

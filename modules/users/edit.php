@@ -29,7 +29,6 @@ $moduleGroups = [
         ['key' => 'inspections',        'label' => 'Inspections',         'icon' => 'fa-clipboard-list'],
     ],
     'Logistics' => [
-        ['key' => 'intake',             'label' => 'Mombasa Intake',      'icon' => 'fa-anchor'],
         ['key' => 'assessments',        'label' => 'Assessments',         'icon' => 'fa-clipboard-check'],
         ['key' => 'quick_assessments',  'label' => 'Quick Assessment',    'icon' => 'fa-magnifying-glass-chart'],
     ],
@@ -571,7 +570,6 @@ function permDesc(string $key): string {
     $d = [
         'cars'             => 'View and manage vehicle records',
         'mechanics'        => 'View and manage mechanic profiles',
-        'intake'           => 'Record and confirm Mombasa port arrivals',
         'assessments'      => 'Conduct and view vehicle assessments',
         'jobs'             => 'Create and manage workshop job cards',
         'lpo'              => 'Issue and manage Local Purchase Orders',
@@ -661,8 +659,8 @@ function permDesc(string $key): string {
             write:  ['hr','attendance','payroll','team']
         },
         manager: {
-            access: ['cars','mechanics','drivers','intake','assessments','jobs','quotations','invoices','lpo','inventory','suppliers','reports','parts_requests','clients','service_bookings','issues','chat','car_documents','crm','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales'],
-            write:  ['cars','jobs','assessments','mechanics','inventory','parts_requests','intake','issues','lpo','quotations','invoices','clients','service_bookings','car_documents','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales','crm']
+            access: ['cars','mechanics','drivers','assessments','jobs','quotations','invoices','lpo','inventory','suppliers','reports','parts_requests','clients','service_bookings','issues','chat','car_documents','crm','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales'],
+            write:  ['cars','jobs','assessments','mechanics','inventory','parts_requests','issues','lpo','quotations','invoices','clients','service_bookings','car_documents','car_costs','installments','expenses','inspections','attendance','payroll','quick_assessments','sales','crm']
         }
     };
 

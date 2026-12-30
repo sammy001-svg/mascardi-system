@@ -54,8 +54,6 @@ if ($car['status'] === 'in_workshop' && empty($_GET['full'])) {
     redirect(BASE_URL . '/modules/cars/workshop.php?id=' . $id);
 }
 
-$intake   = $db->prepare("SELECT * FROM car_intake WHERE car_id=? ORDER BY id DESC LIMIT 1");
-$intake->execute([$id]); $intake = $intake->fetch();
 
 $transfers = $db->prepare("SELECT ct.*, d.name AS transported_by FROM car_transfers ct LEFT JOIN drivers d ON d.id = ct.driver_id WHERE ct.car_id=? ORDER BY ct.id DESC");
 $transfers->execute([$id]); $transfers = $transfers->fetchAll();
@@ -394,7 +392,7 @@ document.addEventListener('keydown', function(e) {
 
 <?php
 $stageSteps = [
-    ['label' => 'Port Intake',  'icon' => 'fa-anchor',           'statuses' => ['arrived']],
+    ['label' => 'Arrival',      'icon' => 'fa-warehouse',        'statuses' => ['arrived']],
     ['label' => 'Transport',    'icon' => 'fa-truck-moving',      'statuses' => ['in_transit']],
     ['label' => 'Assessment',   'icon' => 'fa-clipboard-check',   'statuses' => []],
     ['label' => 'Workshop',     'icon' => 'fa-toolbox',           'statuses' => ['in_workshop']],
@@ -402,7 +400,7 @@ $stageSteps = [
     ['label' => 'Delivered',    'icon' => 'fa-flag-checkered',    'statuses' => ['delivered','sold']],
 ];
 $activeStep = 0;
-if ($intake)            $activeStep = 1;
+if ($car['status'] !== 'in_transit') $activeStep = 1;
 if (!empty($transfers)) $activeStep = 2;
 if (!empty($assessments)) $activeStep = 3;
 if (!empty($jobs))      $activeStep = 4;
@@ -522,15 +520,12 @@ if (in_array($car['status'], ['delivered','sold']))     $activeStep = 6;
 
         <!-- Quick links -->
         <?php 
-        $hasAnyAction = canAccess('intake') || canAccess('assessments') || canAccess('jobs') || canAccess('quotations');
+        $hasAnyAction = canAccess('assessments') || canAccess('jobs') || canAccess('quotations');
         if ($hasAnyAction): 
         ?>
         <div class="card mt-3">
             <div class="card-header"><i class="fa fa-bolt me-2"></i>Actions</div>
             <div class="card-body d-grid gap-2">
-                <?php if (canAccess('intake')): ?>
-                <a href="<?= BASE_URL ?>/modules/intake/add.php?car_id=<?= $id ?>" class="btn btn-sm btn-outline-primary"><i class="fa fa-anchor me-1"></i>Register Intake</a>
-                <?php endif; ?>
                 <?php if (canAccess('assessments')): ?>
                 <a href="<?= BASE_URL ?>/modules/assessments/add.php?car_id=<?= $id ?>" class="btn btn-sm btn-outline-secondary"><i class="fa fa-clipboard-check me-1"></i>New Assessment</a>
                 <?php endif; ?>
@@ -551,15 +546,6 @@ if (in_array($car['status'], ['delivered','sold']))     $activeStep = 6;
             <div class="card-header"><i class="fa fa-route me-2"></i>Journey Timeline</div>
             <div class="card-body">
                 <div class="timeline">
-                    <?php if ($intake): ?>
-                    <div class="timeline-item">
-                        <div class="timeline-dot dot-success"></div>
-                        <div class="fw-semibold">Arrived at Mombasa Port</div>
-                        <div class="small text-muted"><?= fmtDate($intake['intake_date']) ?> — <?= e($intake['port']) ?></div>
-                        <?php if ($intake['condition_notes']): ?><div class="small"><?= e($intake['condition_notes']) ?></div><?php endif; ?>
-                    </div>
-                    <?php endif; ?>
-
                     <?php foreach ($transfers as $t): ?>
                     <div class="timeline-item">
                         <div class="timeline-dot dot-<?= $t['status'] === 'arrived' ? 'success' : 'warning' ?>"></div>
@@ -587,7 +573,7 @@ if (in_array($car['status'], ['delivered','sold']))     $activeStep = 6;
                     </div>
                     <?php endforeach; ?>
 
-                    <?php if (empty($intake) && empty($transfers) && empty($assessments) && empty($jobs)): ?>
+                    <?php if (empty($transfers) && empty($assessments) && empty($jobs)): ?>
                     <p class="text-muted small">No history yet for this vehicle.</p>
                     <?php endif; ?>
                 </div>

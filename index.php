@@ -673,12 +673,6 @@ include __DIR__ . '/includes/header.php';
                     <span>Add Car</span>
                 </a>
                 <?php endif; ?>
-                <?php if (canAccess('intake')): ?>
-                <a href="<?= BASE_URL ?>/modules/intake/add.php" class="quick-action-card">
-                    <div class="qa-icon" style="background:#fef3c7;color:#d97706"><i class="fa fa-anchor fa-lg"></i></div>
-                    <span>New Intake</span>
-                </a>
-                <?php endif; ?>
                 <?php if (canAccess('assessments')): ?>
                 <a href="<?= BASE_URL ?>/modules/assessments/add.php" class="quick-action-card">
                     <div class="qa-icon" style="background:#f0fdf4;color:#16a34a"><i class="fa fa-clipboard-check fa-lg"></i></div>
