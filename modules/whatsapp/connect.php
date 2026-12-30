@@ -152,9 +152,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         logActivity('update', 'settings', 0,
             'WhatsApp display name "' . $name . '" sent to Meta for review by ' . $me['name']
             . ($r['ok'] ? '.' : ' — refused: ' . $r['error']));
+        if ($r['ok']) {
+            // When it was asked for, so the page can say how long Meta has had it.
+            try {
+                $askedAt = (string)$db->query("SELECT NOW()")->fetchColumn();
+                $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('wa_cloud_name_asked', ?)
+                              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+                   ->execute([json_encode(['name' => $name, 'at' => $askedAt], JSON_UNESCAPED_UNICODE)]);
+            } catch (\Throwable $e) { error_log('wa name asked: ' . $e->getMessage()); }
+        }
         setFlash($r['ok'] ? 'success' : 'error', $r['ok']
-            ? 'Sent to Meta for review: "' . e($name) . '". The decision usually comes within two '
-              . 'working days, and administrators are notified the moment it does.'
+            ? 'Sent to Meta for review: "' . e($name) . '". Meta publishes no review time; most names are '
+              . 'decided within two working days, and administrators are notified the moment it is.'
             : e($r['error']));
         redirect($back . '#sending');
     }
@@ -548,6 +557,9 @@ include __DIR__ . '/../../includes/header.php';
 .wc-inline .form-control{flex:1 1 220px;max-width:340px}
 .wc-inline .wc-pin{flex:0 0 150px;letter-spacing:.3em}
 .wc-fix-meta{font-size:12px;color:var(--text-3);margin-top:6px;line-height:1.5}
+.wc-slow ol{margin:8px 0 10px;padding-left:20px}
+.wc-slow li{margin-bottom:5px}
+.wc-ticket{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;resize:vertical}
 .wc-more{margin-top:12px;border:1px solid var(--border);border-radius:12px;padding:10px 14px}
 .wc-more summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--text)}
 .wc-more[open] summary{margin-bottom:8px}
@@ -812,6 +824,36 @@ include __DIR__ . '/../../includes/header.php';
             // Messages refused in the last week that a fix on the account clears.
             $refused = waRetryableCount($db);
 
+            /* When the name went to Meta: recorded on submission, or (for one
+               submitted before that was recorded) the activity log's entry. */
+            $askedAt = '';
+            $askedRec = json_decode((string)getSetting('wa_cloud_name_asked', ''), true);
+            if (is_array($askedRec) && !empty($askedRec['at'])) {
+                $askedAt = (string)$askedRec['at'];
+            } elseif ($isPending) {
+                try {
+                    $askedAt = (string)($db->query("SELECT created_at FROM audit_logs
+                                                     WHERE module = 'settings'
+                                                       AND details LIKE 'WhatsApp display name \"%\" sent to Meta for review by %'
+                                                       AND details NOT LIKE '%refused:%'
+                                                  ORDER BY id DESC LIMIT 1")->fetchColumn() ?: '');
+                } catch (\Throwable $_) { $askedAt = ''; }
+            }
+            $todayDb  = (string)($db->query("SELECT CURDATE()")->fetchColumn() ?: date('Y-m-d'));
+            $waitDays = 0; $waitWork = 0;
+            if ($isPending && $askedAt !== '') {
+                $from = new DateTimeImmutable(substr($askedAt, 0, 10));
+                $to   = new DateTimeImmutable($todayDb);
+                $waitDays = max(0, (int)$from->diff($to)->format('%r%a'));
+                for ($d = $from->modify('+1 day'); $d <= $to; $d = $d->modify('+1 day')) {
+                    if ((int)$d->format('N') <= 5) $waitWork++;   // Monday to Friday
+                }
+            }
+            $slow = $isPending && $waitWork >= 2;
+            // Meta allows 14 days from an approval to re-register the number.
+            $regBy = ($approved && !empty($nameUpd['at']))
+                ? (new DateTimeImmutable(substr((string)$nameUpd['at'], 0, 10)))->modify('+14 days')->format('j M Y') : '';
+
             $snd = !$cloudNum['ok'] ? 'bad'
                  : ($cloudNum['can_send'] ? 'ok'
                  : (($isPending || $approved) ? 'wait' : 'bad'));
@@ -865,11 +907,14 @@ include __DIR__ . '/../../includes/header.php';
                     <?php endif; ?>
                 <?php elseif ($isPending): ?>
                     <strong><?= e($askedName ?: $cloudNum['name'] ?: 'The name') ?></strong> is with Meta for
-                    review &mdash; usually a few hours, up to two working days. Administrators are notified the
-                    moment Meta decides; then step 3 below finishes the job.
+                    review<?php if ($askedAt !== ''): ?> since <strong><?= e(fmtDate($askedAt, 'j M Y')) ?></strong>
+                    (<?= $waitDays === 0 ? 'today' : $waitDays . ' day' . ($waitDays === 1 ? '' : 's') ?>)<?php endif; ?>.
+                    Meta publishes no review time; most names are decided within two working days.
+                    Administrators are notified the moment Meta decides; then step 3 below finishes the job.
                 <?php elseif ($approved): ?>
                     Meta approved <strong><?= e(($nameUpd['name'] ?? '') ?: $askedName) ?></strong><?= $decidedAt !== '' ? ' on ' . e($decidedAt) : '' ?>.
-                    Re-register the number in step 3 below and messages start going.
+                    Re-register the number in step 3 below and messages start going<?= $regBy !== ''
+                        ? '. Meta allows 14 days from the approval: do it by <strong>' . e($regBy) . '</strong>' : '' ?>.
                 <?php else: ?>
                     Meta has no approved display name for this number<?php
                         if ($cloudNum['name'] !== ''): ?> (it shows as <strong><?= e($cloudNum['name']) ?></strong>,
@@ -888,6 +933,38 @@ include __DIR__ . '/../../includes/header.php';
                 </span>
             </div>
         </div>
+
+        <?php if ($cloudNum['ok'] && $slow):
+            $ticket = "WhatsApp display name review pending since " . fmtDate($askedAt, 'j M Y') . "\n\n"
+                    . "Business: " . getSetting('company_name', APP_NAME) . "\n"
+                    . "WhatsApp number: " . ($cloudNum['display_number'] ?: '-') . "\n"
+                    . "Phone number ID: " . ($cfg['phone_id'] ?? '-') . "\n"
+                    . "WhatsApp Business Account ID: " . (($cfg['waba_id'] ?? '') ?: '-') . "\n"
+                    . "Display name requested: " . ($askedName ?: $cloudNum['name'] ?: '-') . "\n"
+                    . "Submitted: " . fmtDate($askedAt, 'j M Y') . " (" . $waitDays . " days ago, " . $waitWork . " working days); the status is still PENDING_REVIEW.\n\n"
+                    . "Please complete the review of this display name, or tell us what is needed to complete it.";
+        ?>
+        <div class="wc-step-note wc-slow" style="margin:0 0 14px">
+            <strong><i class="fa fa-hourglass-half me-1"></i>Taking longer than usual: <?= $waitWork ?> working days.</strong>
+            Meta publishes no review time, and past two working days it is reasonable to ask. The best route:
+            <ol>
+                <li><b>Do not submit the name again.</b> A new request starts the review over and uses one of
+                    Meta's ten changes in 30 days. Change it only if Meta rejects it.</li>
+                <li><b>Open a ticket with Meta</b> in
+                    <a href="https://business.facebook.com/direct-support/" target="_blank" rel="noopener">Direct Support</a>
+                    (Meta answers within 24 hours on business days), or through
+                    <a href="https://developers.facebook.com/support/" target="_blank" rel="noopener">Meta developer support</a>,
+                    and paste the details below.</li>
+                <li><b>While you wait, check two things Meta looks at:</b> that the business portfolio is verified
+                    (Business Settings &rarr; Security Center), and that <strong><?= e($askedName ?: $cloudNum['name'] ?: 'the name') ?></strong>
+                    is how the business appears on its website, signage and Google.</li>
+            </ol>
+            <textarea class="form-control form-control-sm wc-ticket" id="waTicket" rows="8" readonly><?= e($ticket) ?></textarea>
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="waTicketCopy"
+                    onclick="(function(b){var t=document.getElementById('waTicket');t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).catch(function(){document.execCommand('copy');}).finally(function(){b.innerHTML='<i class=&quot;fa fa-check me-1&quot;></i>Copied';});})(this)">
+                <i class="fa fa-copy me-1"></i>Copy the details</button>
+        </div>
+        <?php endif; ?>
 
         <?php if ($cloudNum['ok'] && !$cloudNum['can_send']): ?>
         <div class="wc-fix">
@@ -908,10 +985,10 @@ include __DIR__ . '/../../includes/header.php';
                 <span class="n"><?= $approved ? '<i class="fa fa-check"></i>' : '2' ?></span>
                 <div class="b">
                     <b>Wait for Meta's decision</b>
-                    <p><?php if ($isPending): ?>In review now. Usually a few hours, up to two working days.
+                    <p><?php if ($isPending): ?>In review now<?= $askedAt !== '' ? ', since ' . e(fmtDate($askedAt, 'j M')) : '' ?>. Meta publishes no review time; most names are decided within two working days.
                        <?php elseif ($approved): ?>Approved<?= $decidedAt !== '' ? ' on ' . e($decidedAt) : '' ?>.
                        <?php elseif ($rejected): ?>Rejected<?= $rejWhy !== '' ? ': ' . e($rejWhy) : '' ?>. Submit a different name in step 1.
-                       <?php else: ?>Usually a few hours, up to two working days.<?php endif; ?>
+                       <?php else: ?>Most names are decided within two working days.<?php endif; ?>
                        Administrators get a notification the moment Meta decides, and this page reads the
                        state from Meta every time it opens.</p>
                 </div>
@@ -921,7 +998,8 @@ include __DIR__ . '/../../includes/header.php';
                 <div class="b">
                     <b>Re-register the number</b>
                     <p>Meta switches an approved name on only when the number is registered again. This is
-                        the step that is easy to miss, and doing it before the approval has no effect.</p>
+                        the step that is easy to miss: doing it before the approval has no effect, and Meta allows
+                        14 days from the approval<?= $regBy !== '' ? ' (until <strong>' . e($regBy) . '</strong>)' : '' ?>.</p>
                     <?php $registerForm($approved); ?>
                 </div>
             </div>
