@@ -76,6 +76,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $vals['wa_cloud_waba_id']  = trim($_POST['cloud_waba_id'] ?? '');
             if (trim($_POST['cloud_token'] ?? '') !== '') {
                 $vals['wa_cloud_token'] = trim($_POST['cloud_token']);
+                // When a token was last put in: a refusal from before it says nothing about it.
+                try { $vals['wa_cloud_token_saved_at'] = (string)$db->query("SELECT NOW()")->fetchColumn(); } catch (\Throwable $_) {}
             }
         }
         // A dialling code, not a phone number. Somebody put the company's whole
@@ -462,7 +464,7 @@ $tone = match ($status['state']) {
     // A display name under review is a queue, not a breakage: there is nothing
     // to fix and it clears itself. Amber says that; red would send somebody
     // looking for a fault that does not exist.
-    'blocked'   => $nameInHand ? 'wait' : 'bad',
+    'blocked'   => ($nameInHand && !waAuthTrouble()) ? 'wait' : 'bad',
     default     => 'bad',
 };
 
@@ -884,6 +886,26 @@ include __DIR__ . '/../../includes/header.php';
                     Meta allows ten registrations in 72 hours.</div>
             <?php };
         ?>
+        <?php if ($authTrouble = waAuthTrouble()): ?>
+        <div class="wc-state bad" style="margin-bottom:14px">
+            <span class="dot"></span>
+            <div>
+                <b>Messages are failing because of the access token, not the display name</b>
+                <span>Meta refused <?= (int)$authTrouble['n'] ?> message<?= $authTrouble['n'] === 1 ? '' : 's' ?> in the last
+                    7 days, the last on <?= e(fmtDate($authTrouble['last'], 'j M Y, H:i')) ?>: the token has not been given
+                    this WhatsApp account. Nothing will send until it is replaced, even once the name is approved.
+                    <ol style="margin:6px 0 0;padding-left:18px">
+                        <li>Meta Business Settings &rarr; Users &rarr; <b>System users</b>: pick (or add) an admin system user.</li>
+                        <li><b>Assign assets</b>: the <b>WhatsApp account</b> that owns this number, with full control, and the <b>app</b>.</li>
+                        <li><b>Generate new token</b> for the app, expiry <b>Never</b>, with <b>whatsapp_business_messaging</b> and
+                            <b>whatsapp_business_management</b> ticked.</li>
+                        <li>Paste it below under <b>Permanent access token</b> and save; then press <b>Find the business account id</b>
+                            under Receiving, and submit the templates.</li>
+                    </ol>
+                </span>
+            </div>
+        </div>
+        <?php endif; ?>
         <div class="wc-state <?= $snd ?>" style="margin-bottom:14px">
             <span class="dot"></span>
             <div>

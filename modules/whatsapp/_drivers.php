@@ -391,6 +391,22 @@ function waDriverStatus(bool $wantQr = false): array
 
         $who = $n['name'] !== '' ? $n['name'] : 'this business';
 
+        // A token without permission stops everything, approved name or not,
+        // so it is named first rather than hidden behind the display name.
+        if ($auth = waAuthTrouble()) {
+            return [
+                'state'  => 'blocked',
+                'label'  => 'Access token not allowed to send',
+                'qr'     => null,
+                'phone'  => $n['display_number'],
+                'detail' => 'Meta refused ' . $auth['n'] . ' message' . ($auth['n'] === 1 ? '' : 's')
+                          . ' in the last 7 days because the access token has no permission for this '
+                          . 'WhatsApp account. This is separate from the display name: replace the token '
+                          . '(WhatsApp Setup → Permanent access token) with a system-user token that has '
+                          . 'the WhatsApp account assigned and whatsapp_business_messaging ticked.',
+            ];
+        }
+
         if (!$n['can_send']) {
             // Meta's last decision, as its webhook delivered it. Approved but
             // still refusing means the number has not been registered again,
@@ -415,8 +431,8 @@ function waDriverStatus(bool $wantQr = false): array
                     'qr'     => null,
                     'phone'  => $n['display_number'],
                     'detail' => 'Meta is reviewing the display name "' . ($n['new_name'] ?: $who) . '". '
-                              . 'Messages are refused until it is approved — usually a few hours, '
-                              . 'up to two working days.',
+                              . 'Messages are refused until it is approved. Meta publishes no review '
+                              . 'time; most names are decided within two working days.',
                 ];
             }
             return [
@@ -426,8 +442,8 @@ function waDriverStatus(bool $wantQr = false): array
                 'phone'  => $n['display_number'],
                 'detail' => match ($n['name_status']) {
                     'PENDING_REVIEW' => 'Meta is reviewing the display name "' . $who . '". '
-                                      . 'Messages will be refused until it is approved — usually '
-                                      . 'a few hours, up to two working days.',
+                                      . 'Messages will be refused until it is approved. Meta publishes '
+                                      . 'no review time; most names are decided within two working days.',
                     'DECLINED'       => 'Meta declined the display name "' . $who . '", so no '
                                       . 'message will send. Submit a different one in WhatsApp '
                                       . 'Manager — it has to match the business name customers know.',
@@ -989,6 +1005,47 @@ function waDriverLogout(): array
 /**
  * @return array{ok:bool, id:string, error:string}
  */
+/** Whether a refusal is about the access token's permissions rather than the message. */
+function waIsAuthError(string $e): bool
+{
+    $e = strtolower($e);
+    return str_contains($e, 'authorization error')
+        || str_contains($e, 'granular permission')
+        || str_contains($e, '(#10)')
+        || str_contains($e, '(#200)')
+        || str_contains($e, 'not allowed to send for this whatsapp account');
+}
+
+/**
+ * Whether sending is stopped by the access token: the most recent message out
+ * was refused for the token's permissions, since the token was last saved.
+ * Clears by itself once a new token is saved or a message goes through.
+ *
+ * @return array{n:int, last:string, said:string}|null
+ */
+function waAuthTrouble(): ?array
+{
+    static $memo = false;
+    if ($memo !== false) return $memo;
+    try {
+        $db  = getDB();
+        $row = $db->query("SELECT status, error, sent_at FROM wa_messages
+                            WHERE direction = 'out' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        if (!$row || ($row['status'] ?? '') !== 'failed' || !waIsAuthError((string)$row['error'])) return $memo = null;
+        $saved = trim((string)getSetting('wa_cloud_token_saved_at', ''));
+        if ($saved !== '' && $saved > (string)$row['sent_at']) return $memo = null;
+        $n = (int)$db->query("SELECT COUNT(*) FROM wa_messages
+                               WHERE direction = 'out' AND status = 'failed'
+                                 AND sent_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                                 AND (error LIKE '%Authorization Error%' OR error LIKE '%granular permission%'
+                                      OR error LIKE '%(#10)%' OR error LIKE '%(#200)%'
+                                      OR error LIKE '%not allowed to send for this WhatsApp account%')")->fetchColumn();
+        return $memo = ['n' => max(1, $n), 'last' => (string)$row['sent_at'], 'said' => (string)$row['error']];
+    } catch (\Throwable $e) {
+        return $memo = null;
+    }
+}
+
 /**
  * What Meta's refusal means, in a sentence someone can act on.
  *
@@ -1008,8 +1065,22 @@ function waCloudSendError(array $r): string
 {
     $code = (int)($r['data']['error']['code'] ?? 0);
     $said = trim((string)($r['data']['error']['message'] ?? $r['error']));
+    if ($code === 0 && waIsAuthError($said)) $code = 10;
 
     switch ($code) {
+        case 3:
+        case 10:
+        case 200:
+            // The token itself works but has not been given this WhatsApp
+            // account: "(#10) You do not have WhatsApp granular permission for
+            // sending messages on behalf of this WhatsApp Business Account", or
+            // Meta's shorter "Authorization Error". Not the display name, not
+            // the message: nothing will send until the token is replaced.
+            return 'The access token is not allowed to send for this WhatsApp account. In Meta Business '
+                 . 'Settings → Users → System users, give the system user the WhatsApp account (full control) '
+                 . 'and the app, generate a new token for the app with whatsapp_business_messaging and '
+                 . 'whatsapp_business_management ticked, and paste it under WhatsApp Setup.'
+                 . ($said !== '' ? ' Meta said: ' . $said : '');
         case 131047:
             return 'WhatsApp will not deliver this: the customer has not written in the '
                  . 'last 24 hours, and outside that window the official API carries only '
