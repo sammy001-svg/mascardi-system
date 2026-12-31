@@ -132,28 +132,30 @@ if ($items) {
 }
 
 // The state chips, counted within the other filters.
-$st = $db->prepare("SELECT COUNT(*) AS n,
-        SUM(CASE WHEN i.quantity > i.reorder_level AND i.quantity > 0 THEN 1 ELSE 0 END) AS ok,
-        SUM(CASE WHEN i.quantity <= i.reorder_level AND i.quantity > 0 THEN 1 ELSE 0 END) AS low,
-        SUM(CASE WHEN i.quantity <= 0 THEN 1 ELSE 0 END) AS out" . $from . $base);
+// The column names are n_*: OUT is a reserved word in MySQL, and a column
+// labelled plain "out" makes the live database refuse the whole query.
+$st = $db->prepare("SELECT COUNT(*) AS n_all,
+        SUM(CASE WHEN i.quantity > i.reorder_level AND i.quantity > 0 THEN 1 ELSE 0 END) AS n_ok,
+        SUM(CASE WHEN i.quantity <= i.reorder_level AND i.quantity > 0 THEN 1 ELSE 0 END) AS n_low,
+        SUM(CASE WHEN i.quantity <= 0 THEN 1 ELSE 0 END) AS n_out" . $from . $base);
 $st->execute($params);
 $chip = $st->fetch() ?: [];
 
 // The banner: the whole shelf, whatever is filtered.
-$all = $db->query("SELECT COUNT(*) AS n,
-        SUM(CASE WHEN quantity > reorder_level AND quantity > 0 THEN 1 ELSE 0 END) AS ok,
-        SUM(CASE WHEN quantity <= reorder_level AND quantity > 0 THEN 1 ELSE 0 END) AS low,
-        SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END) AS out,
+$all = $db->query("SELECT COUNT(*) AS n_all,
+        SUM(CASE WHEN quantity > reorder_level AND quantity > 0 THEN 1 ELSE 0 END) AS n_ok,
+        SUM(CASE WHEN quantity <= reorder_level AND quantity > 0 THEN 1 ELSE 0 END) AS n_low,
+        SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END) AS n_out,
         COALESCE(SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END), 0) AS units,
         COALESCE(SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END * unit_price), 0) AS cost,
         COALESCE(SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END * selling_price), 0) AS retail,
         COUNT(DISTINCT NULLIF(category, '')) AS cats,
         COUNT(DISTINCT supplier_id) AS sups
     FROM inventory")->fetch() ?: [];
-$nAll  = (int)($all['n'] ?? 0);
-$nOk   = (int)($all['ok'] ?? 0);
-$nLow  = (int)($all['low'] ?? 0);
-$nOut  = (int)($all['out'] ?? 0);
+$nAll  = (int)($all['n_all'] ?? 0);
+$nOk   = (int)($all['n_ok'] ?? 0);
+$nLow  = (int)($all['n_low'] ?? 0);
+$nOut  = (int)($all['n_out'] ?? 0);
 $cost  = (float)($all['cost'] ?? 0);
 $retail = (float)($all['retail'] ?? 0);
 $margin = $retail > 0 ? round(($retail - $cost) / $retail * 100) : null;
@@ -270,8 +272,8 @@ include __DIR__ . '/../../includes/header.php';
 <!-- ── The controls ───────────────────────────────────────────────────────── -->
 <div class="pi-tools">
     <div class="pi-chips" role="group" aria-label="Stock state">
-        <?php foreach (['' => ['All', 'n', ''], 'in_stock' => ['In stock', 'ok', 'ok'], 'low_stock' => ['Running low', 'low', 'low'],
-                        'out_of_stock' => ['Out of stock', 'out', 'out']] as $fv => [$lbl, $key, $tone]): ?>
+        <?php foreach (['' => ['All', 'n_all', ''], 'in_stock' => ['In stock', 'n_ok', 'ok'], 'low_stock' => ['Running low', 'n_low', 'low'],
+                        'out_of_stock' => ['Out of stock', 'n_out', 'out']] as $fv => [$lbl, $key, $tone]): ?>
         <a class="pi-chip<?= $filter === $fv ? ' on' : '' ?><?= $tone ? ' t-' . $tone : '' ?>"
            href="<?= e($link(['filter' => $fv, 'page' => null])) ?>">
             <?= e($lbl) ?> <span class="n"><?= number_format((int)($chip[$key] ?? 0)) ?></span>
