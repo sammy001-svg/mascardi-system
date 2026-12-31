@@ -698,7 +698,7 @@ include __DIR__ . '/../../includes/header.php';
             <?php if (canAccess('inventory')): ?>
             <a href="<?= BASE_URL ?>/modules/inventory/index.php" class="gm-nav-tile">
                 <div class="gm-nav-icon" style="background:#fff7ed;color:#ea580c"><i class="fa fa-boxes-stacked fa-lg"></i></div>
-                <span class="gm-nav-label">Parts Stock</span>
+                <span class="gm-nav-label">Parts Inventory</span>
             </a>
             <?php endif; ?>
 

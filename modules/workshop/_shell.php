@@ -11,7 +11,7 @@
  *
  * So this menu carries the workshop's own work and nothing else: those steps,
  * the checks around them (cars arriving from the port, the five assessments,
- * inspections), its faults and its reports. No imports, no payroll, no
+ * inspections), the parts on its shelf, its faults and its reports. No imports, no payroll, no
  * showroom transfers. Those exist and the people who need them can
  * reach them; they are not the workshop's business and they are not on its wall.
  *
@@ -162,6 +162,11 @@ function wkNav(): array
 
         ['key' => 'lpo',           'label' => 'LPOs',             'icon' => 'fa-truck-ramp-box',
          'url' => $b . '/modules/lpo/index.php',            'match' => '/modules/lpo/'],
+
+        /* The parts on the shelf: what an LPO brings in and a job card uses.
+           The same page the Inventory portal shows, under the same name. */
+        ['key' => 'inventory',     'label' => 'Parts Inventory',  'icon' => 'fa-boxes-stacked',
+         'url' => $b . '/modules/inventory/index.php',      'match' => '/modules/inventory/'],
 
         ['key' => 'invoices',      'label' => 'Invoices',         'icon' => 'fa-receipt',
          'url' => $b . '/modules/invoices/index.php',       'match' => '/modules/invoices/'],

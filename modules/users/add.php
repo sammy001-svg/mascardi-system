@@ -32,7 +32,7 @@ $moduleGroups = [
         ['key' => 'issues',             'label' => 'Issues',              'icon' => 'fa-triangle-exclamation'],
     ],
     'Inventory' => [
-        ['key' => 'inventory',          'label' => 'Parts Stock',         'icon' => 'fa-boxes-stacked'],
+        ['key' => 'inventory',          'label' => 'Parts Inventory',     'icon' => 'fa-boxes-stacked'],
         ['key' => 'suppliers',          'label' => 'Suppliers',           'icon' => 'fa-truck'],
     ],
     'Clients & CRM' => [

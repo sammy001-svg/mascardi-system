@@ -221,8 +221,8 @@ if (in_array(authRole(), ['finance_manager', 'accountant', 'cashier'], true)) {
         <?php if (canAccess('inventory')): ?>
         <a href="<?= BASE_URL ?>/modules/inventory/index.php"
            class="nav-item <?= (str_contains($__uri, '/modules/inventory/') && !str_contains($__uri, '/modules/inventory/dashboard')) ? 'active' : '' ?>"
-           data-label="Parts Stock">
-            <i class="fa fa-boxes-stacked"></i><span>Parts Stock</span>
+           data-label="Parts Inventory">
+            <i class="fa fa-boxes-stacked"></i><span>Parts Inventory</span>
         </a>
         <?php endif; ?>
 

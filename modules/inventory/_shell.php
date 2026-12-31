@@ -160,7 +160,7 @@ function ivpNav(): array
         ]],
         ['group' => 'Imports', 'items' => $imports],
         ['group' => 'Parts & Supply', 'items' => [
-            ['label' => 'Parts Stock', 'icon' => 'fa-boxes-stacked', 'key' => 'inventory',
+            ['label' => 'Parts Inventory', 'icon' => 'fa-boxes-stacked', 'key' => 'inventory',
              'url' => $b . '/modules/inventory/index.php',
              'match' => ['/modules/inventory/index', '/modules/inventory/add', '/modules/inventory/edit', '/modules/inventory/adjust',
                          '/modules/inventory/?']],
